@@ -20,12 +20,27 @@ macOS is untested.
 
 ## Install
 
+### Let your agent do it
+
+Paste this to Claude Code, Codex or any agent that can run commands:
+
+```text
+Install 7dtd-agent-kit for me. Follow https://raw.githubusercontent.com/skint007/7dtd-agent-kit/main/AGENT_INSTALL.md
+step by step. Ask me before installing anything system-wide, and confirm the game and server paths with me before
+saving them.
+```
+
+It installs the CLI, the skill for whichever agent it is, the MCP server, runs first-time setup with you, and
+offers the optional extras ([AGENT_INSTALL.md](AGENT_INSTALL.md) is what it follows).
+
+### Or by hand
+
 Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/). Optional: a .NET SDK + `ilspycmd`
 (`dotnet tool install -g ilspycmd`) for decompiling, `steamcmd` for installing a dedicated server, Blender for renders.
 
 ```sh
 uv tool install git+https://github.com/skint007/7dtd-agent-kit
-7dtd-kit install-skill claude      # or: codex, agents, dir --dest <folder>
+7dtd-kit install-skill claude      # or: codex (also opencode; ~/.agents/skills), dir --dest <folder>
 ```
 
 MCP (optional; the skill also works through the CLI):

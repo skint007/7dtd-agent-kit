@@ -409,7 +409,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_poi)
 
     sk = sp.add_parser("install-skill", help="Copy the agent skill into Claude Code / Codex / a folder")
-    sk.add_argument("target", choices=["claude", "codex", "agents", "dir"])
+    sk.add_argument("target", choices=["claude", "codex", "opencode", "agents", "dir"],
+                    help="claude: $CLAUDE_CONFIG_DIR/skills or ~/.claude/skills; codex/opencode/agents: ~/.agents/skills")
     sk.add_argument("--dest", help="Folder when target is dir")
     sk.set_defaults(fn=cmd_skill)
 

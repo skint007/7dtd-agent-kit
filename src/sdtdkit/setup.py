@@ -89,8 +89,12 @@ def skill_source() -> Path:
 
 
 def install_skill(target: str, dest: str | None = None) -> dict:
+    import os
     home = Path.home()
-    roots = {"claude": home / ".claude/skills", "codex": home / ".codex/skills", "agents": home / ".agents/skills"}
+    claude = Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() if os.environ.get("CLAUDE_CONFIG_DIR") else home / ".claude"
+    # Codex and opencode read the harness-neutral ~/.agents/skills.
+    roots = {"claude": claude / "skills", "codex": home / ".agents/skills", "opencode": home / ".agents/skills",
+             "agents": home / ".agents/skills"}
     if target == "dir":
         if not dest:
             raise SystemExit("--dest is required with target dir")
@@ -99,7 +103,10 @@ def install_skill(target: str, dest: str | None = None) -> dict:
         root = roots[target]
     src = skill_source()
     out = root / src.name
-    if out.exists():
+    if out.is_symlink():
+        out.unlink()  # someone linked it to a checkout; replace the link, never the checkout
+    elif out.exists():
         shutil.rmtree(out)
+    root.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src, out)
     return {"installed": str(out)}
