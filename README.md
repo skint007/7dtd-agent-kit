@@ -14,8 +14,9 @@ This kit turns those workarounds into tools.
 | AgentBridge mod | A localhost JSON API inside a running server or client: console, entities and AI state, spawning, blocks, prefab placement, stability, screenshots, reflection (read any member, call any method), activity anchors that make AI run on a server with no players, and client control (load or join a world, press any input action, walk, look, read and press UI) |
 | `7dtd-modding` skill | When and how to use all of the above, the test ladder, and engine facts that cost earlier agents hours |
 
-Tested with game V 3.4 (b10) on Linux (native server, Windows client under Proton). Windows paths are handled
-by setup detection; reports from Windows and macOS users are welcome.
+Tested with game V 3.4 (b10) on Linux (native dedicated server, Windows client under Proton, hidden agent client)
+and Windows 11 (setup detection, steamcmd server install, load checks, instances, the bridge and AI anchors).
+macOS is untested.
 
 ## Install
 
