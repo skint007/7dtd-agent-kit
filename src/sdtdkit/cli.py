@@ -50,7 +50,8 @@ def cmd_server(a):
     if sub == "list":
         _out(server.list_instances(cfg))
     if sub == "create":
-        _out(server.create(cfg, a.name, world=a.world, seed=a.seed, size=a.size, settings=_kv(a.set)))
+        _out(server.create(cfg, a.name, world=a.world, seed=a.seed, size=a.size, settings=_kv(a.set),
+                           eos=False if a.no_eos else None))
     if sub == "configure":
         _out(server.configure(cfg, a.name, _kv(a.set)))
     if sub == "start":
@@ -211,6 +212,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--seed")
     c.add_argument("--size", type=int)
     c.add_argument("--set", nargs="*", metavar="Property=value", help="Any serverconfig.xml property")
+    c.add_argument("--no-eos", action="store_true", help="Start without Epic Online Services (default on Windows)")
     c.set_defaults(fn=cmd_server)
     c = srv.add_parser("configure", help="Change serverconfig properties of a stopped instance")
     c.add_argument("name")

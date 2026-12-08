@@ -178,7 +178,7 @@ def _write_config(cfg: Config, inst: Instance, props: dict):
 
 
 def create(cfg: Config, name: str, world: str = "Navezgane", seed: str | None = None, size: int | None = None,
-           settings: dict | None = None, bridge: bool = True) -> dict:
+           settings: dict | None = None, bridge: bool = True, eos: bool | None = None) -> dict:
     inst = Instance(cfg, name)
     if inst.exists():
         raise ServerError(f"Instance {name!r} already exists.")
@@ -202,7 +202,10 @@ def create(cfg: Config, name: str, world: str = "Navezgane", seed: str | None = 
         props["WorldGenSize"] = size or 6144
     props.update(settings or {})
     st = {"name": name, "slot": slot, "game_port": game_port, "telnet_port": telnet_port, "world": world,
-          "settings": settings or {}, "created": time.time(), "pid": None, "bridge": bridge}
+          "settings": settings or {}, "created": time.time(), "pid": None, "bridge": bridge,
+          # Epic Online Services login needs the Windows credential store of a signed-in desktop; started over SSH or
+          # as a service it fails ("Failed initializing cross platform user: NoLoginTicket") and the server quits.
+          "eos": (not pp.IS_WINDOWS) if eos is None else eos}
     inst.save_state(st)
     _write_config(cfg, inst, props)
     return status(cfg, name)
@@ -281,6 +284,8 @@ def _launch(cfg: Config, inst: Instance) -> subprocess.Popen:
     exe = next(sdir / e for e in pp.SERVER_EXES if (sdir / e).exists())
     args = [str(exe), "-logfile", str(inst.log_file), "-quit", "-batchmode", "-nographics", "-dedicated",
             f"-configfile={inst.config_file}"]
+    if not inst.state().get("eos", True):
+        args.append("-crossplatform=None")
     env = dict(os.environ)
     kwargs: dict = {"cwd": str(sdir), "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
     if pp.IS_WINDOWS:
