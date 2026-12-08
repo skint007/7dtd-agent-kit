@@ -442,6 +442,8 @@ def _bootstrap_steamcmd(work_dir: Path) -> str | None:
         exe.parent.mkdir(parents=True, exist_ok=True)
         data = urllib.request.urlopen(STEAMCMD_WINDOWS_ZIP, timeout=60).read()
         zipfile.ZipFile(io.BytesIO(data)).extractall(exe.parent)
+        # The first run only updates steamcmd itself and relaunches, dropping any commands; get that out of the way.
+        subprocess.run([str(exe), "+quit"], capture_output=True)
     return str(exe)
 
 
@@ -456,7 +458,10 @@ def install(target: Path, branch: str | None = None, steamcmd: str | None = None
     if branch:
         cmd += ["-beta", branch]
     cmd += ["validate", "+quit"]
-    p = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
-    ok = any((target / e).exists() for e in pp.SERVER_EXES)
+    for _attempt in range(2):  # steamcmd sometimes self-updates and exits before doing the work
+        p = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+        ok = any((target / e).exists() for e in pp.SERVER_EXES)
+        if ok:
+            break
     return {"ok": ok, "dir": str(target), "command": " ".join(cmd), "output_tail": (p.stdout + p.stderr).splitlines()[-15:]}
 
