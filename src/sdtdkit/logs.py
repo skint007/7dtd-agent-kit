@@ -23,6 +23,10 @@ NOISE = [
     r"\[MultiBlockManager\]\[Alignment\] SetTerrainAlignmentDirty failed",
     r"^Failed to retrieve sign data for global id",
     r"^\[PROPS\] ActionTarget implicitly converted",
+    # Expected when an instance runs without Epic Online Services (-crossplatform=None, the Windows default):
+    r"^Command line argument 'crossplatform' is not a configfile property",
+    r"requires EOS as the cross-platform provider",
+    r"^\[Discord\] Full Discord integration only available when running with EOS",
 ]
 _NOISE_RE = re.compile("|".join(f"(?:{n})" for n in NOISE))
 

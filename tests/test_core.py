@@ -151,3 +151,10 @@ def test_bridge_rpc_method_names_are_unique():
     names = re.findall(r'^\s*\["([a-z_]+)"\] = \(', src, re.M)
     dupes = {n for n in names if names.count(n) > 1}
     assert not dupes, f"duplicate bridge methods (the later one silently wins): {dupes}"
+
+
+def test_bridge_params_accept_json_or_pairs():
+    from sdtdkit.cli import _params
+    assert _params(['{"command": "lp"}']) == {"command": "lp"}
+    assert _params(["pos=[-300,67,200]", "class=zombieBoe", "count=2", "hold=true"]) == \
+        {"pos": [-300, 67, 200], "class": "zombieBoe", "count": 2, "hold": True}

@@ -143,16 +143,35 @@ def cmd_decompile(a):
         _out(decompile.cache_path(cfg, a.assembly))
 
 
+def _params(args: list[str] | None) -> dict:
+    """Bridge params as one JSON object, or key=value pairs (values parsed as JSON when they parse:
+    pos=[1,2,3] count=2 class=zombieBoe). Pairs survive shells that mangle quotes, like Windows PowerShell 5.1."""
+    if not args:
+        return {}
+    if len(args) == 1 and args[0].lstrip().startswith("{"):
+        return json.loads(args[0])
+    out = {}
+    for a in args:
+        if "=" not in a:
+            raise SystemExit(f"Expected key=value or one JSON object, got {a!r}")
+        k, v = a.split("=", 1)
+        try:
+            out[k] = json.loads(v)
+        except json.JSONDecodeError:
+            out[k] = v
+    return out
+
+
 def cmd_bridge(a):
     from . import bridge
     cfg = cfgmod.load()
     if a.bridge_cmd == "call":
-        params = json.loads(a.params) if a.params else {}
+        params = _params(a.params)
         _out(bridge.call(cfg, a.target, a.method, params, timeout=a.timeout))
     if a.bridge_cmd == "install":
         _out(bridge.install(cfg, a.to, force=a.force))
     if a.bridge_cmd == "wait":
-        params = json.loads(a.params) if a.params else {}
+        params = _params(a.params)
         value = json.loads(a.value) if a.value is not None else None
         _out(bridge.wait_until(cfg, a.target, a.method, params, a.path, a.op, value, timeout=a.timeout))
 
@@ -344,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = br.add_parser("call", help="Call a bridge method: target is an instance name or 'client'")
     c.add_argument("target")
     c.add_argument("method", help="help, info, console, entities, entity, spawn, anchor_add, blocks_get, inspect, ...")
-    c.add_argument("params", nargs="?", help='JSON object, e.g. \'{"command": "lp"}\'')
+    c.add_argument("params", nargs="*", help='JSON object (\'{"command": "lp"}\') or key=value pairs (command=lp pos=[1,2,3])')
     c.add_argument("--timeout", type=float, default=30)
     c.set_defaults(fn=cmd_bridge)
     c = br.add_parser("install", help="Install the bridge into the client (--to client) or an instance")
@@ -354,7 +373,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = br.add_parser("wait", help="Poll a method until result[path] <op> value")
     c.add_argument("target")
     c.add_argument("method")
-    c.add_argument("params", nargs="?")
+    c.add_argument("params", nargs="*")
     c.add_argument("--path", required=True)
     c.add_argument("--op", default="truthy", choices=["==", "!=", ">", "<", "contains", "truthy", "falsy"])
     c.add_argument("--value", help="JSON value to compare with")
