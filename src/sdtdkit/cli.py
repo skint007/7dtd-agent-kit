@@ -96,7 +96,7 @@ def cmd_client(a):
         _out({**client.status(cfg), "agent_client": agentclient.status(cfg)})
     if a.client_cmd == "launch":
         w, h = (int(x) for x in a.size.lower().split("x"))
-        _out(agentclient.launch(cfg, hidden=not a.visible, width=w, height=h))
+        _out(agentclient.launch(cfg, hidden=not a.visible, width=w, height=h, sound=a.sound))
     if a.client_cmd == "play":
         _out(agentclient.play(cfg, world=a.world, name=a.name, fresh=a.fresh, connect=a.connect, hidden=not a.visible))
     if a.client_cmd == "shot":
@@ -272,6 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
     cl.add_parser("status", help="The player's game and the agent client").set_defaults(fn=cmd_client)
     c = cl.add_parser("launch", help="Start the agent's own client (hidden by default; own saves and settings)")
     c.add_argument("--visible", action="store_true", help="Show the window instead of a headless gamescope")
+    c.add_argument("--sound", action="store_true", help="Let it play sound (muted by default)")
     c.add_argument("--size", default="1280x720")
     c.set_defaults(fn=cmd_client)
     c = cl.add_parser("play", help="Agent client: launch if needed, load a world or join a server, spawn")

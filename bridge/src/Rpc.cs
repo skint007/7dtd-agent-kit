@@ -44,6 +44,7 @@ namespace AgentBridge
             ["game_load"] = (ClientControl.GameLoad, "Client: {world: 'Navezgane', name: 'AgentTest', fresh: false} start a local game from the main menu."),
             ["game_connect"] = (ClientControl.GameConnect, "Client: {host, port, password?} join a server (e.g. a 7dtd-kit instance)."),
             ["spawn_player"] = (ClientControl.Spawn, "Client: {method?: random|bedroll|near_bedroll|backpack|death} answer the 'ready to spawn' screen."),
+            ["audio"] = (ClientControl.Audio, "Client: {volume: 0-1} master volume for this profile (saved)."),
             ["quit"] = (ClientControl.Quit, "Client: quit the game process."),
             ["game_exit"] = (ClientControl.GameExit, "Client: leave the world, back to the main menu."),
             ["input_actions"] = (ClientControl.InputActions, "Client: names of every player/GUI/vehicle action."),

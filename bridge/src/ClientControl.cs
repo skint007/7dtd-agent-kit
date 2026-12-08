@@ -360,6 +360,16 @@ namespace AgentBridge
             return true;
         }
 
+        /// <summary>Master volume (0-1) for this profile; saved with its game options.</summary>
+        public static JToken Audio(JObject p)
+        {
+            float v = Mathf.Clamp01((float?)p["volume"] ?? 0f);
+            GamePrefs.Set(EnumGamePrefs.OptionsOverallAudioVolumeLevel, v);
+            AudioListener.volume = v;
+            GamePrefs.Instance.Save();
+            return new JObject { ["volume"] = v };
+        }
+
         public static JToken Quit(JObject p)
         {
             Application.Quit();

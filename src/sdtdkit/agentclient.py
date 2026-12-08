@@ -209,7 +209,25 @@ def _bridge_ready(cfg: Config) -> bool:
         return False
 
 
-def launch(cfg: Config, hidden: bool = True, width: int = 1280, height: int = 720, timeout: float = 240) -> dict:
+MUTE_SINK = "7dtd_kit_silent"
+
+
+def _silent_sink() -> str | None:
+    """A PulseAudio/PipeWire null sink, so a hidden client never plays through the user's speakers."""
+    pactl = shutil.which("pactl")
+    if not pactl or pp.IS_WINDOWS:
+        return None
+    sinks = subprocess.run([pactl, "list", "short", "sinks"], capture_output=True, text=True).stdout
+    if MUTE_SINK not in sinks:
+        r = subprocess.run([pactl, "load-module", "module-null-sink", f"sink_name={MUTE_SINK}",
+                            f"sink_properties=device.description={MUTE_SINK}"], capture_output=True, text=True)
+        if r.returncode != 0:
+            return None
+    return MUTE_SINK
+
+
+def launch(cfg: Config, hidden: bool = True, width: int = 1280, height: int = 720, timeout: float = 240,
+           sound: bool = False) -> dict:
     if running(cfg):
         if _bridge_ready(cfg):
             return {"already_running": True, **status(cfg)}
@@ -224,6 +242,9 @@ def launch(cfg: Config, hidden: bool = True, width: int = 1280, height: int = 72
     if info.exists():
         info.unlink()
     cmd, env = command(cfg, hidden, width, height)
+    sink = None if sound else _silent_sink()
+    if sink:
+        env["PULSE_SINK"] = sink
     log = open(home(cfg) / "logs" / "launcher.log", "w")
     kwargs: dict = {"env": env, "stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL,
                     "cwd": str(cfg.path("client_dir"))}
@@ -239,6 +260,11 @@ def launch(cfg: Config, hidden: bool = True, width: int = 1280, height: int = 72
             tail = (home(cfg) / "logs" / "launcher.log").read_text(errors="replace").splitlines()[-15:]
             raise ClientError(f"The client exited during start-up (code {proc.returncode}). Launcher output:\n" + "\n".join(tail))
         if info.is_file() and _bridge_ready(cfg):
+            if not sound:
+                try:
+                    bridge.call(cfg, "agent", "audio", {"volume": 0}, timeout=10)  # saved in the agent profile only
+                except bridge.BridgeError:
+                    pass
             out = {"launched": True, "hidden": hidden and not pp.IS_WINDOWS, "seconds": round(time.monotonic() - t0, 1), **status(cfg)}
             if note:
                 out["note"] = note

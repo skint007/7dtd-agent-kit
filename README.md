@@ -111,7 +111,7 @@ Build it yourself: `dotnet build bridge/src -c Release -p:GameDir="/path/to/7 Da
 `7dtd-kit client play [--connect <instance>]` starts the agent's own client, loads a world (or joins a kit server
 instance), answers the spawn screen and returns when the player can move. On Linux it runs hidden in a headless
 [gamescope](https://github.com/ValveSoftware/gamescope) with its own Proton prefix and user data folder, so it
-never touches your saves or settings and nothing shows on your screen. The agent then plays through the bridge:
+never touches your saves or settings: nothing shows on your screen, and its sound goes to a silent PulseAudio/PipeWire sink (its own volume is set to 0 too). The agent then plays through the bridge:
 
 ```sh
 7dtd-kit bridge call agent walk_to '{"pos":[-265,61,455]}'
