@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+dist/
+build/
+*.egg-info/
+bridge/src/bin/
+bridge/src/obj/
+bridge/AgentBridge/*.pdb
+.pytest_cache/

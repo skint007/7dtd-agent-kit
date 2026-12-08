@@ -1,0 +1,368 @@
+"""Read prefabs (POIs), measure them, compare them with what the game's own POIs of a tier look like, and lint
+a POI mod for the mistakes that keep it out of world generation or out of the game."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import statistics
+from collections import Counter
+from pathlib import Path
+
+from ..config import Config, NotConfigured
+
+
+class PrefabError(Exception):
+    pass
+
+
+def _game(cfg: Config) -> Path:
+    for key in ("client_dir", "server_dir"):
+        v = cfg.paths.get(key)
+        if v and (Path(v) / "Data/Prefabs").is_dir():
+            return Path(v)
+    raise NotConfigured("No game install with Data/Prefabs configured. Run setup.")
+
+
+def _gamedata(cfg: Config):
+    os.environ["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
+    from .scripts import gamedata
+    gamedata.GAME = str(_game(cfg))
+    if not hasattr(_gamedata, "cache"):
+        _gamedata.cache = gamedata.GameData(str(_game(cfg)))
+    return _gamedata.cache
+
+
+# --- finding prefabs --------------------------------------------------------------------------
+
+def search_roots(cfg: Config) -> list[Path]:
+    roots = [_game(cfg) / "Data/Prefabs"]
+    for key in ("client_dir", "server_dir"):
+        v = cfg.paths.get(key)
+        if v and (Path(v) / "Mods").is_dir():
+            roots += sorted(Path(v, "Mods").glob("*/Prefabs"))
+    return roots
+
+
+def find(cfg: Config, name_or_path: str) -> Path:
+    """A prefab's base path (no extension) from a path, a base path, or a bare prefab name."""
+    p = Path(name_or_path).expanduser()
+    for cand in (p, p.with_suffix("") if p.suffix in (".tts", ".xml", ".nim", ".ins", ".mesh", ".jpg") else None):
+        if cand is not None and cand.with_name(cand.name + ".tts").is_file():
+            return cand
+    if p.suffix == ".tts" and p.is_file():
+        return p.with_suffix("")
+    hits = []
+    for root in search_roots(cfg):
+        hits += list(root.rglob(f"{p.name}.tts"))
+    if not hits:
+        raise PrefabError(f"No prefab {name_or_path!r} in the game's Data/Prefabs or any Mods/*/Prefabs.")
+    return hits[0].with_suffix("")
+
+
+# --- reading ----------------------------------------------------------------------------------
+
+def xml_props(base: Path) -> dict[str, str]:
+    f = base.with_name(base.name + ".xml")
+    if not f.is_file():
+        return {}
+    out = {}
+    for m in re.finditer(r'<property\s+name="([^"]+)"\s+value="([^"]*)"', f.read_text(encoding="utf-8", errors="replace")):
+        out[m.group(1)] = m.group(2)
+    return out
+
+
+def _sleepers(props: dict) -> dict:
+    sizes = [s for s in props.get("SleeperVolumeSize", "").split("#") if s.strip()]
+    groups = [g.strip() for g in props.get("SleeperVolumeGroup", "").split(",") if g.strip()]
+    lo = hi = 0
+    names = Counter()
+    for i in range(0, len(groups) - 2, 3):
+        names[groups[i]] += 1
+        try:
+            lo += int(groups[i + 1])
+            hi += int(groups[i + 2])
+        except ValueError:
+            pass
+    return {"volumes": len(sizes), "spawn_min": lo, "spawn_max": hi, "groups": dict(names.most_common(8))}
+
+
+def census(cfg: Config, base: Path) -> dict:
+    """Block counts by role, from the .tts and .blocks.nim (multi-block children are not stored, so not counted)."""
+    from .scripts.tts import Prefab, read_nim
+    import numpy as np
+
+    tts = base.with_name(base.name + ".tts")
+    nim = base.with_name(base.name + ".blocks.nim")
+    if not nim.is_file():
+        raise PrefabError(f"{nim.name} is missing: the game can't map block ids without it.")
+    pf = Prefab(str(tts))
+    _, names = read_nim(str(nim))
+    raw = pf.blocks.reshape(-1)
+    parents = raw[(raw & 0xFFFF) != 0]
+    parents = parents[(parents & (1 << 30)) == 0]
+    ids, counts = np.unique(parents & 0xFFFF, return_counts=True)
+    gd = _gamedata(cfg)
+    by_name = Counter()
+    roles = Counter()
+    unknown = []
+    for bid, n in zip(ids.tolist(), counts.tolist()):
+        name = names.get(bid, f"#{bid}")
+        by_name[name] += n
+        base_name = name.split(":", 1)[0]
+        if base_name not in gd.blocks:
+            unknown.append(name)
+            continue
+        for role in _traits(gd, base_name):
+            roles[role] += n
+    return {
+        "size": [pf.sx, pf.sy, pf.sz],
+        "blocks": int(parents.size),
+        "distinct_blocks": len(by_name),
+        "roles": dict(roles),
+        "top_blocks": dict(by_name.most_common(15)),
+        **({"unknown_block_names": unknown[:30]} if unknown else {}),
+    }
+
+
+_TRAITS: dict[str, set] = {}
+
+
+def _traits(gd, base: str, depth: int = 0) -> set:
+    """Roles of a block from its whole property tree, following Extends (composite parts like
+    TEFeatureStorage/LootList and TEFeatureDoor are nested and usually inherited)."""
+    if base in _TRAITS:
+        return _TRAITS[base]
+    node = gd.blocks.get(base)
+    out: set = set()
+    if node is None or depth > 15:
+        return out
+    names, classes, values = set(), set(), {}
+    for p in node.iter("property"):
+        if p.get("class"):
+            classes.add(p.get("class"))
+        if p.get("name"):
+            names.add(p.get("name"))
+            values[p.get("name")] = p.get("value") or ""
+    parent = values.get("Extends")
+    if parent and parent != base:
+        out |= _traits(gd, parent, depth + 1)
+    cls = values.get("Class", "")
+    tags = values.get("FilterTags", "")
+    if "LootList" in names:
+        out.add("loot_containers")
+    if "TEFeatureDoor" in classes or "Door" in cls:
+        out.add("doors")
+    if cls == "Sleeper":
+        out.add("sleeper_blocks")
+    if cls in ("Light", "PoweredLight", "Spotlight"):
+        out.add("lights")
+    if cls in ("Generator", "Powered", "PowerSource") or "TEFeaturePowerSource" in classes:
+        out.add("power")
+    if "SC_traps" in tags:
+        out.add("traps")
+    if "SC_treasureRoom" in tags:
+        out.add("treasure_room_blocks")
+    if "CreativeMode" in values and values["CreativeMode"] == "Player" and "loot_containers" in out:
+        out.add("player_storage")
+    _TRAITS[base] = out
+    return out
+
+
+def info(cfg: Config, name_or_path: str, with_census: bool = True) -> dict:
+    base = find(cfg, name_or_path)
+    props = xml_props(base)
+    files = sorted(p.name for p in base.parent.glob(base.name + ".*"))
+    out = {
+        "prefab": base.name,
+        "path": str(base),
+        "files": files,
+        "difficulty_tier": props.get("DifficultyTier"),
+        "size": props.get("PrefabSize"),
+        "y_offset": props.get("YOffset"),
+        "tags": props.get("Tags"),
+        "theme_tags": props.get("ThemeTags"),
+        "quest_tags": props.get("QuestTags"),
+        "zoning": props.get("Zoning"),
+        "allowed_townships": props.get("AllowedTownships"),
+        "allowed_biomes": props.get("AllowedBiomes"),
+        "duplicate_repeat_distance": props.get("DuplicateRepeatDistance"),
+        "sleepers": _sleepers(props),
+        "trigger_volumes": len([s for s in props.get("TriggerVolumeSize", "").split("#") if s.strip()]),
+        "poi_markers": Counter(t.strip() for t in props.get("POIMarkerType", "").split(",") if t.strip()),
+    }
+    if with_census:
+        try:
+            out["census"] = census(cfg, base)
+        except PrefabError as e:
+            out["census_error"] = str(e)
+    return out
+
+
+# --- tier statistics from the game's own POIs ---------------------------------------------------
+
+def _pct(values: list[float]) -> dict:
+    if not values:
+        return {}
+    v = sorted(values)
+    q = lambda f: v[min(len(v) - 1, int(round(f * (len(v) - 1))))]
+    return {"min": v[0], "p25": q(0.25), "median": q(0.5), "p75": q(0.75), "max": v[-1]}
+
+
+def tier_spec(cfg: Config, tier: int, with_census: bool = True, refresh: bool = False) -> dict:
+    """What the game's own POIs of one DifficultyTier look like: sizes, sleepers, quest types, loot."""
+    poi_dir = _game(cfg) / "Data/Prefabs/POIs"
+    stamp = int((poi_dir).stat().st_mtime)
+    cache = cfg.cache_dir / "poi" / f"tier{tier}-{stamp}-{int(with_census)}.json"
+    if cache.is_file() and not refresh:
+        return json.loads(cache.read_text())
+    rows = []
+    for x in sorted(poi_dir.glob("*.xml")):
+        if x.stem.endswith("_signs"):
+            continue
+        props = xml_props(x.with_suffix(""))
+        if props.get("DifficultyTier") != str(tier):
+            continue
+        try:
+            sx, sy, sz = (int(s) for s in props.get("PrefabSize", "0,0,0").split(","))
+        except ValueError:
+            continue
+        row = {"name": x.stem, "size": [sx, sy, sz], "footprint": sx * sz, "tags": props.get("Tags", ""),
+               "quest_tags": props.get("QuestTags", ""), "theme": props.get("ThemeTags", ""), **_sleepers(props)}
+        if with_census and x.with_suffix(".tts").is_file():
+            try:
+                c = census(cfg, x.with_suffix(""))
+                row["roles"] = c["roles"]
+                row["blocks"] = c["blocks"]
+            except Exception:  # a few odd vanilla prefabs; skip them for stats
+                pass
+        rows.append(row)
+    if not rows:
+        raise PrefabError(f"No vanilla POIs with DifficultyTier {tier}.")
+    n = len(rows)
+    count = lambda key: Counter(t.strip() for r in rows for t in r[key].split(",") if t.strip())
+    spec = {
+        "tier": tier,
+        "vanilla_pois": n,
+        "width_x": _pct([r["size"][0] for r in rows]),
+        "depth_z": _pct([r["size"][2] for r in rows]),
+        "height_y": _pct([r["size"][1] for r in rows]),
+        "sleeper_volumes": _pct([r["volumes"] for r in rows]),
+        "sleeper_spawns_max": _pct([r["spawn_max"] for r in rows]),
+        "quest_tags_share": {k: f"{v / n:.0%}" for k, v in count("quest_tags").most_common()},
+        "zone_tags_share": {k: f"{v / n:.0%}" for k, v in count("tags").most_common(12)},
+        "theme_tags_share": {k: f"{v / n:.0%}" for k, v in count("theme").most_common(8)},
+    }
+    if with_census:
+        have = [r for r in rows if "roles" in r]
+        for role in ("loot_containers", "sleeper_blocks", "doors", "traps", "treasure_room_blocks", "lights"):
+            spec[role] = _pct([r["roles"].get(role, 0) for r in have])
+        spec["blocks_total"] = _pct([r.get("blocks", 0) for r in have])
+    med = statistics.median(r["footprint"] for r in rows)
+    spec["typical_examples"] = [
+        {"name": r["name"], "size": r["size"], "sleeper_volumes": r["volumes"], "quest_tags": r["quest_tags"], "tags": r["tags"]}
+        for r in sorted(rows, key=lambda r: abs(r["footprint"] - med))[:6]]
+    spec["how_to_use"] = ("Aim for the p25-p75 band of each figure. Look at typical_examples with `7dtd-kit poi info "
+                          "<name>` or `poi render`. Quest tags need matching content: clear/infested need sleeper volumes, "
+                          "fetch needs a quest loot container, restore_power needs a generator setup.")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(spec, indent=1))
+    return spec
+
+
+def compare(cfg: Config, name_or_path: str, tier: int | None = None) -> dict:
+    """Where a prefab sits against the game's POIs of its tier (or the given tier)."""
+    i = info(cfg, name_or_path)
+    t = tier if tier is not None else int(i["difficulty_tier"] or 0)
+    spec = tier_spec(cfg, t)
+    sx, sy, sz = i["census"]["size"] if "census" in i else (0, 0, 0)
+    mine = {
+        "width_x": sx, "depth_z": sz, "height_y": sy,
+        "sleeper_volumes": i["sleepers"]["volumes"], "sleeper_spawns_max": i["sleepers"]["spawn_max"],
+        **{k: i.get("census", {}).get("roles", {}).get(k, 0) for k in ("loot_containers", "sleeper_blocks", "doors", "traps", "treasure_room_blocks", "lights")},
+    }
+    verdict = {}
+    for k, v in mine.items():
+        band = spec.get(k)
+        if not band:
+            continue
+        where = "below the usual range" if v < band["p25"] else "above the usual range" if v > band["p75"] else "typical"
+        if v < band["min"] or v > band["max"]:
+            where = "outside every vanilla POI of this tier"
+        verdict[k] = {"value": v, "tier_p25_p75": [band["p25"], band["p75"]], "verdict": where}
+    return {"prefab": i["prefab"], "tier": t, "compared_with": spec["vanilla_pois"], "figures": verdict,
+            "quest_tags": i["quest_tags"], "tier_quest_tags_share": spec["quest_tags_share"]}
+
+
+# --- lint -------------------------------------------------------------------------------------
+
+def lint(cfg: Config, path: str) -> dict:
+    """Problems that keep a POI out of the game or out of world generation. `path` is a mod folder or a prefab."""
+    p = Path(path).expanduser().resolve()
+    errors, warnings, prefabs = [], [], []
+    if (p / "ModInfo.xml").is_file() or p.is_dir() and not list(p.glob("*.tts")):
+        mod = p
+        if not (mod / "ModInfo.xml").is_file():
+            errors.append(f"{mod} has no ModInfo.xml: the game only loads prefabs from folders that are mods.")
+        if (mod / "prefabs").is_dir() and not (mod / "Prefabs").is_dir():
+            errors.append("Folder is 'prefabs' but the game looks for 'Prefabs' (case matters on Linux servers).")
+        prefabs = sorted(x.with_suffix("") for x in mod.rglob("*.tts"))
+        for b in prefabs:
+            rel = b.relative_to(mod).as_posix()
+            if not rel.startswith("Prefabs/"):
+                errors.append(f"{rel}.tts is outside Prefabs/: the game will not find it (use Prefabs/POIs/).")
+    else:
+        prefabs = [find(cfg, str(p))]
+    gd = None
+    for b in prefabs:
+        name = b.name
+        for ext, why in ((".xml", "properties (size, tags, tier, sleepers)"), (".blocks.nim", "block id map")):
+            if not b.with_name(name + ext).is_file():
+                errors.append(f"{name}: {name}{ext} missing ({why}).")
+        for ext, why in ((".ins", "decoration/instance data"), (".mesh", "distant view mesh; stale or missing ones show a wrong far-away silhouette"), (".jpg", "preview image")):
+            if not b.with_name(name + ext).is_file():
+                warnings.append(f"{name}: no {name}{ext} ({why}).")
+        props = xml_props(b)
+        if not props:
+            continue
+        if not props.get("Tags"):
+            errors.append(f"{name}: no Tags property, so world generation never places it (e.g. 'wilderness', 'rural', 'downtown').")
+        if "YOffset" not in props:
+            warnings.append(f"{name}: no YOffset. Vanilla sets it to minus the number of ground layers at the border; without it the POI may sit proud of the terrain.")
+        tier = props.get("DifficultyTier")
+        if tier is None:
+            warnings.append(f"{name}: no DifficultyTier (quests and the trader use it; vanilla uses 0-5).")
+        qt = {t.strip() for t in props.get("QuestTags", "").split(",") if t.strip()}
+        sl = _sleepers(props)
+        if qt & {"clear", "infested"} and sl["volumes"] == 0:
+            errors.append(f"{name}: QuestTags has clear/infested but there are no sleeper volumes to clear.")
+        if "wilderness" in props.get("Tags", "") and "RoadExit" not in props.get("POIMarkerType", ""):
+            warnings.append(f"{name}: wilderness POI without a RoadExit POI marker; vanilla puts one in front of the entrance so a road connects.")
+        if "wilderness" in props.get("Tags", "") and not props.get("DuplicateRepeatDistance"):
+            warnings.append(f"{name}: no DuplicateRepeatDistance (vanilla wilderness POIs use 2000 to stop clusters).")
+        try:
+            sx, sy, sz = (int(s) for s in props.get("PrefabSize", "").split(","))
+            if max(sx, sz) > 150:
+                warnings.append(f"{name}: {sx}x{sz} is wider than 150; world generation refuses prefabs that large in most tiles.")
+            from .scripts.tts import Prefab
+            pf = Prefab(str(b.with_name(name + ".tts")))
+            if (pf.sx, pf.sy, pf.sz) != (sx, sy, sz):
+                errors.append(f"{name}: PrefabSize {sx},{sy},{sz} in the XML does not match the .tts ({pf.sx},{pf.sy},{pf.sz}).")
+        except (ValueError, FileNotFoundError):
+            pass
+        try:
+            c = census(cfg, b)
+            if c.get("unknown_block_names"):
+                warnings.append(f"{name}: blocks not in the game's blocks.xml (fine if a mod that loads with it adds them; "
+                                f"otherwise they turn into air or errors): {', '.join(c['unknown_block_names'][:10])}")
+            if tier and tier.isdigit():
+                spec = tier_spec(cfg, int(tier))
+                for k in ("loot_containers", "sleeper_blocks"):
+                    band = spec.get(k)
+                    v = c["roles"].get(k, 0)
+                    if band and (v < band["min"] or v > band["max"]):
+                        warnings.append(f"{name}: {k}={v} is outside every vanilla tier-{tier} POI ({band['min']}-{band['max']}).")
+        except PrefabError as e:
+            errors.append(f"{name}: {e}")
+    return {"checked": [str(b) for b in prefabs], "ok": not errors, "errors": errors, "warnings": warnings}

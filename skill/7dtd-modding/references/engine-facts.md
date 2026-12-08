@@ -1,0 +1,72 @@
+# Engine facts (checked against v3.4 decompiled code)
+
+Re-check with `7dtd-kit decompile type <Type> --member <name>` on another version.
+
+## Mods and XML
+
+- A mod is a folder with `ModInfo.xml` in V2 form (`<xml><Name value=.../><DisplayName .../><Version .../></xml>`);
+  the legacy `<ModInfo>` form is refused. Mods load from `<user data>/Mods` and from `<game>/Mods`.
+- A dedicated server's `UserDataFolder` from the config file is applied before mods load, so `<UserDataFolder>/Mods`
+  works for per-server mods.
+- XML patches (`Config/<file>.xml`) run in mod load order; ops: append, prepend, insertAfter, insertBefore,
+  remove, set, setattribute, removeattribute, csv (op add|remove, delim, wildcards on remove), conditional,
+  include. A patch "did not apply" exactly when its xpath matches nothing. Attributes use `removeattribute`, not
+  `remove`.
+- Localization is `Config/Localization.csv` (a `.txt` is ignored). New items/blocks without a key show their raw name.
+- Items and blocks: `<property name="Extends" value="parent" param1="excluded,props"/>` copies the parent's
+  properties (never `CreativeMode`); effect groups (stats, triggered effects) are NOT inherited. Entity classes
+  `extends="parent"` (with `ignore="..."`) copy properties and effect groups.
+- Custom classes named in XML need their namespace if they have one (`MyMod.MyBlock, MyMod`).
+- The shipped Assembly-CSharp is publicized: override protected members as `public override`. Global types
+  like `Faction` and `Waypoint` exist; don't reuse those names. `System.ReadOnlySpan` is unavailable to net48 mod builds.
+- DLL mods need EasyAntiCheat off in the client. Servers with DLL mods run with `EACEnabled false`.
+
+## World, chunks and AI
+
+- Chunks are lit by `ChunkManager.task_Lighting`, which loops `Players.Count * 2` times: no players, no lighting.
+  Collision meshes need lit neighbours, and `Entity.CanUpdateEntity` needs collision meshes, so on an empty
+  dedicated server nothing ticks. The AgentBridge anchor counts as a player for this.
+- `World.EntityActivityUpdate` sets `EntityAlive.aiActiveScale` only near players (returns early with none); with
+  scale 0 the AI never updates.
+- A* pathing grids exist ~76x76 around each player plus areas an AI asks for with `AstarManager.AddLocation` /
+  `AddLocationLine` (each lasts 4 s). An NPC far from players gets no path unless its task asks.
+- A finished path from `PathFinderThread` is applied while any task runs unless a task's `IsPathUsageBlocked`
+  refuses it. To stop an NPC for good call `PathFinderThread.Instance.RemovePathsFor(id)` as well as
+  `moveHelper.Stop()`.
+- Dynamic spawns despawn when no player is near (`EntityAlive.CheckDespawn`); entities in chunks without
+  colliders and no player around are unloaded.
+- `GameManager.updateTimeOfDay` does nothing on a dedicated server with no players: the clock stops.
+- Headless servers never run the lighting pass, so block stability reads 0 everywhere until a stability pass
+  runs (`bridge stability`). Compare against the author's own blocks as a control.
+- `GameManager.SetBlocksRPC` from a server with no player id runs as the host's local player; on a listen
+  server a bed placed that way becomes the host's spawn point.
+- Clients are trusted: any client's `NetPackageTileEntity` overwrites a container, `NetPackageModifyCVar` sets
+  cvars on any entity. Container locks live in `LockManager`; `TileEntity.IsUserAccessing` is only a local UI flag.
+- NPC equipment isn't synced over the network by default; XUi bindings resolve before the local player exists.
+
+## World generation and prefabs
+
+- The generator ignores prefabs with no `Tags`. Wilderness POIs need `wilderness` in Tags; vanilla adds
+  `DuplicateRepeatDistance` 2000 and a `RoadExit` POI marker in front of the entrance.
+- `rwgmixer.xml` `prefab_spawn_adjust ... min_count` only raises a prefab's score until it has that many; it is
+  not a guarantee. Very wide prefabs (over ~150) are refused by most tiles.
+- `YOffset` is minus the number of ground layers at the prefab's border; missing it leaves a POI sitting proud.
+- The game's POI list (`GetPOIPrefabs`) only holds prefabs with quest tags; `GetAllPrefabs` has all of them.
+- The `.tts` stores only multi-block parents; the game re-adds children on load and overwrites those cells.
+  Footprint: x from -(dx/2) to round(dx/2+0.1)-1, same for z, y 0..dy-1, then turned with the block's rotation.
+- `new Prefab().Load(location)` then `RotateY(true, rotation)` matches world generation exactly.
+- Prefabs must sit in `<mod>/Prefabs/...` (capital P: Linux servers are case-sensitive).
+
+## Rotations (blocks)
+
+Yaw 0-3 are quarter turns clockwise seen from above. Rail-only shapes (`catwalkV2RailOnly`, `railing`): 0 = rail
+on the cell's south (-z) edge, 1 west, 2 north, 3 east; a corner piece at rotation r covers edges r-1 and r.
+`steelShapes:pole` sits in a cell corner: 0 = south-west, then clockwise. Stairs: 0 climbs south, 1 west, 2 north,
+3 east. When unsure, render it (`poi render`) or count what vanilla POIs do; don't guess.
+
+## Logs
+
+- Server: `<instance>/logs/server.log`. Client: `<user data>/logs/output_log_client__*.txt` (inside the Proton
+  prefix under Linux+Proton).
+- `XML patch for "<file>" from mod "<mod>" did not apply: ...`, `[MODS] Failed ...` and `EXC` lines naming the
+  mod or something it adds are the ones that matter.

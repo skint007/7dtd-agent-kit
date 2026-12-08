@@ -1,0 +1,172 @@
+"""Reading 7 Days to Die logs: group stack traces with their line, drop known noise, find what a mod broke."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+TS = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) +([\d.]+) (INF|WRN|ERR|EXC|LOG) (.*)$")
+
+# Lines every server or client prints that never mean a mod is broken. Matched against the message.
+NOISE = [
+    r"IOException in TelnetClient_",                       # each telnet disconnect
+    r"Unable to write data to the transport connection",   # same, as an EXC
+    r"shader is not supported on this GPU",                 # headless server has no GPU
+    r"\[EOS\] \[LogEOSConnect - Error\] DeviceId access credentials already exist",
+    r"Failed to fetch Twitch entitlements",
+    r"^Next Airdrop",
+    r"^\[BACKTRACE\]",
+    r"is missing the UnityEngine\.Scripting\.PreserveAttribute",
+    r"is missing the UnityEngine\.S",
+    r"^save folder does not exist",
+    r"\[MultiBlockManager\]\[Alignment\] SetTerrainAlignmentDirty failed",
+    r"^Failed to retrieve sign data for global id",
+    r"^\[PROPS\] ActionTarget implicitly converted",
+]
+_NOISE_RE = re.compile("|".join(f"(?:{n})" for n in NOISE))
+
+
+@dataclass
+class Entry:
+    line_no: int
+    time: str | None
+    uptime: float | None
+    level: str          # INF WRN ERR EXC LOG or RAW for lines the engine prints without a timestamp
+    message: str
+    extra: list[str] = field(default_factory=list)   # stack trace / continuation lines
+
+    @property
+    def is_problem(self) -> bool:
+        return self.level in ("WRN", "ERR", "EXC")
+
+    @property
+    def is_noise(self) -> bool:
+        return bool(_NOISE_RE.search(self.message))
+
+    def text(self, max_extra: int = 12) -> str:
+        head = f"{self.level} {self.message}"
+        if self.extra:
+            more = self.extra[:max_extra]
+            if len(self.extra) > max_extra:
+                more.append(f"... ({len(self.extra) - max_extra} more lines)")
+            head += "\n  " + "\n  ".join(s.strip() for s in more)
+        return head
+
+    def to_dict(self) -> dict:
+        return {"line": self.line_no, "level": self.level, "uptime": self.uptime, "message": self.message,
+                "stack": self.extra[:20] if self.extra else None}
+
+
+def parse(text: str, first_line: int = 1) -> list[Entry]:
+    entries: list[Entry] = []
+    for i, raw in enumerate(text.splitlines(), first_line):
+        m = TS.match(raw)
+        if m:
+            entries.append(Entry(i, m.group(1), float(m.group(2)), m.group(3), m.group(4)))
+        elif entries and (raw.startswith((" ", "\t")) or raw.startswith("at ") or not raw.strip()):
+            if raw.strip():
+                entries[-1].extra.append(raw)
+        elif raw.strip():
+            level = "ERR" if raw.startswith("ERROR") else "RAW"
+            msg = raw
+            if raw.startswith("ERROR:") and "shader" in raw.lower():
+                msg = raw  # Unity startup shader spam; matched as noise
+            entries.append(Entry(i, None, None, level, msg))
+    return entries
+
+
+def read(path: Path, since_byte: int = 0) -> tuple[list[Entry], int]:
+    """Parse a log from a byte offset; returns entries and the offset to pass next time."""
+    with open(path, "rb") as f:
+        f.seek(since_byte)
+        data = f.read()
+    # Only consume complete lines so a half-written line is read next time.
+    cut = data.rfind(b"\n")
+    if cut == -1:
+        return [], since_byte
+    data = data[: cut + 1]
+    return parse(data.decode("utf-8", errors="replace")), since_byte + len(data)
+
+
+def problems(entries: list[Entry], include_noise: bool = False) -> list[Entry]:
+    return [e for e in entries if e.is_problem and (include_noise or not e.is_noise)]
+
+
+def dedupe(entries: list[Entry]) -> list[dict]:
+    """Collapse repeats (same message with numbers stripped) and count them."""
+    seen: dict[str, dict] = {}
+    for e in entries:
+        key = e.level + re.sub(r"\d+", "#", e.message)[:200]
+        if key in seen:
+            seen[key]["count"] += 1
+        else:
+            d = {"level": e.level, "line": e.line_no, "message": e.message[:600], "count": 1}
+            if e.extra:
+                d["stack"] = [s.strip() for s in e.extra[:8]]
+            seen[key] = d
+    return list(seen.values())
+
+
+# --- mod load analysis --------------------------------------------------------------------------
+
+LOADED_MOD = re.compile(r"^\[MODS\]\s+Loaded Mod: (.+?) \((.*?)\)$")
+TRY_FOLDER = re.compile(r"^\[MODS\]\s+Trying to load from folder: '(.+)'$")
+XML_DID_NOT_APPLY = re.compile(r'^XML patch for "(.+?)" from mod "(.+?)" did not apply: (.*)$')
+XML_FAILED = re.compile(r"^XML loader: (?:Patching|Loading XML patch file) '(.+?)' from mod '(.+?)' failed")
+
+
+def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | None = None,
+               assemblies: list[str] | None = None) -> dict:
+    """What the log says about some mods: loaded or not, XML patches that missed, errors naming them."""
+    names = set(mod_names)
+    loaded = {}
+    folder_lines: dict[str, list[str]] = {}
+    current_folder = None
+    for e in entries:
+        m = TRY_FOLDER.match(e.message)
+        if m:
+            current_folder = m.group(1)
+            continue
+        m = LOADED_MOD.match(e.message)
+        if m:
+            loaded[m.group(1)] = {"version": m.group(2), "folder": current_folder}
+            current_folder = None
+            continue
+        if current_folder and e.message.startswith("[MODS]") and e.is_problem:
+            folder_lines.setdefault(current_folder, []).append(e.text())
+
+    xml_misses, xml_errors, errors = [], [], []
+    needles = [n for n in (list(names) + (assemblies or [])) if n]
+    for e in entries:
+        m = XML_DID_NOT_APPLY.match(e.message)
+        if m and m.group(2) in names:
+            xml_misses.append({"file": m.group(1), "mod": m.group(2), "patch": m.group(3)})
+            continue
+        m = XML_FAILED.match(e.message)
+        if m and m.group(2) in names:
+            xml_errors.append(e.text(30))
+            continue
+        if e.is_problem and not e.is_noise:
+            blob = e.message + "\n" + "\n".join(e.extra)
+            if any(n in blob for n in needles):
+                errors.append(e.text())
+
+    result = {}
+    for n in mod_names:
+        result[n] = {"loaded": n in loaded, **(loaded.get(n) or {})}
+    for f in folders or []:
+        if f in folder_lines:
+            result.setdefault("_folder_problems", {})[f] = folder_lines[f]
+    return {
+        "mods": result,
+        "xml_patches_not_applied": xml_misses,
+        "xml_errors": xml_errors,
+        "errors_mentioning_mod": errors[:50],
+        "errors_mentioning_mod_total": len(errors),
+    }
+
+
+def latest(folder: Path, pattern: str = "output_log*") -> Path | None:
+    logs = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+    return logs[0] if logs else None

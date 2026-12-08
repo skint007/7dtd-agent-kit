@@ -1,0 +1,120 @@
+# 7dtd-agent-kit
+
+Tools that let coding agents (Claude Code, Codex, anything that speaks MCP or runs a shell) build and test
+7 Days to Die mods and POIs against the game you actually have installed, instead of guessing from memory.
+
+It came out of watching agents mod the game: they hunted for the install every session, re-decompiled the game
+into `/tmp`, wrote one-off XML checkers, guessed block rotations, and could not test anything that needed the
+game running. AI never ran on a dedicated server with nobody connected, so the human became the test harness.
+This kit turns those workarounds into tools.
+
+| Piece | What it gives an agent |
+|---|---|
+| `7dtd-kit` CLI + MCP server | First-run setup that finds the game, isolated dedicated-server instances, a telnet console that separates command output from log noise, log reading, mod deploy and load checks, offline XML patch checks, vanilla data lookup, cached decompiles, POI tools |
+| AgentBridge mod | A localhost JSON API inside a running server or client: console, entities and AI state, spawning, blocks, prefab placement, stability, screenshots, reflection (read any member, call any method), and activity anchors that make AI run on a server with no players |
+| `7dtd-modding` skill | When and how to use all of the above, the test ladder, and engine facts that cost earlier agents hours |
+
+Tested with game V 3.4 (b10) on Linux (native server, Windows client under Proton). Windows paths are handled
+by setup detection; reports from Windows and macOS users are welcome.
+
+## Install
+
+Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/). Optional: a .NET SDK + `ilspycmd`
+(`dotnet tool install -g ilspycmd`) for decompiling, `steamcmd` for installing a dedicated server, Blender for renders.
+
+```sh
+uv tool install git+https://github.com/skint007/7dtd-agent-kit
+7dtd-kit install-skill claude      # or: codex, agents, dir --dest <folder>
+```
+
+MCP (optional; the skill also works through the CLI):
+
+```sh
+claude mcp add 7dtd -- 7dtd-kit mcp            # Claude Code
+# Codex: add to ~/.codex/config.toml
+# [mcp_servers.7dtd]
+# command = "7dtd-kit"
+# args = ["mcp"]
+```
+
+## First run
+
+Ask your agent to do something with the game. The skill makes it run `7dtd-kit status`, then
+`7dtd-kit setup detect`, show you what it found (game, dedicated server, the game's data and log folders,
+tools), ask you to confirm anything uncertain, and save it with `7dtd-kit setup write`. Or do it yourself:
+
+```sh
+7dtd-kit setup detect
+7dtd-kit setup write --accept-detected --set server_dir="/path/to/7 Days to Die Dedicated Server"
+7dtd-kit status
+```
+
+No dedicated server? `7dtd-kit server install --dir ~/7dtd-server` (steamcmd, anonymous login).
+
+Config lives in `~/.config/7dtd-kit/config.toml` (`%APPDATA%\7dtd-kit` on Windows). A repo can add
+`.7dtd-kit.toml` with per-mod settings:
+
+```toml
+[[mod]]
+path = "my-mod"
+exclude = ["Harmony", "build.sh"]   # left out when deploying
+```
+
+## Commands
+
+```sh
+7dtd-kit xml-check ./my-mod                    # every patch applies, names exist, Localization.csv sane
+7dtd-kit mod load-check ./my-mod               # boot a throwaway server with only this mod, report load errors
+7dtd-kit server create t1 [--world RWG --seed x --size 6144] [--set GameDifficulty=3]
+7dtd-kit server start t1 --mod ./my-mod --fresh
+7dtd-kit server console t1 version "lp"
+7dtd-kit server log t1 --problems
+7dtd-kit bridge call t1 help
+7dtd-kit bridge call t1 anchor_add '{"pos":[-300,67,200]}'
+7dtd-kit bridge call t1 spawn '{"class":"zombieBoe","pos":[-300,70,200]}'
+7dtd-kit bridge call t1 entity '{"id":171}'
+7dtd-kit server stop t1
+7dtd-kit mod deploy ./my-mod --to client       # refuses to overwrite copies it did not make
+7dtd-kit client log --problems                 # after you play a test session
+7dtd-kit vanilla search "lever action"
+7dtd-kit vanilla get item gunHandgunT1Pistol   # Extends resolved, plus recipes, loot groups, traders, unlocks
+7dtd-kit vanilla loot gunHandgunT1Pistol       # containers that can drop it, via which groups
+7dtd-kit decompile type EntityAlive --member 'CheckDespawn|OnUpdateLive'
+7dtd-kit decompile search 'Players\.list\.Count'
+7dtd-kit poi tier-spec 3                       # what vanilla tier-3 POIs look like (sizes, sleepers, loot...)
+7dtd-kit poi info bank_02
+7dtd-kit poi lint ./my-poi-mod
+7dtd-kit poi edit strip-sleepers bank_02 ./out/bank_02_base
+7dtd-kit poi render bank_02 bank.png --from 135 --pitch 35
+```
+
+Every command prints JSON. The MCP server exposes the same functions as tools (`setup_status`, `server_start`,
+`bridge_call`, `vanilla_get`, `poi_tier_spec`, ...).
+
+## AgentBridge
+
+Server instances made by the kit load it automatically. For the game client:
+`7dtd-kit bridge install --to client` (then restart the game).
+
+- Listens on `127.0.0.1` only, on a random port, and needs the bearer token from
+  `<game user data>/AgentBridge/bridge.json`. Anyone who can read that file can run console commands and call
+  game methods, so install it on test setups only.
+- Like every DLL mod it needs EasyAntiCheat off in the client. Remove it before joining public servers.
+- Anchors (`anchor_add`) patch three player-only engine paths so an area behaves as if a player stood there:
+  chunk lighting (which gates collision meshes and entity updates), AI activity, and A* pathing grids.
+
+Build it yourself: `dotnet build bridge/src -c Release -p:GameDir="/path/to/7 Days To Die"` (writes
+`bridge/AgentBridge/AgentBridge.dll`).
+
+## Limits
+
+- No automated driving of the game client yet: UI, input, camera and rendering still need a person (the
+  bridge's `screenshot` and `console` help when they play).
+- Headless anchors make AI think and path, but anything that needs a real player (player targeting, player UI,
+  inventory, quests) still does not run without one.
+- POI tools read and edit prefabs and check them; building geometry is still the prefab editor's or your
+  scripts' job.
+
+## License
+
+MIT

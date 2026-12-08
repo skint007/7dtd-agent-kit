@@ -1,0 +1,120 @@
+"""POI (prefab) tools: inspect, compare with vanilla tiers, lint, edit passes and renders."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from ..config import Config
+from .analyze import PrefabError, compare, find, info, lint, tier_spec  # noqa: F401
+
+SCRIPTS = Path(__file__).resolve().parent / "scripts"
+EDIT_PASSES = {
+    "strip-sleepers": ("strip_sleepers.py", "Remove sleeper blocks/volumes, the triggers that only wake them, and clear/infested quest tags."),
+    "unlock-doors": ("unlock_doors.py", "Clear the locked flag on every door (legacy meta bit and composite door records)."),
+    "remove-traps": ("remove_traps.py", "Remove or defuse every block the game files under SC_traps (reports barbed wire/sensors)."),
+    "remove-loot": ("remove_loot.py", "Remove treasure-room blocks and valuable loot containers (swaps for trader display twins)."),
+    "weather": ("weather.py", "Wear walls down: worn paint patches, chipped trim, rubble, cracks (deterministic per prefab)."),
+}
+
+
+def _env(cfg: Config) -> dict:
+    from .analyze import _game
+    env = dict(os.environ)
+    env["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
+    env["POI_RENDER_CACHE"] = str(cfg.cache_dir / "render")
+    return env
+
+
+def edit(cfg: Config, operation: str, src: str, out: str, extra: list[str] | None = None) -> dict:
+    """Run one of the bundled edit passes: reads <src base>, writes <out base> (.tts and friends)."""
+    if operation not in EDIT_PASSES:
+        raise PrefabError(f"Unknown edit {operation!r}. Choose from: {', '.join(EDIT_PASSES)}")
+    base = find(cfg, src)
+    out_base = Path(out).expanduser()
+    out_base.parent.mkdir(parents=True, exist_ok=True)
+    script = SCRIPTS / EDIT_PASSES[operation][0]
+    p = subprocess.run([sys.executable, "-I", str(script), str(base), str(out_base), *(extra or [])],
+                       capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
+    # Passes that only rewrite the .tts leave the other files to the caller; copy them forward if missing.
+    copied = []
+    for ext in (".xml", ".blocks.nim", ".ins", ".mesh", ".jpg"):
+        s, d = base.with_name(base.name + ext), out_base.with_name(out_base.name + ext)
+        if p.returncode == 0 and s.is_file() and not d.exists():
+            shutil.copy2(s, d)
+            copied.append(d.name)
+    return {"ok": p.returncode == 0, "operation": operation, "from": str(base), "to": str(out_base),
+            "copied_unchanged": copied, "output": (p.stdout + p.stderr).strip().splitlines()[-40:]}
+
+
+def render(cfg: Config, src: str, out_png: str, options: list[str] | None = None) -> dict:
+    """Textured render with the game's own models (UnityPy via uv, then headless Blender Cycles; ~15 s, first run
+    also extracts and caches game assets)."""
+    base = find(cfg, src)
+    uv = cfg.tool("uv") or shutil.which("uv")
+    blender = cfg.tool("blender") or shutil.which("blender")
+    if not uv or not blender:
+        raise PrefabError("Rendering needs both uv and blender on PATH (or in the kit config tools section).")
+    import tempfile
+    env = _env(cfg)
+    opts = options or []
+    with tempfile.TemporaryDirectory(prefix="poi-scene-") as scene:
+        a = subprocess.run([uv, "run", "-q", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
+                            "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
+                            str(SCRIPTS / "render" / "build_scene.py"), str(base), scene, *opts],
+                           capture_output=True, encoding="utf-8", errors="replace", env=env)
+        if a.returncode != 0:
+            return {"ok": False, "stage": "build_scene", "output": (a.stdout + a.stderr).splitlines()[-25:]}
+        b = subprocess.run([blender, "-b", "--factory-startup", "-P", str(SCRIPTS / "render" / "render_blender.py"), "--",
+                            scene, str(Path(out_png).expanduser().resolve()), *opts], capture_output=True, encoding="utf-8", errors="replace", env=env)
+    ok = b.returncode == 0 and Path(out_png).expanduser().is_file()
+    lines = [l for l in (b.stdout + b.stderr).splitlines() if l.startswith(("wrote", "Error", "Traceback", "  File"))]
+    return {"ok": ok, "image": str(Path(out_png).expanduser().resolve()), "output": lines[-15:],
+            "options": "--ymax N (cut above layer N), --from deg, --pitch deg, --zoom f, --target x,y,z, --span cells, --size WxH"}
+
+
+# --- MCP registration (imported by sdtdkit.extras when the MCP server starts) ---------------------
+def _register():
+    from ..mcp_server import _cfg, tool
+
+    @tool
+    def poi_info(prefab: str, census: bool = True) -> dict:
+        """A prefab's properties (tier, size, tags, quest tags, sleeper volumes, markers) and a block census by role
+        (loot containers, sleepers, doors, traps, lights). prefab: a path, or a name found in the game or Mods."""
+        return info(_cfg(), prefab, with_census=census)
+
+    @tool
+    def poi_tier_spec(tier: int, census: bool = True, refresh: bool = False) -> dict:
+        """What the game's own POIs of a DifficultyTier (0-5) look like: size bands, sleeper volumes and spawns, loot
+        containers, quest-tag and zone-tag shares, and typical examples. Use before designing a POI for a tier."""
+        return tier_spec(_cfg(), tier, with_census=census, refresh=refresh)
+
+    @tool
+    def poi_compare(prefab: str, tier: int | None = None) -> dict:
+        """Where a prefab sits against vanilla POIs of its tier (or a given tier), figure by figure."""
+        return compare(_cfg(), prefab, tier)
+
+    @tool
+    def poi_lint(path: str) -> dict:
+        """Problems that keep a POI mod or prefab out of the game or world generation: folder layout, missing files,
+        Tags, YOffset, size mismatch, quest tags without content, wilderness markers, unknown blocks, tier outliers."""
+        return lint(_cfg(), path)
+
+    @tool
+    def poi_edit(operation: str, src: str, out: str, extra_args: list[str] | None = None) -> dict:
+        """Run an edit pass from prefab <src> to <out> base path: strip-sleepers, unlock-doors, remove-traps,
+        remove-loot, weather (extra_args e.g. ['--amount', '1.5'])."""
+        return edit(_cfg(), operation, src, out, extra_args)
+
+    @tool
+    def poi_render(prefab: str, out_png: str, options: list[str] | None = None) -> dict:
+        """Render a prefab with the game's real models and textures to a PNG (needs uv and blender). Show the image
+        to the user while working on a POI. options e.g. ['--from', '135', '--pitch', '35', '--ymax', '6']."""
+        return render(_cfg(), prefab, out_png, options)
+
+
+if "sdtdkit.mcp_server" in sys.modules:
+    _register()

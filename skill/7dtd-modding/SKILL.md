@@ -1,0 +1,63 @@
+---
+name: 7dtd-modding
+description: Use when building, changing, testing or debugging a 7 Days to Die mod (XML patches, C# Harmony code) or POI/prefab, or when answering questions about the game's data or code.
+---
+
+# 7 Days to Die modding
+
+Every fact about this user's game comes from the installed game, not from memory: the game changes between
+versions and what you remember is often an older one. Use `7dtd-kit` (CLI, every command prints JSON) or the
+`7dtd` MCP tools (same functions, `setup_status`, `vanilla_get`, ...).
+
+## First: setup gate
+
+Run `7dtd-kit status` before anything else. If `7dtd-kit` is missing, ask the user to install it
+(`uv tool install git+https://github.com/skint007/7dtd-agent-kit`) and stop.
+
+If `configured` is false or `problems` names a path:
+
+1. Run `7dtd-kit setup detect` (takes ~10 s; searches Steam libraries and the disk).
+2. Show the user what was found. For every key in `ask_user_about`, ask them to confirm or correct it, quoting
+   the `evidence` and listing `candidates` when there are several. Ask where the kit should keep its test
+   servers (`work_dir`) and cache (`cache_dir`) only if they care; the defaults are fine.
+3. Save: `7dtd-kit setup write --accept-detected --set server_dir=<confirmed> ...`. Never write a path the user
+   did not confirm when detection was less than `high` confidence.
+4. With no dedicated server installed, offer `7dtd-kit server install --dir <folder>` (steamcmd, anonymous; pass
+   `--branch` to match an experimental client).
+
+## Look things up instead of guessing
+
+- Game data: `7dtd-kit vanilla search "<English or internal name>"`, `vanilla get <kind> <name>` (inheritance
+  resolved the way the game does it), `vanilla where-used <name>`, `vanilla loot <item>`. Add `--mod <folder>`
+  to see the data with a mod applied.
+- Game code: `7dtd-kit decompile type <Type> [--member <regex>]`, `decompile search <regex>`. Cached per build.
+  Read the method before patching it; check what calls it.
+- POIs: `7dtd-kit poi tier-spec <tier>` before designing a POI for a tier; `poi info`/`poi compare` for one prefab.
+- `references/engine-facts.md` lists engine behaviour that cost earlier agents hours. Read it before working on
+  AI, chunks, multiplayer, stability or world generation.
+
+## Test at the cheapest level that can fail
+
+1. `7dtd-kit xml-check <mod>`: seconds, offline. Every xpath matches, names exist, Localization.csv.
+2. `7dtd-kit mod load-check <mod>`: boots a throwaway dedicated server with only that mod (~30 s) and reports
+   load errors, patches that did not apply and exceptions naming the mod or what it adds.
+3. Behaviour: `7dtd-kit server create <name>` then `server start <name> --mod <folder>` and drive it with
+   `server console` or the AgentBridge (`7dtd-kit bridge call <name> help`). See `references/testing.md`.
+4. Client-only things (UI, input, camera, rendering, sound) need the game client. Install with
+   `7dtd-kit mod deploy <mod> --to client`; it must be restarted to load mods. Read its log with
+   `7dtd-kit client log --problems` after the user plays.
+
+Report what you verified and at which level, and say plainly what you could not verify. Don't call a change done
+because it compiles.
+
+## Rules
+
+- Give each parallel agent its own server instance; never start, stop or delete an instance you did not create
+  unless asked.
+- Never overwrite a mod in the client's Mods folder that the kit did not deploy; `mod deploy` refuses, look at
+  it before passing `--force`.
+- When working on a POI, render it (`7dtd-kit poi render <prefab> <png>`) and show the image as you go.
+- The bridge is a test tool: installing it into the client needs EasyAntiCheat off. Tell the user before doing so.
+
+References: `references/testing.md` (instances, bridge recipes, headless limits), `references/engine-facts.md`,
+`references/poi.md` (POI conventions, edit passes, rotations).

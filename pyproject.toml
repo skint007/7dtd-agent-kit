@@ -1,0 +1,32 @@
+[project]
+name = "7dtd-agent-kit"
+version = "0.1.0"
+description = "Tools that let coding agents build and test 7 Days to Die mods and POIs: setup detection, test servers, logs, XML patch checks, vanilla data lookup, decompiling, and an MCP server."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "psutil>=5.9",
+    "lxml>=5.0",
+    "tomli-w>=1.0",
+    "mcp>=2.0,<3",
+    "anyio>=4",
+    "numpy>=1.24",
+]
+
+[project.scripts]
+7dtd-kit = "sdtdkit.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sdtdkit"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skill" = "sdtdkit/_skill"
+"bridge/AgentBridge" = "sdtdkit/_bridge/AgentBridge"
+
+[dependency-groups]
+dev = ["pytest>=8"]
