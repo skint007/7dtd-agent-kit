@@ -24,6 +24,9 @@ def bundled_mod() -> Path:
 
 
 def info_file(cfg: Config, target: str) -> Path:
+    if target == "agent":  # the client the kit launched (7dtd-kit client launch)
+        from . import agentclient
+        return agentclient.data_dir(cfg) / "AgentBridge" / "bridge.json"
     if target == "client":
         return cfg.path("client_data_dir", must_exist=False) / "AgentBridge" / "bridge.json"
     from . import server
@@ -35,8 +38,9 @@ def info_file(cfg: Config, target: str) -> Path:
 def _endpoint(cfg: Config, target: str) -> dict:
     f = info_file(cfg, target)
     if not f.is_file():
-        where = "the game client's Mods folder (`7dtd-kit bridge install --to client`, then restart the game)" if target == "client" \
-            else f"instance {target!r} (it is added automatically on start unless the instance was created with bridge off)"
+        where = ("the game client's Mods folder (`7dtd-kit bridge install --to client`, then restart the game)" if target == "client"
+                 else "the agent client: start it with `7dtd-kit client launch`" if target == "agent"
+                 else f"instance {target!r} (it is added automatically on start unless the instance was created with bridge off)")
         raise BridgeError(f"No AgentBridge running for {target!r} ({f} missing). Install it into {where}.")
     return json.loads(f.read_text())
 

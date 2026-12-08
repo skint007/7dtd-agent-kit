@@ -11,7 +11,7 @@ This kit turns those workarounds into tools.
 | Piece | What it gives an agent |
 |---|---|
 | `7dtd-kit` CLI + MCP server | First-run setup that finds the game, isolated dedicated-server instances, a telnet console that separates command output from log noise, log reading, mod deploy and load checks, offline XML patch checks, vanilla data lookup, cached decompiles, POI tools |
-| AgentBridge mod | A localhost JSON API inside a running server or client: console, entities and AI state, spawning, blocks, prefab placement, stability, screenshots, reflection (read any member, call any method), and activity anchors that make AI run on a server with no players |
+| AgentBridge mod | A localhost JSON API inside a running server or client: console, entities and AI state, spawning, blocks, prefab placement, stability, screenshots, reflection (read any member, call any method), activity anchors that make AI run on a server with no players, and client control (load or join a world, press any input action, walk, look, read and press UI) |
 | `7dtd-modding` skill | When and how to use all of the above, the test ladder, and engine facts that cost earlier agents hours |
 
 Tested with game V 3.4 (b10) on Linux (native server, Windows client under Proton). Windows paths are handled
@@ -106,10 +106,30 @@ Server instances made by the kit load it automatically. For the game client:
 Build it yourself: `dotnet build bridge/src -c Release -p:GameDir="/path/to/7 Days To Die"` (writes
 `bridge/AgentBridge/AgentBridge.dll`).
 
+## Driving the game client
+
+`7dtd-kit client play [--connect <instance>]` starts the agent's own client, loads a world (or joins a kit server
+instance), answers the spawn screen and returns when the player can move. On Linux it runs hidden in a headless
+[gamescope](https://github.com/ValveSoftware/gamescope) with its own Proton prefix and user data folder, so it
+never touches your saves or settings and nothing shows on your screen. The agent then plays through the bridge:
+
+```sh
+7dtd-kit bridge call agent walk_to '{"pos":[-265,61,455]}'
+7dtd-kit bridge call agent input '{"action":"Jump"}'
+7dtd-kit bridge call agent input '{"action":"Inventory"}'
+7dtd-kit bridge call agent ui_tree '{"window":"backpack"}'
+7dtd-kit bridge call agent player          # position, health, what the crosshair is on
+7dtd-kit client shot shot.png
+7dtd-kit client stop
+```
+
+Input goes through the game's own action system (the same path as a key press), so a mod's key handling, UI and
+client-side code run for real. One Steam account can only run the game once, so the agent client and your own
+play session can't overlap. On Windows the client window shows (no hidden mode).
+
 ## Limits
 
-- No automated driving of the game client yet: UI, input, camera and rendering still need a person (the
-  bridge's `screenshot` and `console` help when they play).
+- Sound and game feel still need a person.
 - Headless anchors make AI think and path, but anything that needs a real player (player targeting, player UI,
   inventory, quests) still does not run without one.
 - POI tools read and edit prefabs and check them; building geometry is still the prefab editor's or your

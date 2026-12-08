@@ -69,7 +69,7 @@ def cmd_server(a):
         _out(server.log(cfg, a.name, tail=a.tail, problems_only=a.problems, grep=a.grep, include_noise=a.noise,
                         previous=a.previous))
     if sub == "install":
-        _out(server.install(Path(a.dir), branch=a.branch, steamcmd=cfg.tool("steamcmd")))
+        _out(server.install(Path(a.dir), branch=a.branch, steamcmd=cfg.tool("steamcmd"), work_dir=cfg.work_dir))
 
 
 def cmd_mod(a):
@@ -90,10 +90,19 @@ def cmd_mod(a):
 
 
 def cmd_client(a):
-    from . import client
+    from . import agentclient, client
     cfg = cfgmod.load()
     if a.client_cmd == "status":
-        _out(client.status(cfg))
+        _out({**client.status(cfg), "agent_client": agentclient.status(cfg)})
+    if a.client_cmd == "launch":
+        w, h = (int(x) for x in a.size.lower().split("x"))
+        _out(agentclient.launch(cfg, hidden=not a.visible, width=w, height=h))
+    if a.client_cmd == "play":
+        _out(agentclient.play(cfg, world=a.world, name=a.name, fresh=a.fresh, connect=a.connect, hidden=not a.visible))
+    if a.client_cmd == "shot":
+        _out(agentclient.screenshot(cfg, a.out))
+    if a.client_cmd == "stop":
+        _out(agentclient.stop(cfg))
     if a.client_cmd == "log":
         _out(client.log(cfg, tail=a.tail, problems_only=a.problems, grep=a.grep, include_noise=a.noise))
 
@@ -260,7 +269,22 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_mod)
 
     cl = sp.add_parser("client", help="The game client: running state and logs").add_subparsers(dest="client_cmd", required=True)
-    cl.add_parser("status").set_defaults(fn=cmd_client)
+    cl.add_parser("status", help="The player's game and the agent client").set_defaults(fn=cmd_client)
+    c = cl.add_parser("launch", help="Start the agent's own client (hidden by default; own saves and settings)")
+    c.add_argument("--visible", action="store_true", help="Show the window instead of a headless gamescope")
+    c.add_argument("--size", default="1280x720")
+    c.set_defaults(fn=cmd_client)
+    c = cl.add_parser("play", help="Agent client: launch if needed, load a world or join a server, spawn")
+    c.add_argument("--world", default="Navezgane")
+    c.add_argument("--name", default="AgentTest", help="Save name")
+    c.add_argument("--fresh", action="store_true", help="Delete that save first")
+    c.add_argument("--connect", help="An instance name or host:port to join instead of a local game")
+    c.add_argument("--visible", action="store_true")
+    c.set_defaults(fn=cmd_client)
+    c = cl.add_parser("shot", help="Screenshot the agent client to a PNG")
+    c.add_argument("out", nargs="?")
+    c.set_defaults(fn=cmd_client)
+    cl.add_parser("stop", help="Quit the agent client").set_defaults(fn=cmd_client)
     c = cl.add_parser("log")
     c.add_argument("--tail", type=int, default=80)
     c.add_argument("--problems", action="store_true")
@@ -378,7 +402,7 @@ def main(argv: list[str] | None = None):
     except cfgmod.NotConfigured as e:
         _out({"error": "not_configured", "message": str(e)}, 2)
     except Exception as e:  # every module raises plain-language errors; show them as JSON
-        if type(e).__name__ in ("ServerError", "ModError", "ConsoleError", "KitError", "DecompileError", "VanillaError", "BridgeError", "PrefabError"):
+        if type(e).__name__ in ("ServerError", "ModError", "ConsoleError", "KitError", "DecompileError", "VanillaError", "BridgeError", "PrefabError", "ClientError"):
             _out({"error": type(e).__name__, "message": str(e)}, 1)
         raise
 

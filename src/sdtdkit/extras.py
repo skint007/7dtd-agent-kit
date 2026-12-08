@@ -35,6 +35,37 @@ def bridge_install(to: str = "client", force: bool = False) -> dict:
     return bridge.install(_cfg(), to, force=force)
 
 
+@tool
+def client_launch(hidden: bool = True, width: int = 1280, height: int = 720) -> dict:
+    """Start the agent's own game client: hidden (headless gamescope on Linux), with its own saves, settings and
+    Proton prefix, and the AgentBridge loaded. Drive it with bridge_call target='agent'."""
+    from . import agentclient
+    return agentclient.launch(_cfg(), hidden=hidden, width=width, height=height)
+
+
+@tool
+def client_play(world: str = "Navezgane", name: str = "AgentTest", fresh: bool = False, connect: str | None = None) -> dict:
+    """Agent client: launch if needed, then load a local world (or join `connect`: an instance name or host:port),
+    answer the spawn screen, and return once the player is in with input working."""
+    from . import agentclient
+    return agentclient.play(_cfg(), world=world, name=name, fresh=fresh, connect=connect)
+
+
+@tool
+def client_screenshot(out: str | None = None) -> dict:
+    """Screenshot the agent client; returns the PNG path (read it to see the game)."""
+    from . import agentclient
+    return agentclient.screenshot(_cfg(), out)
+
+
+@tool
+def client_stop() -> dict:
+    """Quit the agent client."""
+    from . import agentclient
+    return agentclient.stop(_cfg())
+
+
 from . import poi as _poi  # noqa: E402,F401  (registers the POI tools)
 
-__all__ = ["bridge_call", "bridge_wait_until", "bridge_install", "Path"]
+__all__ = ["bridge_call", "bridge_wait_until", "bridge_install", "client_launch", "client_play", "client_screenshot",
+           "client_stop", "Path"]

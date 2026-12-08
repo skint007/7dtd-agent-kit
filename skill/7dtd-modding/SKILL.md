@@ -43,9 +43,11 @@ If `configured` is false or `problems` names a path:
    load errors, patches that did not apply and exceptions naming the mod or what it adds.
 3. Behaviour: `7dtd-kit server create <name>` then `server start <name> --mod <folder>` and drive it with
    `server console` or the AgentBridge (`7dtd-kit bridge call <name> help`). See `references/testing.md`.
-4. Client-only things (UI, input, camera, rendering, sound) need the game client. Install with
-   `7dtd-kit mod deploy <mod> --to client`; it must be restarted to load mods. Read its log with
-   `7dtd-kit client log --problems` after the user plays.
+4. Client-only things (UI, input, camera, rendering) need a game client. Drive the agent's own hidden client:
+   `7dtd-kit client play [--connect <instance>]`, then `bridge call agent ...` and `client shot` (see
+   `references/testing.md`). It loads the game's `Mods` folder, so `7dtd-kit mod deploy <mod> --to client` first
+   and restart it (`client stop`). Sound and feel still need the user; read their log with
+   `7dtd-kit client log --problems` after they play.
 
 Report what you verified and at which level, and say plainly what you could not verify. Don't call a change done
 because it compiles.
@@ -56,6 +58,8 @@ because it compiles.
   unless asked.
 - Never overwrite a mod in the client's Mods folder that the kit did not deploy; `mod deploy` refuses, look at
   it before passing `--force`.
+- One Steam account runs the game once: check `7dtd-kit client status` before `client play`, and don't launch the
+  agent client while the user is playing. Stop it (`client stop`) when you are done.
 - When working on a POI, render it (`7dtd-kit poi render <prefab> <png>`) and show the image as you go.
 - The bridge is a test tool: installing it into the client needs EasyAntiCheat off. Tell the user before doing so.
 

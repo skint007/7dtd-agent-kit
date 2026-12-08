@@ -30,6 +30,11 @@ def _finding(value, confidence: str, evidence: str, candidates=None) -> dict:
     return out
 
 
+def _key(p: Path) -> str:
+    # Windows paths are case-insensitive, and libraryfolders.vdf often lowercases them.
+    return os.path.normcase(os.path.normpath(str(p)))
+
+
 def steam_libraries() -> list[dict]:
     libs: dict[str, dict] = {}
     for root in pp.steam_roots():
@@ -40,9 +45,9 @@ def steam_libraries() -> list[dict]:
             for entry in data.values():
                 if isinstance(entry, dict) and entry.get("path"):
                     p = Path(entry["path"])
-                    libs.setdefault(str(p), {"path": p, "apps": set(), "source": str(vdf_path)})
-                    libs[str(p)]["apps"] |= set((entry.get("apps") or {}).keys())
-        libs.setdefault(str(root), {"path": root, "apps": set(), "source": "steam root"})
+                    libs.setdefault(_key(p), {"path": p, "apps": set(), "source": str(vdf_path)})
+                    libs[_key(p)]["apps"] |= set((entry.get("apps") or {}).keys())
+        libs.setdefault(_key(root), {"path": root, "apps": set(), "source": "steam root"})
     return [v for v in libs.values() if (v["path"] / "steamapps").is_dir()]
 
 

@@ -427,11 +427,30 @@ def log(cfg: Config, name: str, tail: int = 80, problems_only: bool = False, gre
 
 # --- install ----------------------------------------------------------------------------------
 
-def install(target: Path, branch: str | None = None, steamcmd: str | None = None) -> dict:
+STEAMCMD_WINDOWS_ZIP = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip"
+
+
+def _bootstrap_steamcmd(work_dir: Path) -> str | None:
+    """On Windows steamcmd is a zip Valve hosts; fetch it into the kit's folder rather than asking the user."""
+    if not pp.IS_WINDOWS:
+        return None
+    exe = work_dir / "steamcmd" / "steamcmd.exe"
+    if not exe.is_file():
+        import io
+        import urllib.request
+        import zipfile
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        data = urllib.request.urlopen(STEAMCMD_WINDOWS_ZIP, timeout=60).read()
+        zipfile.ZipFile(io.BytesIO(data)).extractall(exe.parent)
+    return str(exe)
+
+
+def install(target: Path, branch: str | None = None, steamcmd: str | None = None, work_dir: Path | None = None) -> dict:
     """Install or update the dedicated server (app 294420, anonymous login) with steamcmd."""
-    exe = steamcmd or shutil.which("steamcmd")
+    exe = steamcmd or shutil.which("steamcmd") or (_bootstrap_steamcmd(work_dir) if work_dir else None)
     if not exe:
-        raise ServerError("steamcmd is not installed. Get it from https://developer.valvesoftware.com/wiki/SteamCMD.")
+        raise ServerError("steamcmd is not installed. Get it from https://developer.valvesoftware.com/wiki/SteamCMD "
+                          "(on Arch: the steamcmd AUR package).")
     target.mkdir(parents=True, exist_ok=True)
     cmd = [exe, "+force_install_dir", str(target.resolve()), "+login", "anonymous", "+app_update", pp.SERVER_APPID]
     if branch:
@@ -441,6 +460,3 @@ def install(target: Path, branch: str | None = None, steamcmd: str | None = None
     ok = any((target / e).exists() for e in pp.SERVER_EXES)
     return {"ok": ok, "dir": str(target), "command": " ".join(cmd), "output_tail": (p.stdout + p.stderr).splitlines()[-15:]}
 
-
-def python_exe() -> str:
-    return sys.executable

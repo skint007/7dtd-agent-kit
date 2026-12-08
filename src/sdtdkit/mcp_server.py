@@ -48,7 +48,7 @@ def tool(fn):
                 return None, f"not_configured: {e}"
             except Exception as e:  # report, don't crash the server
                 known = type(e).__name__ in ("ServerError", "ModError", "ConsoleError", "DecompileError",
-                                             "VanillaError", "BridgeError", "PrefabError", "FileNotFoundError")
+                                             "VanillaError", "BridgeError", "PrefabError", "ClientError", "FileNotFoundError")
                 msg = f"{type(e).__name__}: {e}"
                 if not known:
                     msg += "\n" + traceback.format_exc()[-2500:]

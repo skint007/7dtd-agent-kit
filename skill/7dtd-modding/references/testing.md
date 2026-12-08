@@ -53,9 +53,37 @@ dynamic spawns despawn. An anchor fixes all of that for an area:
 
 Get ground height with `call {path: "GameManager.Instance.World.GetHeightAt", args: [x, z]}`. Still not covered
 headless: anything that needs a real player (targeting players, player UI, inventory, quests), and client-side
-rendering. Say so in your report.
+rendering. Use the agent client for those (below), or say so in your report.
 
-## The game client
+## The agent client (driving the game yourself)
+
+`7dtd-kit client play [--fresh] [--connect <instance>|host:port]` starts the agent's own game client, gets into a
+world and returns once the player has spawned with input working (~60 s cold, ~30 s to join a running instance).
+On Linux it runs hidden in a headless gamescope, with its own Proton prefix and user data folder: its saves,
+settings and the AgentBridge never touch the player's own game. On Windows the window shows. It loads the mods in
+the game's own `Mods` folder, so deploy the mod under test there (or into an instance it joins).
+
+Drive it with `7dtd-kit bridge call agent <method>`:
+
+- `client_state` (in world, open windows, `player_input_enabled`, player position, health, held item, and
+  `looking_at`: the block or entity under the crosshair)
+- `walk_to {pos, run?}` walks with real movement and reports `walk_result` on `player`; `look_at {pos}`,
+  `look {yaw, pitch}`, `player_teleport`, `glide` (scripted straight move, no collisions), `player_mode {god, fly}`
+- `input {action, frames|seconds|hold}` presses any action as a key would (`input_actions` lists them: `Jump`,
+  `Primary` (attack/use item), `Secondary`, `Activate` (E), `Reload`, `Inventory`, `InventorySlot1`..., GUI ones as
+  `GUI.<name>`, `Permanent.Cancel` = Esc). With a window open the GUI set is active, so close windows with
+  `Permanent.Cancel`, not `Inventory`.
+- `ui_windows`, `ui_tree {window}` (elements with paths, text, `pressable`, `disabled`), `ui_press {window, path}`,
+  `ui_set {window, path, value}` (scrollbars, text boxes, toggles), `ui_open {window, close?}`
+- `7dtd-kit client shot <png>` then read the PNG to see the game. `7dtd-kit client stop` when done.
+
+Joining a test server gives both sides at once: the server instance's bridge spawns and inspects entities while
+the client sees and acts on them (no anchor needed: the joined player keeps the area active).
+
+A fresh agent profile shows the game's EULA once; `client play` stops and says so. The player has accepted it for
+their own copy: ask them, then scroll and accept it with `ui_set`/`ui_press` as the error message shows.
+
+## The player's game client
 
 - `client status`: running, newest log, mods it loaded, mods in its Mods folder.
 - `client log --problems | --grep`: read after the user plays a test session. Ask them to note the time or do a

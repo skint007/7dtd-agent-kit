@@ -22,6 +22,7 @@ namespace AgentBridge
             ModEvents.UnityUpdate.RegisterHandler(OnUpdate);
             ModEvents.GameShutdown.RegisterHandler(OnShutdown);
             ModEvents.WorldShuttingDown.RegisterHandler(OnWorldShuttingDown);
+            ModEvents.GameStartDone.RegisterHandler(OnGameStartDone);
             try
             {
                 Server = new HttpServer(Rpc.Handle);
@@ -57,6 +58,12 @@ namespace AgentBridge
         {
             MainThread.Pump();
             Anchors.Tick();
+            ClientControl.Tick();
+        }
+
+        private static void OnGameStartDone(ref ModEvents.SGameStartDoneData _data)
+        {
+            ClientControl.OnGameStartDone();
         }
 
         private static void OnWorldShuttingDown(ref ModEvents.SWorldShuttingDownData _data)

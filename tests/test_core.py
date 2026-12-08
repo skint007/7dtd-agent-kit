@@ -143,3 +143,11 @@ def test_deploy_refuses_when_source_is_the_installed_copy(tmp_path, monkeypatch)
     with pytest.raises(mods.ModError, match="already is the copy"):
         mods.deploy(Config(), src, mods_dir, force=True)
     assert (src / "ModInfo.xml").is_file()
+
+
+def test_bridge_rpc_method_names_are_unique():
+    import re
+    src = (Path(__file__).parents[1] / "bridge/src/Rpc.cs").read_text()
+    names = re.findall(r'^\s*\["([a-z_]+)"\] = \(', src, re.M)
+    dupes = {n for n in names if names.count(n) > 1}
+    assert not dupes, f"duplicate bridge methods (the later one silently wins): {dupes}"
