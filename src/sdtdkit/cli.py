@@ -192,6 +192,9 @@ def cmd_poi(a):
         _out(poi.edit(cfg, a.operation, a.src, a.out, a.extra))
     if a.poi_cmd == "render":
         _out(poi.render(cfg, a.prefab, a.out, a.options))
+    if a.poi_cmd == "design":
+        res = poi.design(cfg, a.prefab, a.tier, refresh=a.refresh)
+        _out(res, 1 if any(f["severity"] == "error" for f in res["findings"]) else 0)
 
 
 def cmd_mcp(a):
@@ -401,6 +404,12 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("src")
     c.add_argument("out", help="Output base path (no extension)")
     c.add_argument("extra", nargs=argparse.REMAINDER)
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("design", help="Design checks against vanilla: chairs/desks, wall furniture, stairs, false floors, "
+                                     "dressing per room, exterior wear")
+    c.add_argument("prefab")
+    c.add_argument("--tier", type=int)
+    c.add_argument("--refresh", action="store_true", help="Re-measure the vanilla band (cached per game build)")
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("render", help="Textured PNG render with the game's models (needs uv + blender)")
     c.add_argument("prefab")

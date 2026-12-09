@@ -8,7 +8,10 @@ tags they carry, plus typical examples. Aim for the p25-p75 band; open the examp
 `poi render` to see how they are laid out. `poi compare <prefab>` checks a prefab against its tier.
 
 Quest tags need content: `clear`/`infested` need sleeper volumes, `fetch` a quest loot container, `restore_power`
-a generator setup. Build geometry in the game's prefab editor or with scripts; these tools check and measure.
+a generator setup. Build geometry in the game's prefab editor or with scripts: `scripts/prefab_builder.py`
+(`Builder`: blocks with multi-block children, paint per face, sleeper volumes, trigger groups, writes .tts/.nim/
+.xml/.ins) and `scripts/furnish.py` (desks, stairs, fire escapes, smashed walls, windows, room dressing, a route
+walker). `references/poi-design.md` says how to lay one out; `poi design` checks the result.
 
 ## Files
 
