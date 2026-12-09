@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..config import Config
 from .analyze import PrefabError, compare, find, info, lint, tier_spec  # noqa: F401
+from .design import design  # noqa: F401
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 EDIT_PASSES = {
@@ -102,6 +103,14 @@ def _register():
         """Problems that keep a POI mod or prefab out of the game or world generation: folder layout, missing files,
         Tags, YOffset, size mismatch, quest tags without content, wilderness markers, unknown blocks, tier outliers."""
         return lint(_cfg(), path)
+
+    @tool
+    def poi_design(prefab: str, tier: int | None = None, refresh: bool = False) -> dict:
+        """Design checks a load test can't catch, measured against vanilla POIs of the tier: chairs beside desks,
+        wall furniture standing in the open, stairs that need a jump at the top or hang at the bottom, hollow stairs
+        on cubes, false floors with no way round, floor debris / wall decor per room, exterior wear and broken
+        windows. First call per tier measures vanilla (a few minutes), then it's cached."""
+        return design(_cfg(), prefab, tier, refresh)
 
     @tool
     def poi_edit(operation: str, src: str, out: str, extra_args: list[str] | None = None) -> dict:
