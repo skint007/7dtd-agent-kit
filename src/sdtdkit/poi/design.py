@@ -265,6 +265,63 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
     return stats, findings
 
 
+KNOCKED = re.compile(r"(?i)fallen|leaning|folded|broken")
+
+
+def _facing(g: _Grid) -> tuple[dict, list]:
+    """Props turned the wrong way, judged by each prop's own front (fronts.json): wall props (toilets, sinks, TVs,
+    cabinets, hangings) with their front against a wall and their back to the room, and seats beside a table that
+    face another way."""
+    import fronts
+    from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
+    np = g.np
+    backwards, away, wall_props, seats = [], [], 0, 0
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name_id(int(g.type[z, y, x]))
+        r = int(g.rot[z, y, x])
+        if r > 3 or g.traits(n)["kind"] != "model":
+            continue
+        v = fronts.info(n)
+        f = fronts.facing_at(n, r) if v else None
+        if not f:
+            continue
+        if SEAT.search(n) and not NOT_SEAT.search(n):
+            if KNOCKED.search(n):
+                continue              # fallen / folded chairs lie any way
+            tables = [s for s in SIDES if TABLE.search(g.name(x + STEP[s][0], y, z + STEP[s][1]) or "")]
+            if len(tables) == 1:
+                seats += 1
+                if tables[0] != f:
+                    away.append((x, y, z, n))
+            continue
+        if v["basis"] != "wall" or (v.get("hug") or 0) < 0.9 or v.get("share", 0) < 0.9 or v.get("n", 0) < 20:
+            continue                  # vanilla doesn't set it one way against a wall: nothing to judge by
+        fx, fz = STEP[f]
+        front_wall, back_wall = g.solid(x + fx, y, z + fz), g.solid(x - fx, y, z - fz)
+        if front_wall or back_wall:
+            wall_props += 1
+            if front_wall and not back_wall:
+                backwards.append((x, y, z, n))
+    stats = {"wall_props": wall_props, "wall_props_backwards": len(backwards), "seats_at_tables": seats,
+             "seats_facing_away": len(away)}
+    findings = []
+    if backwards:
+        findings.append(dict(check="prop-facing-wall", severity="warn",
+                             message=f"{len(backwards)} of {wall_props} wall props face the wall with their back to the room. "
+                                     "Props don't share a front (toilets, ATMs, wall clocks face south at rotation 0, most "
+                                     "others north): place them with furnish.back_to / fronts.rot_back_to, and check one "
+                                     "with `7dtd-kit poi facing <block> --render x.png`.",
+                             cells=[c[:3] for c in backwards[:20]], blocks=sorted({c[3] for c in backwards})))
+    if away and len(away) > max(2, 0.2 * seats):
+        findings.append(dict(check="seat-facing-away", severity="warn",
+                             message=f"{len(away)} of {seats} seats next to a table face away from it (vanilla: ~6%). "
+                                     "oldChair1 and bar stools face south at rotation 0, chairWood01 and office chairs "
+                                     "north: use furnish.face / fronts.rot_facing.",
+                             cells=[c[:3] for c in away[:20]], blocks=sorted({c[3] for c in away})))
+    return stats, findings
+
+
 FULL_BLOCKISH = re.compile(r"(Half|Quarter|Trim|Plate|Edge|pillar|pole|Pole|atwalk|Rail|plate|Bars|bars|Sign|sign|Frame)")
 
 
@@ -695,13 +752,14 @@ def measure(cfg: Config, base: Path) -> dict:
     s_stats, s_find = _stairs(g)
     t_stats, t_find = _traps(g)
     p_stats, p_find = _paint_columns(g)
+    o_stats, o_find = _facing(g)
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
-                 **ext, **f_stats, **s_stats, **t_stats, **p_stats)
-    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find, _grid=g)
+                 **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats)
+    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find + o_find, _grid=g)
 
 
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "surface_worn_pct", "windows_broken_or_boarded_pct", "lot_debris",

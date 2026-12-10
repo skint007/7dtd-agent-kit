@@ -1,0 +1,90 @@
+"""Prop fronts (scripts/fronts.json) and the facing design check. The lookups need only the shipped table; the
+design check builds a room, so it needs a game install like test_poi_design."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from sdtdkit.poi import scripts
+
+sys.path.insert(0, str(Path(scripts.__file__).parent))
+import fronts  # noqa: E402
+
+
+@pytest.mark.parametrize("name,front", [
+    ("cntToilet03", "south"),               # TowardsPlacer: tank north at rotation 0
+    ("oldChair1Brown", "south"),            # faces its table on the south
+    ("chairWood01", "north"),
+    ("officeChair01Black", "north"),
+    ("officeChair01", "north"),             # too few clean placements of its own: pooled with its model's
+    ("parkBenchA", "north"),
+    ("fastFoodBoothBenchBrown", "east"),    # sideways, no Place property
+    ("wallClock", "south"),
+    ("pictureSmallRandomHelper", "north"),
+    ("sinkKitchen", "north"),
+    ("keyRackWood01", "north"),
+])
+def test_known_fronts(name, front):
+    assert fronts.front(name) == front
+
+
+def test_rotation_math():
+    assert fronts.rot_back_to("cntToilet03", "east") == 1       # back north at 0 -> east after a quarter turn
+    assert fronts.rot_back_to("sinkKitchen", "east") == 3
+    assert fronts.rot_facing("oldChair1Brown", "north") == 2
+    assert fronts.rot_facing("chairWood01", "north") == 0
+    for name in ("cntToilet03", "fastFoodBoothBenchBrown", "chairWood01"):
+        for side in fronts.SIDES:
+            assert fronts.facing_at(name, fronts.rot_facing(name, side)) == side
+            assert fronts.back_at(name, fronts.rot_back_to(name, side)) == side
+
+
+def test_corner_symmetric_and_unsure():
+    assert fronts.info("couchModernCorner")["backs"] == ["south", "east"]
+    assert fronts.rot_back_to("couchModernCorner", ("north", "west")) == 2
+    assert fronts.rot_facing("barStoolBrown", "east") == 0              # round: any rotation
+    with pytest.raises(fronts.UnknownFront):
+        fronts.front("cntDisplayCaseEmptyLeft")                         # vanilla and Place disagree
+    with pytest.raises(fronts.UnknownFront):
+        fronts.rot_back_to("cntToilet03", ("north", "west"))            # not a corner piece
+
+
+def test_backwards_props_and_seats_are_flagged(tmp_path):
+    from test_poi_design import _cfg, _findings, _room
+    cfg = _cfg()
+    import furnish
+    from prefab_builder import Builder, paint
+
+    def library(fixed):
+        b = _room(Builder, paint)
+        for tz in (4, 8, 12):                                  # reading tables with chairs both sides
+            for x in (3, 4, 5, 6):
+                b.put(x, 1, tz, "woodShapes:tableDynamic")
+                if fixed:
+                    furnish.face(b, x, 1, tz - 1, "oldChair1Brown", "north")
+                    furnish.face(b, x, 1, tz + 1, "oldChair1Brown", "south")
+                else:                                          # the shared table: oldChair1 faces south at 0
+                    b.put(x, 1, tz - 1, "oldChair1Brown", furnish.FACING["north"])
+                    b.put(x, 1, tz + 1, "oldChair1Brown", furnish.FACING["south"])
+        for z in (3, 6, 9):                                    # toilets against the east wall
+            if fixed:
+                furnish.back_to(b, 14, 1, z, "cntToilet03", "east")
+            else:
+                b.put(14, 1, z, "cntToilet03", furnish.BACK_TO["east"])
+        return b
+    bad = _findings(cfg, library(False), tmp_path, "bad")
+    assert "seat-facing-away" in bad and "prop-facing-wall" in bad
+    assert bad["prop-facing-wall"]["blocks"] == ["cntToilet03"]
+    good = _findings(cfg, library(True), tmp_path, "good")
+    assert "seat-facing-away" not in good and "prop-facing-wall" not in good
+
+
+def test_back_to_refuses_open_air(tmp_path):
+    from test_poi_design import _cfg, _room
+    _cfg()
+    import furnish
+    from prefab_builder import Builder, paint
+    b = _room(Builder, paint)
+    with pytest.raises(ValueError):
+        furnish.back_to(b, 7, 1, 7, "cntToilet03", "north")

@@ -33,9 +33,11 @@ If `configured` is false or `problems` names a path:
 - Game code: `7dtd-kit decompile type <Type> [--member <regex>]`, `decompile search <regex>`. Cached per build.
   Read the method before patching it; check what calls it.
 - POIs: `7dtd-kit poi tier-spec <tier>` before designing a POI for a tier; `poi info`/`poi compare` for one prefab.
-  Before building or changing one, read `references/poi-design.md` (flow, loot rooms, gated doors, furniture,
-  stairs, paint, dressing, wear), and run `poi design <prefab>` on the result: it flags what players notice (chairs
-  beside desks, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
+  Before building or changing one, read `references/poi-design.md` (flow, loot rooms, gated doors, which way props
+  face, furniture, stairs, paint, dressing, wear). Props don't share a front: get a prop's rotation from
+  `furnish.face` / `furnish.back_to` or `7dtd-kit poi facing <block>`, never from one table. Run
+  `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
+  chairs facing away from their table, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
   where the theme has none, bare rooms, a spotless outside) against the vanilla band of the tier.
 - `references/engine-facts.md` lists engine behaviour that cost earlier agents hours. Read it before working on
   AI, chunks, multiplayer, stability or world generation.

@@ -9,6 +9,8 @@ are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "we
     import furnish as f
     b = Builder(42, 24, 42); rng = random.Random("my_poi")
     f.desk(b, rng, 10, 4, 12, "north", monitor=True)
+    f.back_to(b, 3, 4, 20, "cntToilet03", "west")         # each prop's own front, from fronts.json
+    f.face(b, 8, 4, 14, "oldChair1Brown", "north")
     f.stair_flight(b, 5, 4, 9, "north", steps=6, width=2, rail="right")
     f.dress_room(b, rng, 5, 13, 8, 15, 4)
     f.gated_door(b, door=(9, 15, 25), source=(13, 16, 11), back="east", index=2)
@@ -16,7 +18,9 @@ are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "we
 """
 from collections import deque
 
-from prefab_builder import BACK_TO, FACING, paint  # noqa: F401  (re-exported for scripts)
+import fronts
+from fronts import UnknownFront  # noqa: F401  (re-exported for scripts)
+from prefab_builder import BACK_TO, FACING, paint  # noqa: F401  (BACK_TO / FACING only hold for north-facing props)
 
 STEP = {"north": (0, 1), "east": (1, 0), "south": (0, -1), "west": (-1, 0)}
 OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
@@ -41,7 +45,7 @@ FLOOR_JUNK = (["garbage_decor1", "garbage_decor2", "garbage_decor3"] * 3 + [f"ne
 WALL_HANG = (["pictureSmallRandomHelper", "pictureMediumRandomHelper", "paintingPictureRandomHelper"] * 3 +
              ["pictureLargeRandomHelper", "signPosterWantedMissing01", "signPosterWantedMissing02", "posterCalendarWorkingStiff",
               "signBulletinBoard01", "signBulletinBoard02"])
-CLOCKS = ("wallClock", "wallClockBroken")       # clocks: rotation r has its BACK to the opposite of BACK_TO's side
+CLOCKS = ("wallClock", "wallClockBroken")       # face south at rotation 0, unlike the hangings: fronts.py knows
 
 
 # ---- small queries -------------------------------------------------------------------------------
@@ -72,6 +76,22 @@ def by_door(b, x, y, z):
 
 # ---- furniture -----------------------------------------------------------------------------------
 
+def face(b, x, y, z, name, toward, tex=0):
+    """Put a prop so it faces `toward` (a seat toward its table, a TV or vending machine toward the room). Looks up
+    the prop's own front (fronts.json); raises UnknownFront for props vanilla can't vouch for."""
+    b.put(x, y, z, name, fronts.rot_facing(name, toward), tex)
+
+
+def back_to(b, x, y, z, name, side, tex=0):
+    """Put a prop with its back to `side` (toilets, sinks, cabinets, shelves, TVs, hangings), refusing open air
+    there. `side` may be a pair of adjacent sides for corner pieces (couchModernCorner)."""
+    for s in (side if isinstance(side, (tuple, list)) else (side,)):
+        dx, dz = STEP[s]
+        if b.is_air(x + dx, y, z + dz):
+            raise ValueError(f"{name} at {(x, y, z)} would have open air behind it ({s})")
+    b.put(x, y, z, name, fronts.rot_back_to(name, side), tex)
+
+
 def desk(b, rng, x, y, z, open_side, chair="officeChair01Black", monitor=False, name="cntDeskMetalGreyRandomLootHelper"):
     """A 2-wide desk (parent at x, z; the other half is x - 1 at rotation 0, turned with it). The chair goes on the
     open side facing the desk, as vanilla seats ~80% of desk chairs; one in five is pushed back a step and some are
@@ -83,7 +103,7 @@ def desk(b, rng, x, y, z, open_side, chair="officeChair01Black", monitor=False, 
     if not chair:
         return
     ux, uz = STEP[open_side]
-    face = FACING[OPPOSITE[open_side]]
+    face = fronts.rot_facing(chair, OPPOSITE[open_side])
     roll = rng.random()
     dist = 2 if roll < 0.2 else 1
     turned = (face + rng.choice((1, 3))) % 4 if 0.2 <= roll < 0.4 else face
@@ -94,10 +114,7 @@ def desk(b, rng, x, y, z, open_side, chair="officeChair01Black", monitor=False, 
 
 def against_wall(b, x, y, z, name, back):
     """File cabinets, single shelves, fridges, lockers: back to a wall (vanilla: ~95% of them). Refuses open air."""
-    dx, dz = STEP[back]
-    if b.is_air(x + dx, y, z + dz):
-        raise ValueError(f"{name} at {(x, y, z)} would have open air behind it ({back})")
-    b.put(x, y, z, name, BACK_TO[back])
+    back_to(b, x, y, z, name, back)
 
 
 
@@ -125,7 +142,7 @@ def gated_door(b, door, source, back, index, source_name="keyRackWood01"):
     if b.is_air(source[0] + dx, source[1], source[2] + dz):
         raise ValueError(f"{source_name} at {source} would have open air behind it ({back})")
     b.lock(*door)
-    b.put(*source, source_name, BACK_TO[back])
+    b.put(*source, source_name, fronts.rot_back_to(source_name, back))
     b.trigger(*source, fires=(index,), unlock=True)
     b.trigger(*door, fired_by=(index,))
 
@@ -259,10 +276,8 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_s
         if any(abs(x - ux) + abs(z - uz) < 3 for ux, uz in used):
             continue
         try:
-            if rng.random() < clock_share:
-                b.put(x, hy, z, rng.choice(CLOCKS), BACK_TO[OPPOSITE[side]])
-            else:
-                b.put(x, hy, z, rng.choice(WALL_HANG), BACK_TO[side])
+            n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
+            b.put(x, hy, z, n, fronts.rot_back_to(n, side))
             used.add((x, z))
         except ValueError:
             pass                                          # a 2-wide hanging that doesn't fit here

@@ -15,8 +15,9 @@ measured on v3.4 vanilla POIs or came from a player walking a generated POI and 
 4. In the build script, walk the route with `furnish.walk`: every checkpoint reachable in order, and every
    shortcut you mean to prevent unreachable (walk with `off_limits=` the room or set piece that must not be
    skipped, `traps="avoid"`, or from outside). Fail the build when one breaks.
-5. `7dtd-kit poi design <prefab>`: furniture, stairs, false floors, dressing, exterior wear, banded paint on
-   columns, the loot room's enclosure and gated-door wiring, against the vanilla band of the tier. Fix every
+5. `7dtd-kit poi design <prefab>`: furniture, props facing the wrong way, stairs, false floors, dressing,
+   exterior wear, banded paint on columns, the loot room's enclosure and gated-door wiring, against the vanilla
+   band of the tier. Fix every
    finding, or know why it's deliberate (a collapsed flight shows as `stair-bottom-hangs`).
 6. `poi edit weather` for worn paint and chipped trim, then render it from all four sides and cut-away floors
    (`--ymax`), and show the user.
@@ -80,16 +81,41 @@ rolling gates and lights). The median distance between source and door is 10 blo
 - `poi design` reports `trigger-unwired` (a channel nobody fires or hears), `gate-key-behind-its-door`, and
   `no-gated-door` (info) when there is none.
 
+## Which way props face
+
+Props do **not** share a front. Each model was made facing its own way, so one rotation table gets about a
+quarter of them backwards. At rotation 0 (measured over all 1105 vanilla POIs, confirmed by renders):
+
+| Front at rotation 0 | Examples |
+|---|---|
+| North | sinks, TVs, vending machines, water coolers, couches, fridges, cabinets, lockers, shelves, desks, key racks, switches, pictures, posters, `chairWood01`, office chairs, restaurant booths, `parkBenchA` |
+| South | toilets, ATMs, `oldChair1*`, wall clocks, beds, `parkBenchB`, picture frames (`pictureFrame*`) |
+| East / west | fast-food booth benches (east), `cntBookShelfSingleCapBottom*` (west) |
+| Two backs | corner couch pieces (`couchModernCorner*`, `sectionalLeather*Corner`): back south and east |
+| None | bar stools and other round seats |
+
+blocks.xml's `Place` property implies a front for some blocks (TowardsPlacerInverted = north, TowardsPlacer =
+south, TowardsPlacer90 = east), but many props have none and only TowardsPlacerInverted is reliable.
+
+- Never pick a prop's rotation from a shared table. Use `furnish.back_to(b, x, y, z, name, "east")` (back to a
+  wall; refuses open air; takes a pair of sides for corner pieces) and `furnish.face(b, x, y, z, name, "north")`
+  (a seat toward its table, a TV toward the room), or `fronts.rot_back_to` / `fronts.rot_facing` for a rotation
+  number. They read `scripts/fronts.json` and raise `UnknownFront` for a prop vanilla can't vouch for.
+- Check one by eye: `7dtd-kit poi facing <block> --render x.png` prints its front, the rotation for each side,
+  and renders it at rotations 0-3 from the south.
+- `poi design` reports `prop-facing-wall` (a wall prop vanilla always sets one way, turned with its front to the
+  wall) and `seat-facing-away` (seats beside a table facing another way, more than vanilla's ~6%).
+- After a game update, `7dtd-kit poi facing --rebuild` re-measures the table (a few seconds).
+
 ## Furniture
 
 | Piece | Vanilla convention |
 |---|---|
 | Desks (2 wide) | Rotation r covers the parent cell and x - 1 at r = 0, turned with r. The open (sitting) side is +z at r = 0, turned by r (r 1 east, 2 south, 3 west). |
-| Chairs at desks | ~80% on the open side, facing the desk; ~19% on the back side (visitors); almost never at an end. A few pushed back or turned looks lived in; a row of chairs at the ends looks wrong. `furnish.desk` does this. |
+| Chairs at desks and tables | ~80% on the open side, facing the desk; ~19% on the back side (visitors); almost never at an end. A few pushed back or turned looks lived in; a row of chairs at the ends looks wrong. `furnish.desk` does this; at tables use `furnish.face`. |
 | Monitors, lamps on desks | Same rotation as the desk. |
-| File cabinets, single shelves, fridges, cupboards, lockers | Back to a wall or another piece (~95%). Rotation r turns the back to south, west, north, east for r = 0..3. Use double-sided shelves (`cntBookShelfDouble*`) for free-standing rows. |
-| Pictures, posters, bulletin boards, exit signs | Back to the wall, same table as cabinets. Eye height: the cell above the floor cell. |
-| Wall clocks | The other way round: rotation r has its back to the opposite side. |
+| File cabinets, single shelves, fridges, cupboards, lockers | Back to a wall or another piece (~95%): `furnish.back_to` / `against_wall`. Use double-sided shelves (`cntBookShelfDouble*`) for free-standing rows. |
+| Pictures, posters, bulletin boards, clocks | Back to the wall (`furnish.back_to`). Eye height: the cell above the floor cell. |
 | Ceiling lights (`recessedLight`) | In the cell under the slab, rotation 2. |
 
 ## Stairs and walkways
