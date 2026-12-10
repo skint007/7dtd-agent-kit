@@ -20,7 +20,8 @@ uv tool install git+https://github.com/skint007/7dtd-agent-kit
 No git? Use the archive: `uv tool install https://github.com/skint007/7dtd-agent-kit/archive/refs/heads/main.zip`.
 No uv either: `python -m pip install --user https://github.com/skint007/7dtd-agent-kit/archive/refs/heads/main.zip`.
 
-Check with `7dtd-kit --version`. If the command is not found, run `uv tool update-shell` (or, after pip on Windows,
+Check with `7dtd-kit --version`. (Already installed? `7dtd-kit version` says whether a newer kit is out and gives
+the exact command to update it; then redo step 3 so the skill matches.) If the command is not found, run `uv tool update-shell` (or, after pip on Windows,
 use `%APPDATA%\Python\Python3XX\Scripts\7dtd-kit.exe`) and tell the user a new terminal may be needed.
 
 ## 3. Install the skill for the agent you are

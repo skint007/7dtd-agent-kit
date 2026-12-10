@@ -33,6 +33,13 @@ def status() -> dict:
             if known and known != ver:
                 out["problems"].append(f"The game updated from {known} to {ver} since setup. Decompiled source is "
                                        "re-made automatically; re-run `7dtd-kit mod load-check` on your mods.")
+    from . import versions
+    upd = versions.check()
+    if upd.get("available"):
+        out["update"] = upd
+    stale = versions.outdated(cfg)
+    if stale:
+        out["outdated"] = stale
     proj = cfgmod.find_project_file()
     if proj:
         out["project_file"] = str(proj)
@@ -88,19 +95,24 @@ def skill_source() -> Path:
     raise FileNotFoundError("Cannot find the bundled skill folder.")
 
 
-def install_skill(target: str, dest: str | None = None) -> dict:
+def skill_roots() -> dict[str, Path]:
+    """Where install-skill puts the skill for each agent."""
     import os
     home = Path.home()
     claude = Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() if os.environ.get("CLAUDE_CONFIG_DIR") else home / ".claude"
     # Codex and opencode read the harness-neutral ~/.agents/skills.
-    roots = {"claude": claude / "skills", "codex": home / ".agents/skills", "opencode": home / ".agents/skills",
-             "agents": home / ".agents/skills"}
+    return {"claude": claude / "skills", "codex": home / ".agents/skills", "opencode": home / ".agents/skills",
+            "agents": home / ".agents/skills"}
+
+
+def install_skill(target: str, dest: str | None = None) -> dict:
+    from .versions import STAMP
     if target == "dir":
         if not dest:
             raise SystemExit("--dest is required with target dir")
         root = Path(dest).expanduser()
     else:
-        root = roots[target]
+        root = skill_roots()[target]
     src = skill_source()
     out = root / src.name
     if out.is_symlink():
@@ -109,4 +121,5 @@ def install_skill(target: str, dest: str | None = None) -> dict:
         shutil.rmtree(out)
     root.mkdir(parents=True, exist_ok=True)
     shutil.copytree(src, out)
-    return {"installed": str(out)}
+    (out / STAMP).write_text(__version__ + "\n")  # lets `7dtd-kit status` spot a copy left behind by an update
+    return {"installed": str(out), "version": __version__}
