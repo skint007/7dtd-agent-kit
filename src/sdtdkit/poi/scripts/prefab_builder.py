@@ -2,9 +2,10 @@
 files the game reads (.tts v19, .blocks.nim, .xml, .ins).
 
 Coordinates are prefab-local x (east), y (up), z (north), all inclusive in box helpers. Rotations 0-3 are quarter
-turns clockwise seen from above. For furniture, shelves, sleepers and file cabinets, rotation r puts the block's
-back on edge BACK[r] (0 south, 1 west, 2 north, 3 east), so it faces the opposite way (measured from vanilla
-libraries and stores). furnish.py holds the furniture, stair, fire-escape, damage and dressing helpers built on this;
+turns clockwise seen from above. Props do NOT share a front: most face north at rotation 0 (BACK_TO / FACING below
+hold for those: rotation r puts the back on 0 south, 1 west, 2 north, 3 east), but toilets, ATMs, oldChair1, wall
+clocks and beds face south, booth benches east, corner couches have two backs. Use fronts.rot_facing /
+fronts.rot_back_to (or furnish.face / furnish.back_to), which look up each prop's own front. furnish.py holds the furniture, stair, fire-escape, damage and dressing helpers built on this;
 the skill's references/poi-design.md says how to use them.
 """
 import struct
@@ -18,7 +19,7 @@ from poi_edit import rotate
 
 FACES = ("top", "bottom", "north", "west", "south", "east")   # paint byte order in the texture word
 DIRS = {"north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0), "top": (0, 1, 0), "bottom": (0, -1, 0)}
-# rotation that turns a block's back to the given side
+# rotation that turns a NORTH-FACING block's back to the given side (sleepers, most shelves); props: see fronts.py
 BACK_TO = {"south": 0, "west": 1, "north": 2, "east": 3}
 FACING = {"north": 0, "east": 1, "south": 2, "west": 3}         # rotation that makes a block face that way
 

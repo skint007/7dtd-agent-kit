@@ -67,6 +67,12 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
   Vanilla gates doors with `keyRackWood01` / `keyRackBoxMetal01` (single use, activation distance 2) and
   `powerSwitch01/02` (works at once unless something fires it, i.e. a generator powers it); the door is
   locked (meta 4) and the source carries Unlock. Both mount like cabinets: rotation r has the back to S/W/N/E.
+- Block rotation 0-3 turns a block clockwise seen from above (south -> west -> north -> east), but models don't
+  share a front: each faces its own way at rotation 0 (most north; toilets, ATMs, oldChair1, clocks, beds
+  south; booth benches east). blocks.xml `Place` (BlockPlacementTowardsPlacer*) turns a block toward the player
+  placing it: TowardsPlacer gives rotation 0 to a player standing south (front south), TowardsPlacerInverted
+  rotation 2 (front north), TowardsPlacer90 rotation 1 (front east). Without `Place` the game says nothing; the
+  kit measures fronts from vanilla POIs (`poi facing`).
 
 ## Rotations (blocks)
 

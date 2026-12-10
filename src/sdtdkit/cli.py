@@ -195,6 +195,14 @@ def cmd_poi(a):
     if a.poi_cmd == "design":
         res = poi.design(cfg, a.prefab, a.tier, refresh=a.refresh)
         _out(res, 1 if any(f["severity"] == "error" for f in res["findings"]) else 0)
+    if a.poi_cmd == "facing":
+        from .poi import facing
+        if a.rebuild:
+            _out(facing.build(cfg))
+        elif a.block:
+            _out(facing.report(cfg, a.block, a.render))
+        else:
+            raise SystemExit("Give a block name, or --rebuild to re-measure the table from vanilla.")
 
 
 def cmd_mcp(a):
@@ -406,11 +414,18 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("extra", nargs=argparse.REMAINDER)
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("design", help="Design checks against vanilla: chairs/desks, wall furniture, stairs, false floors, "
-                                     "banded paint on columns, loot room enclosure, gated doors, dressing per room, "
+                                     "banded paint on columns, loot room enclosure, gated doors, props facing the wall, "
+                                     "seats facing away from tables, dressing per room, "
                                      "exterior wear")
     c.add_argument("prefab")
     c.add_argument("--tier", type=int)
     c.add_argument("--refresh", action="store_true", help="Re-measure the vanilla band (cached per game build)")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("facing", help="Which way a prop faces at rotation 0 (props don't share a front), the rotation "
+                                     "for each side, and a render of rotations 0-3")
+    c.add_argument("block", nargs="?")
+    c.add_argument("--render", metavar="PNG", help="Render the block at rotations 0-3, seen from the south")
+    c.add_argument("--rebuild", action="store_true", help="Re-measure the fronts table from the installed game's POIs")
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("render", help="Textured PNG render with the game's models (needs uv + blender)")
     c.add_argument("prefab")

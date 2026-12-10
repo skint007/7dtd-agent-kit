@@ -110,9 +110,19 @@ def _register():
         wall furniture standing in the open, stairs that need a jump at the top or hang at the bottom, hollow stairs
         on cubes, false floors with no way round, banded paints (trim, baseboard) run up a column, a loot room
         behind a vault door or steel walls where the theme has none, gated doors (key racks / switches) that are
-        unwired or locked in behind their own door, floor debris / wall decor per room, exterior wear and broken
+        unwired or locked in behind their own door, props facing the wall with their back to the room, seats
+        facing away from their table, floor debris / wall decor per room, exterior wear and broken
         windows. First call per tier measures vanilla (a few minutes), then it's cached."""
         return design(_cfg(), prefab, tier, refresh)
+
+    @tool
+    def poi_facing(block: str, render_png: str | None = None) -> dict:
+        """Which way a prop faces at rotation 0 and the rotation that makes it face / put its back to each side.
+        Props don't share a front (toilets, ATMs, oldChair1, wall clocks face south at rotation 0; most others north;
+        booth benches east; corner couches have two backs), so look a prop up before choosing its rotation.
+        render_png: also render it at rotations 0-3 seen from the south, to check by eye."""
+        from .facing import report
+        return report(_cfg(), block, render_png)
 
     @tool
     def poi_edit(operation: str, src: str, out: str, extra_args: list[str] | None = None) -> dict:

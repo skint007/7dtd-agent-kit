@@ -1,0 +1,244 @@
+"""Which way each prop model faces at rotation 0, measured from the game's own POIs.
+
+The game has no shared "front": every model was authored facing its own way. At rotation 0 most props face north
+(sinks, TVs, vending machines, couches, chairWood01, office chairs), but toilets, ATMs, oldChair1 and bar stools
+face south, fast-food booth benches face east, corner couch pieces have two backs and backless benches have no
+front. blocks.xml's `Place` property implies a front for some blocks (the way a player's placement turns them), but
+it is missing on many props and only reliable for TowardsPlacerInverted.
+
+So the front of each block is measured from vanilla: for wall props, which side their wall is on; for seats, which
+side their table is on; both turned back to rotation 0. Blocks that share a model pool their counts. The result is
+written to scripts/fronts.json, which the builder scripts (fronts.py, furnish.py) read without needing the game.
+"""
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from ..config import Config
+from .analyze import PrefabError, _game, _gamedata
+
+SCRIPTS = Path(__file__).resolve().parent / "scripts"
+FRONTS = SCRIPTS / "fronts.json"
+SIDES = ("south", "west", "north", "east")          # rotation r turns side i into side (i + r) % 4
+STEP = {"south": (0, -1), "west": (-1, 0), "north": (0, 1), "east": (1, 0)}
+# blocks.xml Place -> the side a block faces at rotation 0 (BlockPlacementTowardsPlacer*: the rotation a player
+# standing on that side gets)
+PLACE_FRONT = {"TowardsPlacer": "south", "TowardsPlacerInverted": "north", "TowardsPlacer90": "east"}
+SEAT = re.compile(r"(?i)chair|stool|booth|bench")
+# round seats: no front to get wrong (vanilla turns them any way; a bar counter beside them is not a wall behind)
+SYMMETRIC = re.compile(r"(?i)stool")
+NOT_SEAT = re.compile(r"(?i)chairRail|ChairRail|workbench|benchPress|tableSaw|couch|sofa")
+TABLE = re.compile(r"(?i)table|desk|^cntCounter|counterTop|bar(?!bed|rel|ricade|Stool)")
+MIN_N, SHARE, STRONG_N, STRONG_SHARE = 8, 0.7, 15, 0.85
+SEAT_SHARE = 0.6        # swivel chairs are often turned a little; the table still wins by far
+
+
+def opposite(side: str) -> str:
+    return SIDES[(SIDES.index(side) + 2) % 4]
+
+
+# --- survey -----------------------------------------------------------------------------------------
+
+_cfg = None
+
+
+def _init(cfg):
+    global _cfg
+    _cfg = cfg
+
+
+def _one(base: str) -> dict:
+    from .design import _Grid
+    try:
+        g = _Grid(_cfg, Path(base))
+    except Exception:
+        return {}
+    np = g.np
+    out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter()})
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name_id(int(g.type[z, y, x]))
+        t = g.traits(n)
+        if t["kind"] != "model" or t["door"] or t["stair"] or t["ladder"]:
+            continue
+        r = int(g.rot[z, y, x])
+        if r > 3:
+            continue
+        rec = out[n]
+        walls = [i for i, s in enumerate(SIDES) if g.solid(x + STEP[s][0], y, z + STEP[s][1])]
+        rec["walls"][len(walls)] += 1
+        if len(walls) == 1:
+            rec["wall"][SIDES[(walls[0] - r) % 4]] += 1
+        if SEAT.search(n) and not NOT_SEAT.search(n):
+            tables = [i for i, s in enumerate(SIDES) if TABLE.search(g.name(x + STEP[s][0], y, z + STEP[s][1]) or "")]
+            if len(tables) == 1:
+                rec["table"][SIDES[(tables[0] - r) % 4]] += 1
+    return {k: {kk: dict(vv) for kk, vv in v.items()} for k, v in out.items()}
+
+
+def survey(cfg: Config, workers: int | None = None) -> dict:
+    """Raw counts per block name over every vanilla POI (a few seconds with a process pool)."""
+    from multiprocessing import Pool
+    poi = _game(cfg) / "Data/Prefabs/POIs"
+    bases = [str(p.with_suffix("")) for p in sorted(poi.glob("*.tts"))]
+    if not bases:
+        raise PrefabError(f"No vanilla prefabs under {poi}")
+    _gamedata(cfg)
+    tot = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter()})
+    with Pool(workers, initializer=_init, initargs=(cfg,)) as pool:
+        for d in pool.imap_unordered(_one, bases, chunksize=4):
+            for n, rec in d.items():
+                for k, v in rec.items():
+                    tot[n][k].update({int(a) if k == "walls" else a: b for a, b in v.items()})
+    return {"prefabs": len(bases), "blocks": tot}
+
+
+# --- verdicts ---------------------------------------------------------------------------------------
+
+def _top(c: Counter):
+    n = sum(c.values())
+    if not n:
+        return None, 0, 0.0
+    side, k = max(c.items(), key=lambda kv: kv[1])
+    return side, n, k / n
+
+
+def _corner(c: Counter):
+    """Two adjacent sides that together hold the wall (corner couch pieces)."""
+    n = sum(c.values())
+    if n < MIN_N:
+        return None
+    (a, ka), (b, kb) = (sorted(c.items(), key=lambda kv: -kv[1]) + [(None, 0), (None, 0)])[:2]
+    if a and b and (SIDES.index(a) - SIDES.index(b)) % 2 and ka / n >= 0.3 and kb / n >= 0.3 and (ka + kb) / n >= 0.8:
+        return sorted((a, b), key=SIDES.index)
+    return None
+
+
+def verdict(wall: Counter, table: Counter, place: str | None, seat: bool, symmetric: bool = False) -> dict | None:
+    """front: the side the block faces at rotation 0 (None for corners and unsure ones). basis: seat (table side),
+    wall (opposite its wall), place (blocks.xml Place only), corner (two backs) or unsure (evidence and Place
+    disagree and the evidence isn't strong enough to overrule it)."""
+    if symmetric:
+        return {"front": None, "basis": "symmetric", "n": sum(wall.values()) + sum(table.values()), "place": place}
+    pf = PLACE_FRONT.get(place or "")
+    ev = None
+    if seat:
+        side, n, share = _top(table)
+        second = sorted(table.values())[-2] if len(table) > 1 else 0
+        if n >= MIN_N and (share >= SHARE or share >= SEAT_SHARE and second <= share * n / 2):
+            ev = {"front": side, "basis": "seat", "n": n, "share": round(share, 2)}
+    if ev is None:
+        side, n, share = _top(wall)
+        if n >= MIN_N and share >= SHARE:
+            ev = {"front": opposite(side), "basis": "wall", "n": n, "share": round(share, 2)}
+        elif _corner(wall):
+            return {"front": None, "basis": "corner", "backs": _corner(wall), "n": n, "place": place}
+    if ev:
+        ev["place"] = place
+        if pf is None or pf == ev["front"] or (ev["n"] >= STRONG_N and ev["share"] >= STRONG_SHARE):
+            return ev
+        return {**ev, "front": None, "basis": "unsure", "evidence_front": ev["front"], "place_front": pf}
+    if pf:
+        return {"front": pf, "basis": "place", "n": sum(wall.values()), "place": place}
+    return None
+
+
+def build(cfg: Config, out: Path = FRONTS) -> dict:
+    """Measure vanilla and write the fronts table the builder scripts read."""
+    gd = _gamedata(cfg)
+    s = survey(cfg)
+    raw = s["blocks"]
+    # blocks drawn with the same model face the same way: pool their counts
+    model_of = {n: gd.props(n).get("Model") or n for n in raw}
+    pooled = defaultdict(lambda: {"wall": Counter(), "table": Counter()})
+    for n, rec in raw.items():
+        pooled[model_of[n]]["wall"].update(rec["wall"])
+        pooled[model_of[n]]["table"].update(rec["table"])
+    blocks = {}
+    for n in sorted(raw):           # blocks vanilla never places: fronts.py reads their Place from blocks.xml
+        p = gd.props(n)
+        rec = raw[n]
+        args = (p.get("Place"), bool(SEAT.search(n) and not NOT_SEAT.search(n)), bool(SYMMETRIC.search(n)))
+        v = verdict(Counter(rec["wall"]), Counter(rec["table"]), *args)
+        src = rec
+        if (not v or v["basis"] in ("unsure", "place")) and model_of[n] in pooled:
+            pv = verdict(Counter(pooled[model_of[n]]["wall"]), Counter(pooled[model_of[n]]["table"]), *args)
+            if pv and pv["basis"] not in ("unsure", "place"):
+                v, src = pv, None
+        if not v or v["basis"] == "place" and not v["n"]:
+            continue
+        placed = sum(rec["walls"].values())
+        v["hug"] = round(1 - rec["walls"].get(0, 0) / placed, 2) if placed else None   # share placed touching a wall
+        if src is None:
+            v["pooled"] = True      # decided by other blocks drawn with the same model
+        blocks[n] = {k: x for k, x in v.items() if x is not None}
+    data = {"about": "Front of each prop at rotation 0, measured on vanilla POIs by sdtdkit.poi.facing; rotation r "
+                     "turns south->west->north->east. Rebuild: 7dtd-kit poi facing --rebuild",
+            "game": _game(cfg).name, "prefabs": s["prefabs"], "blocks": blocks}
+    body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'), sort_keys=True)}" for k, v in sorted(blocks.items()))
+    head = json.dumps({k: v for k, v in data.items() if k != "blocks"}, separators=(",", ":"))[:-1]
+    out.write_text(head + ',"blocks":{\n' + body + "\n}}\n")       # one block per line: diffs stay readable
+    return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "blocks": len(blocks),
+            "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
+
+
+# --- lookups ----------------------------------------------------------------------------------------
+
+def table(path: Path = FRONTS) -> dict:
+    if not path.is_file():
+        raise PrefabError(f"No fronts table at {path}; run: 7dtd-kit poi facing --rebuild")
+    return json.loads(path.read_text())["blocks"]
+
+
+def report(cfg: Config, name: str, render_png: str | None = None) -> dict:
+    """A block's front at rotation 0, the evidence, and the rotation for each facing / back-to-wall side."""
+    gd = _gamedata(cfg)
+    if not gd.exists(name):
+        raise PrefabError(f"Unknown block {name!r}")
+    v = table().get(name)
+    out = {"block": name, "place": gd.props(name).get("Place"), "model": gd.props(name).get("Model")}
+    if not v:
+        out.update(front=None, basis="unknown",
+                   advice="Vanilla doesn't place it often enough to tell and it has no Place property. Render it "
+                          "(--render) and pass the rotation to Builder.put yourself.")
+    else:
+        out.update(v)
+        if v.get("front"):
+            out["rotation_to_face"] = {s: (SIDES.index(s) - SIDES.index(v["front"])) % 4 for s in SIDES}
+            out["rotation_back_to"] = {s: (SIDES.index(opposite(s)) - SIDES.index(v["front"])) % 4 for s in SIDES}
+        elif v["basis"] == "corner":
+            b0 = v["backs"]
+            out["rotation_backs_to"] = {"+".join(SIDES[(SIDES.index(b) + r) % 4] for b in b0): r for r in range(4)}
+        elif v["basis"] == "symmetric":
+            out["advice"] = "Round: any rotation looks the same."
+        elif v["basis"] == "unsure":
+            out["advice"] = ("Vanilla usage and blocks.xml Place disagree. Render it (--render) before trusting either; "
+                             "furnish.face() refuses it.")
+    if render_png:
+        out["render"] = _render_rotations(cfg, name, render_png)
+    return out
+
+
+def _render_rotations(cfg: Config, name: str, png: str) -> dict:
+    """The block at rotations 0-3, left to right, seen from the south (camera's back to the south)."""
+    import sys
+    import tempfile
+    from . import render
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    from prefab_builder import Builder
+    dim = _gamedata(cfg).multidim(name) or (1, 1, 1)
+    gap = max(dim) + 2
+    b = Builder(4 * gap + 1, max(4, dim[1] + 2), gap + 2)
+    b.fill(0, 0, 0, b.sx - 1, 0, b.sz - 1, "concreteShapes:cube")
+    for r in range(4):
+        b.put(1 + gap // 2 + gap * r, 1, b.sz // 2, name, r)
+    with tempfile.TemporaryDirectory(prefix="facing-") as d:
+        base = Path(d) / "facing"
+        b.save(str(base))
+        res = render(cfg, str(base), png, ["--from", "180", "--pitch", "25", "--size", "1600x500"])
+    res["layout"] = "rotations 0, 1, 2, 3 from left to right; the camera stands south, so a block facing south faces you"
+    return res
