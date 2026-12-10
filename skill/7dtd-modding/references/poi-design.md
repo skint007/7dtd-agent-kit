@@ -15,9 +15,9 @@ measured on v3.4 vanilla POIs or came from a player walking a generated POI and 
 4. In the build script, walk the route with `furnish.walk`: every checkpoint reachable in order, and every
    shortcut you mean to prevent unreachable (walk with `off_limits=` the room or set piece that must not be
    skipped, `traps="avoid"`, or from outside). Fail the build when one breaks.
-5. `7dtd-kit poi design <prefab>`: furniture, stairs, false floors, dressing and exterior wear against the vanilla
-   band of the tier. Fix every finding, or know why it's deliberate (a collapsed flight shows as
-   `stair-bottom-hangs`).
+5. `7dtd-kit poi design <prefab>`: furniture, stairs, false floors, dressing, exterior wear, banded paint on
+   columns, the loot room's enclosure and gated-door wiring, against the vanilla band of the tier. Fix every
+   finding, or know why it's deliberate (a collapsed flight shows as `stair-bottom-hangs`).
 6. `poi edit weather` for worn paint and chipped trim, then render it from all four sides and cut-away floors
    (`--ymax`), and show the user.
 7. In game: `prefab_place` on flat ground on a fresh instance, `stability` over its bounds (`would_fall` must be
@@ -31,6 +31,8 @@ Vanilla POIs are a route, not a floor plan. Players expect:
 
 - **One way through**, room after room, ending at the loot room, with a way back out (a drop, a ladder to the
   roof and a fire escape down).
+- **A door that only opens from somewhere else**: the route meets a locked door, and the key rack or switch that
+  opens it is in a side room or at the end of a detour (below).
 - **Dead ends**: side rooms and collapsed corridors that hold loot and sleepers, so not every door is progress.
 - **Smashed walls** instead of some doors: a ragged hole (`furnish.broken_wall`) with rubble on both sides.
 - **A detour outside**: the obvious door is choked with rubble from a fallen ceiling; the way on is out a
@@ -43,6 +45,40 @@ Vanilla POIs are a route, not a floor plan. Players expect:
   most of a room, but with a one-block ledge of sound floor along a wall, and a ladder up from the room below so
   someone who falls (or climbs down on purpose) can carry on. Wall-to-wall false floors read as unfair:
   `poi design` flags any group 3+ blocks across that splits a floor with no way round.
+
+## Loot room
+
+The loot room fits the building. Vanilla tier 3: only 15 of 106 POIs have a vault door anywhere and about 5 put
+the loot in a steel-walled room (army camps, bunkers, a bank). Everywhere else the loot room is built from the
+building's own walls and is hidden by how you get to it:
+
+- behind a locked door whose key rack or switch is elsewhere (the most common closed loot room);
+- a back office, storeroom, staff room or manager's office off the last room of the route;
+- an attic or cellar reached by a hatch or ladder, or a room you only reach by dropping through a floor;
+- a room behind a breakable wall or a false bookcase, with the boss sleepers inside.
+
+A steel vault in a library, house or shop reads as wrong to players; keep `vaultDoor01` and steel walls for banks,
+gun shops, bunkers and the military. `poi design` flags `loot-room-vault` when the room round the biggest stash
+cluster has a vault door or is mostly steel and the POI's tags don't call for it.
+
+## Gated doors (key racks, switches)
+
+Vanilla gates a door in about half of its tier 2-4 POIs (49 of 106 at tier 3): the door is locked (block meta 4)
+and a source elsewhere fires it with `Unlock` set, which unlocks it and swings it open. Sources: `keyRackWood01`
+(houses, old buildings), `keyRackBoxMetal01` (shops, offices, commercial), `powerSwitch01/02` (industrial, also
+rolling gates and lights). The median distance between source and door is 10 blocks (p25 4, p75 18).
+
+- Use `furnish.gated_door(b, door, source, back, index)`: it locks the door, mounts the source (eye height,
+  back to a wall) and writes both trigger records. Give each gate its own channel (1-255), apart from false
+  floors.
+- Put the source on the near side of its door: in a side room the route passes, or at the end of a detour. A
+  key rack behind its own door does nothing (the player has to break the door). The exception is an exit
+  door: the key at the end of the route opens a door back by the entrance.
+- Prove it in the build: `furnish.walk(b, start, gates={door: source})` keeps the door shut until the walker
+  stands within reach of the source and can see it (not through a wall). Also walk with the source's room
+  `off_limits` and check the gated room is out of reach.
+- `poi design` reports `trigger-unwired` (a channel nobody fires or hears), `gate-key-behind-its-door`, and
+  `no-gated-door` (info) when there is none.
 
 ## Furniture
 
@@ -83,6 +119,15 @@ decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once s
 - Walls: pictures, paintings, wanted posters, calendars, bulletin boards, clocks, exit signs over the exits.
 - Loot containers that look like junk (`cntTrashPile*`, book piles with `RandomLootHelper`) count against the
   tier's loot budget; the decor ones above don't.
+
+## Paint direction
+
+Some paints have a horizontal pattern: bands, boards or panels (`94 Concrete_trim`, `49 Adobe_trim_white`,
+`51 Drywall_creme_baseboard`, `87 Metal_plate_wall`, `141 Garage_door2`, `177/178 wainscotting`, `39`, `57`, `88`).
+Vanilla runs each of them hundreds of times as a band along a wall and almost never up a 1-wide column. On a pillar
+or pilaster the bands stack like plates. Paint columns with `76 concrete_wall`, `161 Concrete_grey`,
+`151 Concrete_white`, `169 GraniteBlack` or `118 oak`, or leave the shape's own texture; keep trim paints for
+sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on-column`.
 
 ## Outside
 

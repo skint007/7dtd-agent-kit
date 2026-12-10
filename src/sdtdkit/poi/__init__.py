@@ -108,7 +108,9 @@ def _register():
     def poi_design(prefab: str, tier: int | None = None, refresh: bool = False) -> dict:
         """Design checks a load test can't catch, measured against vanilla POIs of the tier: chairs beside desks,
         wall furniture standing in the open, stairs that need a jump at the top or hang at the bottom, hollow stairs
-        on cubes, false floors with no way round, floor debris / wall decor per room, exterior wear and broken
+        on cubes, false floors with no way round, banded paints (trim, baseboard) run up a column, a loot room
+        behind a vault door or steel walls where the theme has none, gated doors (key racks / switches) that are
+        unwired or locked in behind their own door, floor debris / wall decor per room, exterior wear and broken
         windows. First call per tier measures vanilla (a few minutes), then it's cached."""
         return design(_cfg(), prefab, tier, refresh)
 

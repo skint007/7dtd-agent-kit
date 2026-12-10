@@ -112,3 +112,48 @@ def test_snapped_fire_escape_goes_down_not_up(kit, tmp_path):
     assert (1, top[1], top[2]) not in up                    # the snapped one can't be climbed
     down = f.walk(b, (1, top[1], top[2]))
     assert (1, land[1], land[2] + 1) in down                # but you can drop down it
+
+
+def test_banded_paint_on_columns_is_flagged(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+
+    def porch(col_paint):
+        b = _room(Builder, paint)
+        for x in (4, 8, 12):                              # free-standing columns 3 tall in the room
+            b.fill(x, 1, 7, x, 3, 7, "concreteShapes:cube", 0, paint(col_paint))
+        for x in range(1, 15):                            # a trim band along the north wall is fine
+            b.set_paint(x, 2, 15, south=94)
+        return b
+    assert "banded-paint-on-column" in _findings(cfg, porch(94), tmp_path, "trim")
+    assert "banded-paint-on-column" not in _findings(cfg, porch(76), tmp_path, "plain")
+
+
+def test_gated_door_wiring_and_walk(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi.design import _Grid, _gates, _trigger_records
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube")      # wall across the room, door in it
+    b.clear(7, 1, 8, 7, 2, 8)
+    b.put(7, 1, 8, "commercialDoorV4Oak", 0)
+    b.fill(10, 1, 1, 10, 4, 7, "concreteShapes:cube")     # a side office (x 11..14) in the south half
+    b.clear(10, 1, 4, 10, 2, 4)
+    b.put(10, 1, 4, "interiorDoorOldBrown", 1)
+    b.put(2, 1, 2, "questRallyMarker", 0)
+    with pytest.raises(ValueError):                       # open air behind the rack
+        f.gated_door(b, (7, 1, 8), (12, 2, 3), "north", 3)
+    f.gated_door(b, (7, 1, 8), (14, 2, 3), "east", 3)
+    start, inner = (2, 1, 2), (7, 1, 12)
+    assert inner in f.walk(b, start, gates={(7, 1, 8): (14, 2, 3)})
+    office = lambda c: c[0] >= 11 and c[2] <= 7
+    assert inner not in f.walk(b, start, gates={(7, 1, 8): (14, 2, 3)}, off_limits=office)
+    base = tmp_path / "gate"
+    b.save(str(base))
+    g = _Grid(cfg, base)
+    recs = _trigger_records(g)
+    assert recs[(14, 2, 3)]["unlock"] and recs[(7, 1, 8)]["by"] == [3]
+    stats, findings, gates = _gates(g, recs)
+    assert stats["gated_doors"] == 1 and not findings
+    b.trigger(14, 2, 3, fires=(9,), unlock=True)          # rewire the rack to a channel nobody hears
+    b.save(str(base))
+    g = _Grid(cfg, base)
+    assert "trigger-unwired" in {x["check"] for x in _gates(g, _trigger_records(g))[1]}

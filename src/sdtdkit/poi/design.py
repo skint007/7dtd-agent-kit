@@ -9,6 +9,12 @@ Each check is measured against the game's own POIs, so its thresholds come from 
     avoid it
   - dressing: floor debris and wall decor per room and overall, against the vanilla band of the tier
   - exterior wear: share of the outside surface made of destroyed/broken shapes, broken windows, lot debris
+  - paint direction: banded paints (trim, baseboard, wainscot, garage door) run up a 1-wide column, where vanilla
+    only ever runs them sideways
+  - loot room: what closes it off (door kind, lock, key rack / switch) and how much of its wall is steel; a vault door
+    or steel box in a POI whose theme isn't military, a bunker or a bank reads as out of place
+  - gated doors: trigger channels fired by nothing or firing nothing, and key racks / switches that can only be
+    reached through the door they open
 
 `design(cfg, prefab, tier)` returns the figures, the vanilla band and a list of findings with cells to look at.
 """
@@ -33,6 +39,19 @@ AGAINST_WALL = re.compile(r"^(cntFileCabinet|cntBookShelfSingle|cntBookShelf(?!D
                           r"cntGunSafe|cntDresser|cntWardrobe|cntMedicineCabinet)", re.I)
 DESK = re.compile(r"^(cntDesk|officeDesk|deskOffice|cntDeskWood)", re.I)
 CHAIR = re.compile(r"^(officeChair|oldChair|chairWood|woodChair|chair\d|diningChair|metalChair)", re.I)
+# Paints with a horizontal pattern (bands, boards, panels). Measured on all v3.4 vanilla prefabs: each runs as a
+# 1-tall band along a wall hundreds of times and as a 1-wide vertical strip 0-6% of the time, so on a pillar or
+# pilaster its bands stack up the column like a stack of plates.
+HORIZONTAL_PAINTS = {39: "Cabinet_old_counter", 49: "Adobe_trim_white", 51: "Drywall_creme_baseboard", 57: "Corrugated_metal",
+                     87: "Metal_plate_wall", 88: "Smokestack_red", 94: "Concrete_trim", 141: "Garage_door2",
+                     177: "wainscotting_Red", 178: "wainscotting_Oak"}
+# what vanilla paints on columns instead (pillar shapes and 1-wide strips): the default texture (paint 0), or
+COLUMN_PAINTS = "76 concrete_wall, 161 Concrete_grey, 151 Concrete_white, 156 Concrete_red, 169 GraniteBlack, 118 oak"
+# Loot containers that make a loot room: the editor's treasure-room set plus the classic stash pieces.
+LOOT_ROOM = re.compile(r"(Safe|hardenedChest|cntLootChest|WeaponsBag|[Mm]unitions|ootlocker|AmmoPile|ammoPile|gunRack|armorRack|"
+                       r"ammoDisplay|cntChest|cntWoodenChest|MedicLootPile|MedicalPile|FoodPile|cntQuestInfested)")
+STEEL_THEMES = re.compile(r"military|army|bunker|bombshelter|bank|prison|industrial|factory|police|lab", re.I)
+GATE_SOURCES = re.compile(r"^(keyRack|powerSwitch|pushButtonSwitch)")
 # Climbing direction of a stair shape per rotation 0-3 (0 climbs south / -z, then clockwise).
 CLIMB = {0: (0, -1), 1: (-1, 0), 2: (0, 1), 3: (1, 0)}
 # Rotation r of most furniture turns its back to this side (0 south, then clockwise).
@@ -59,6 +78,8 @@ class _Grid:
         self.sx, self.sy, self.sz = p.sx, p.sy, p.sz
         self.raw = p.blocks
         self.damage = p.damage
+        self.textures = p.textures
+        self.tail = p.tail
         self.type = (p.blocks & 0xFFFF).astype(np.int64)
         self.rot = ((p.blocks >> 16) & 0x1F).astype(np.int64)
         child = (p.blocks & (1 << 30)) != 0
@@ -457,18 +478,230 @@ def _exterior(g: _Grid, n_arr, solid) -> dict:
                 lot_debris=int((out & is_debris).sum()))
 
 
+FACE_DIR = {2: (0, 1), 3: (-1, 0), 4: (0, -1), 5: (1, 0)}      # paint byte -> outward direction (north, west, south, east)
+
+
+def _paint_columns(g: _Grid) -> tuple[dict, list]:
+    """Banded paints on 1-wide vertical strips (pilasters, pillars, door jambs 3+ tall)."""
+    np = g.np
+    faces = {}                                                  # (x, z, face) -> {y: paint}
+    for z, y, x in np.argwhere(g.textures != 0):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name(x, y, z)
+        short = n.split(":")[-1]
+        pillar = short in ("pillar100", "pillar50", "pillar100Centered", "pillar50Centered")
+        # full cubes and thick pillars only: thin poles, ladders, bars and plates carry their own small-scale UVs,
+        # and vanilla paints those with banded paints freely
+        if not (short == "cube" or pillar) or (int(g.rot[z, y, x]) != 0 and not pillar):
+            continue                                            # paint bytes are face-local; builders paint at rotation 0
+        w = int(g.textures[z, y, x])
+        for f, (dx, dz) in FACE_DIR.items():
+            pnt = (w >> (8 * f)) & 0xFF
+            if pnt in HORIZONTAL_PAINTS and not g.solid(x + dx, y, z + dz):
+                faces.setdefault((x, z, f), {})[y] = (pnt, pillar)
+    strips = []
+    for (x, z, f), ys in faces.items():
+        lat = (1, 0) if f in (2, 4) else (0, 1)
+
+        def banded_beside(y, pnt):
+            for sgn in (1, -1):
+                c = (x + sgn * lat[0], z + sgn * lat[1])
+                if faces.get((c[0], c[1], f), {}).get(y, (None,))[0] == pnt:
+                    return True
+            return False
+        run = []
+        for y in sorted(ys) + [None]:
+            if run and (y is None or y != run[-1] + 1 or ys[y][0] != ys[run[-1]][0]):
+                pnt, pillar = ys[run[0]]
+                column = sum(1 for yy in run if pillar or not banded_beside(yy, pnt))
+                if len(run) >= 3 and column >= 2 * len(run) / 3:
+                    strips.append((x, run[0], z, len(run), pnt))
+                run = []
+            if y is not None:
+                run.append(y)
+    columns = {}                                                # one entry per column, not per face
+    for x, y, z, h, pnt in strips:
+        columns.setdefault((x, z), (x, y, z, h, pnt))
+    strips = list(columns.values())
+    findings = []
+    if len(strips) >= 2:                                        # a single one shows up in 2 of 106 vanilla tier 3 POIs
+        used = sorted({p for *_, p in strips})
+        findings.append(dict(check="banded-paint-on-column", severity="warn",
+                             message=f"{len(strips)} pillars / pilasters / narrow strips 3+ tall are painted with a banded paint "
+                                     f"({', '.join(f'{p} {HORIZONTAL_PAINTS[p]}' for p in used)}). Its stripes run sideways, so up a "
+                                     "column they stack like plates; vanilla never runs these paints vertically. Keep them for "
+                                     f"horizontal bands (sills, slab edges, parapet caps) and paint columns with {COLUMN_PAINTS}, "
+                                     "or the shape's own texture.",
+                             cells=[(x, y, z) for x, y, z, *_ in strips[:20]]))
+    return {"banded_columns": len(strips)}, findings
+
+
+def _trigger_records(g: _Grid) -> dict:
+    """{cell: {fires, by, unlock}} from the .tts tail (tile entities first, then BlockTrigger records)."""
+    d, out = g.tail, {}
+    try:
+        n, = struct.unpack_from("<h", d, 0)
+        pos = 2
+        for _ in range(n):
+            ln, = struct.unpack_from("<h", d, pos)
+            pos += 3 + ln
+        if pos + 2 > len(d):
+            return out
+        n, = struct.unpack_from("<h", d, pos)
+        pos += 2
+        for _ in range(n):
+            ln, = struct.unpack_from("<h", d, pos)
+            x, y, z = struct.unpack_from("<iii", d, pos + 2)
+            rec = d[pos + 14:pos + 14 + ln]
+            pos += 14 + ln
+            ver, = struct.unpack_from("<H", rec, 0)
+            q, lists = (3 if ver >= 2 else 2), []
+            for _ in range(3):
+                c = rec[q]
+                lists.append(list(rec[q + 1:q + 1 + c]))
+                q += 1 + c
+            unlock = ver >= 5 and bool(rec[q + (ver >= 3) + (ver >= 4)])
+            out[(x, y, z)] = dict(fires=lists[0], by=lists[1], unlock=unlock)
+    except (struct.error, IndexError):
+        pass
+    return out
+
+
+class _WalkView:
+    """The grid as furnish.walk sees a Builder."""
+
+    def __init__(self, g: _Grid):
+        self.g, self.game = g, g.gd
+        self.sx, self.sy, self.sz = g.sx, g.sy, g.sz
+        self.children_of = {}
+        for c, par in g.parent.items():
+            self.children_of.setdefault(par, []).append(c)
+
+    def inb(self, x, y, z):
+        return self.g.inb(x, y, z)
+
+    def name(self, x, y, z):
+        return self.g.name(x, y, z) or "air"
+
+
+def _xml_channels(g: _Grid) -> tuple[set, set]:
+    """Channels fired by trigger volumes and listened on by sleeper volumes (prefab XML)."""
+    props = xml_props(g.base)
+    nums = lambda v: {int(t) for t in re.findall(r"\d+", v or "")}
+    return nums(props.get("TriggerVolumeTriggers")), nums(props.get("SleeperVolumeTriggeredBy"))
+
+
+def _gates(g: _Grid, recs: dict) -> tuple[dict, list, dict]:
+    xml_fires, xml_heard = _xml_channels(g)
+    fired = {i for r in recs.values() for i in r["fires"]} | xml_fires
+    heard = {i for r in recs.values() for i in r["by"]} | xml_heard
+    findings = []
+    loose = [c for c, r in recs.items() if set(r["fires"]) - heard or set(r["by"]) - fired]
+    if loose:
+        findings.append(dict(check="trigger-unwired", severity="warn",
+                             message=f"{len(loose)} trigger records fire a channel nothing listens on, or listen on one nothing "
+                                     "fires (blocks, trigger volumes and sleeper volumes counted). A key rack or switch then "
+                                     "does nothing, or its door can never open. (Some vanilla POIs carry such leftovers.)",
+                             cells=loose[:20]))
+    gates, by_source = {}, {}
+    for c, r in recs.items():
+        if r["unlock"] and r["fires"] and GATE_SOURCES.match(g.name(*c)):
+            for c2, r2 in recs.items():
+                if c2 != c and set(r["fires"]) & set(r2["by"]) and g.traits(g.name(*c2))["door"]:
+                    gates[c2] = c
+                    by_source.setdefault(c, []).append(c2)
+    rally = next(((int(x), int(y), int(z)) for z, y, x in g.np.argwhere(g.type != 0)
+                  if g.name_id(int(g.type[z, y, x])) == "questRallyMarker"), None)
+    if by_source and rally:
+        import sys
+        from . import scripts
+        if str(Path(scripts.__file__).parent) not in sys.path:
+            sys.path.insert(0, str(Path(scripts.__file__).parent))
+        import furnish
+        view = _WalkView(g)
+        # A key locked in behind its own door: with the doors this source opens shut (every other door open, as a
+        # player can break those), the source is out of reach. Exit shortcuts (key at the end, door by the entrance)
+        # pass, since the rest of the route still gets there.
+        stuck = [src for src, doors in by_source.items()
+                 if not furnish._reaches(view, furnish.walk(view, rally, closed=doors), src)]
+        if stuck:
+            findings.append(dict(check="gate-key-behind-its-door", severity="info",
+                                 message=f"{len(stuck)} key racks / switches can only be reached through the door they open "
+                                         "(walking; breaking in isn't modelled). Right for an exit door (the key at the end of "
+                                         "the route opens a door back by the entrance; vanilla does this in about a third of "
+                                         "its gated POIs). Wrong if the door is on the way in: the player has to break it and "
+                                         "the key does nothing. Prove the intent in the build with furnish.walk(gates=...).",
+                                 cells=stuck[:20]))
+    return {"gated_doors": len(gates)}, findings, gates
+
+
+def _loot_room(g: _Grid, gates: dict) -> dict | None:
+    """The biggest cluster of stash containers and what closes off the room it stands in."""
+    cells = []
+    for z, y, x in g.np.argwhere(g.type != 0):
+        n = g.name_id(int(g.type[z, y, x]))
+        if LOOT_ROOM.search(n) or "SC_treasureRoom" in g.gd.props(n).get("FilterTags", ""):
+            cells.append((int(x), int(y), int(z)))
+    if not cells:
+        return None
+    left, best = set(cells), []
+    while left:
+        grp = [left.pop()]
+        q = list(grp)
+        while q:
+            c = q.pop()
+            near = [o for o in left if max(abs(o[0] - c[0]), abs(o[1] - c[1]), abs(o[2] - c[2])) <= 3]
+            for o in near:
+                left.discard(o)
+                grp.append(o)
+                q.append(o)
+        if len(grp) > len(best):
+            best = grp
+    y0 = min(c[1] for c in best)
+    seen, q = set(), deque()
+    for x, y, z in best:
+        for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            c = (x + dx, y, z + dz)
+            if g.inb(*c) and g.passable(*c, doors=False) and c not in seen:
+                seen.add(c)
+                q.append(c)
+    doors, walls = {}, Counter()
+    while q and len(seen) < 900:
+        c = q.popleft()
+        for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+            nb = (c[0] + d[0], c[1] + d[1], c[2] + d[2])
+            if not g.inb(*nb) or nb in seen or not y0 <= nb[1] <= y0 + 3:
+                continue
+            nm = g.name(*nb)
+            t = g.traits(nm)
+            real_door = t["door"] and not re.search(r"[dD]oorTrim|^cnt|^fake|^shutters|Cabinet", nm.split(":")[-1])
+            if real_door:
+                par = g.parent.get(nb, nb)
+                v = int(g.raw[par[2], par[1], par[0]])
+                doors[par] = dict(name=nm, locked=bool((v >> 22) & 4), gated=par in gates)
+            elif g.passable(*nb, doors=False) or re.search(r"[dD]oorTrim", nm):     # door frames are walked through
+                seen.add(nb)
+                q.append(nb)
+            elif d[1] == 0 and nm:
+                walls[g.gd.props(nm).get("Material", "?")] += 1
+    steel = sum(v for k, v in walls.items() if re.search(r"steel|metal", k, re.I))
+    return dict(containers=len(best), at=best[0], room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
+                steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))))
+
+
 def measure(cfg: Config, base: Path) -> dict:
     g = _Grid(cfg, base)
     f_stats, f_find = _furniture(g)
     s_stats, s_find = _stairs(g)
     t_stats, t_find = _traps(g)
+    p_stats, p_find = _paint_columns(g)
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
-                 **ext, **f_stats, **s_stats, **t_stats)
-    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find)
+                 **ext, **f_stats, **s_stats, **t_stats, **p_stats)
+    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find, _grid=g)
 
 
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "surface_worn_pct", "windows_broken_or_boarded_pct", "lot_debris",
@@ -494,6 +727,7 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
             continue
         try:
             m = measure(cfg, base)
+            m.pop("_grid", None)
         except Exception:
             continue
         n += 1
@@ -520,9 +754,33 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     props = xml_props(base)
     t = tier if tier is not None else int(props.get("DifficultyTier", "0") or 0)
     m = measure(cfg, base)
+    g = m.pop("_grid")
     band = vanilla_band(cfg, t, refresh)
     findings = list(m["findings"])
     s = m["stats"]
+    g_stats, g_find, gates = _gates(g, _trigger_records(g))
+    s.update(g_stats)
+    findings += g_find
+    loot = _loot_room(g, gates)
+    if loot:
+        theme = " ".join([props.get("Tags", ""), props.get("ThemeTags", ""), base.name])
+        vault = any(d["name"].startswith(("vaultDoor", "vaultHatch")) for d in loot["doors"])
+        if not loot["open"] and (vault or loot["steel_wall_pct"] >= 50) and not STEEL_THEMES.search(theme):
+            what = "behind a vault door" if vault else "a steel box"
+            findings.append(dict(check="loot-room-vault", severity="warn",
+                                 message=f"The loot room (around {tuple(loot['at'])}) is {what} ({loot['steel_wall_pct']}% of its "
+                                         "walls steel). Vanilla tier 3: only 15 of 106 POIs have a vault door anywhere and ~5 "
+                                         "put the loot in a steel-walled room (army camps, bunkers); most loot rooms use the "
+                                         "building's own walls. Unless the theme calls for a vault (bank, gun shop), use a locked "
+                                         "back office or storeroom, a room behind a door a key rack or switch elsewhere opens, "
+                                         "an attic or basement reached by a hatch, or a hidden room behind a breakable wall.",
+                                 cells=[tuple(loot["at"])]))
+    if not gates and t >= 2:
+        findings.append(dict(check="no-gated-door", severity="info",
+                             message="No door is opened by a key rack or switch. Vanilla gates one in about half of its "
+                                     "tier 2-4 POIs (49 of 106 at tier 3): a locked door on the route, and its key rack "
+                                     "(houses keyRackWood01, shops/offices keyRackBoxMetal01) or power switch (industrial) "
+                                     "~10 blocks away in a side room. furnish.gated_door does the wiring."))
     for k, label, hint in (
         ("debris_per_100_floor", "floor debris", "scatter garbage_decor1-3, newspaperDecor01-04, rubbishDecor, bloodDecor, "
                                                  "glassBroken_* under windows, cntTrashPile*, rubblePile* under damage"),
@@ -549,6 +807,6 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     order = {"error": 0, "warn": 1}
     findings.sort(key=lambda f: order.get(f["severity"], 2))
     return {"prefab": str(base), "tier": t, "stats": s, "vanilla_band": band, "findings": findings,
-            "rooms": len(m["rooms"]),
+            "rooms": len(m["rooms"]), "loot_room": loot,
             "note": "Thresholds come from vanilla POIs of the tier. Not checked: flow (dead ends, detours outside, "
                     "one-way drops), rails missing for no visible reason, sight lines. Render and walk it for those."}

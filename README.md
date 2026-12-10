@@ -102,7 +102,7 @@ exclude = ["Harmony", "build.sh"]   # left out when deploying
 7dtd-kit poi lint ./my-poi-mod
 7dtd-kit poi edit strip-sleepers bank_02 ./out/bank_02_base
 7dtd-kit poi render bank_02 bank.png --from 135 --pitch 35
-7dtd-kit poi design ./out/my_poi               # chairs, cabinets, stairs, false floors, dressing, wear vs vanilla
+7dtd-kit poi design ./out/my_poi               # furniture, stairs, traps, loot room, gated doors, paint, wear vs vanilla
 ```
 
 Every command prints JSON. The MCP server exposes the same functions as tools (`setup_status`, `server_start`,
