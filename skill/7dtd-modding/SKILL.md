@@ -14,6 +14,10 @@ versions and what you remember is often an older one. Use `7dtd-kit` (CLI, every
 Run `7dtd-kit status` before anything else. If `7dtd-kit` is missing, ask the user to install it
 (`uv tool install git+https://github.com/skint007/7dtd-agent-kit`) and stop.
 
+If the output has `update` (a newer kit is out) or `outdated` (the installed skill or the AgentBridge mod in the
+game is older than the kit), tell the user once, briefly: the version, the `whats_new` notes, and the command
+from `how_to_update` or `outdated`. Don't run it unless they say so, and carry on with their request either way.
+
 If `configured` is false or `problems` names a path:
 
 1. Run `7dtd-kit setup detect` (takes ~10 s; searches Steam libraries and the disk).

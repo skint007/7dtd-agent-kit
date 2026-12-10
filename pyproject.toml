@@ -1,6 +1,6 @@
 [project]
 name = "7dtd-agent-kit"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Tools that let coding agents build and test 7 Days to Die mods and POIs: setup detection, test servers, logs, XML patch checks, vanilla data lookup, decompiling, and an MCP server."
 readme = "README.md"
 license = "MIT"
@@ -20,6 +20,9 @@ dependencies = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/sdtdkit/__init__.py"  # the one place the version lives; CHANGELOG.md's top heading must match
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sdtdkit"]

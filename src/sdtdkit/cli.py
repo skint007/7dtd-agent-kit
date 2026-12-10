@@ -33,6 +33,11 @@ def cmd_status(a):
     _out(setup.status())
 
 
+def cmd_version(a):
+    from . import versions
+    _out(versions.report(cfgmod.load(), force=True))
+
+
 def cmd_setup_detect(a):
     from . import detect
     _out(detect.detect(deep=not a.quick, project_dir=Path(a.project).resolve() if a.project else Path.cwd()))
@@ -223,6 +228,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = p.add_subparsers(dest="cmd", required=True)
 
     sp.add_parser("status", help="Is setup done and does the config still point at real folders?").set_defaults(fn=cmd_status)
+    sp.add_parser("version", help="This kit's version, whether a newer one is out (checks GitHub now), what changed, "
+                  "and whether the installed skill or bridge mod is behind").set_defaults(fn=cmd_version)
 
     s = sp.add_parser("setup", help="Find the game automatically, then save confirmed paths").add_subparsers(dest="setup_cmd", required=True)
     d = s.add_parser("detect", help="Print what was found, with evidence and confidence. Writes nothing.")

@@ -76,6 +76,18 @@ path = "my-mod"
 exclude = ["Harmony", "build.sh"]   # left out when deploying
 ```
 
+## Updating
+
+Each version is listed in [CHANGELOG.md](CHANGELOG.md). `7dtd-kit version` shows the version you have, the
+newest one, what changed in between and the command that updates your install (for a `uv tool install`, that
+is `uv tool upgrade 7dtd-agent-kit`). After updating, run `7dtd-kit install-skill <agent>` again so the skill
+matches, and start a new agent session so the MCP server reloads.
+
+You don't have to remember to look: `7dtd-kit status`, which the skill runs at the start of every session,
+mentions a newer kit when there is one, and flags a skill copy or an AgentBridge mod in the game that is older
+than the kit. It reads `CHANGELOG.md` from GitHub at most once a day and nothing else is sent; set
+`SDTDKIT_NO_UPDATE_CHECK=1` to turn it off.
+
 ## Commands
 
 ```sh
@@ -106,7 +118,7 @@ exclude = ["Harmony", "build.sh"]   # left out when deploying
 7dtd-kit poi facing cntToilet03 --render t.png # which way a prop faces at rotation 0 (props don't share a front)
 ```
 
-Every command prints JSON. The MCP server exposes the same functions as tools (`setup_status`, `server_start`,
+Every command prints JSON. The MCP server exposes the same functions as tools (`setup_status`, `kit_version`, `server_start`,
 `bridge_call`, `vanilla_get`, `poi_tier_spec`, ...).
 
 ## AgentBridge

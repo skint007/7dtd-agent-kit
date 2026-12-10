@@ -18,7 +18,8 @@ Tools for building and testing 7 Days to Die mods and POIs.
 
 Before anything else call `setup_status`. If `configured` is false, call `setup_detect`, show the user every
 finding listed in `ask_user_about` (with its evidence) and ask them to confirm or correct it, then save with
-`setup_write`. Never guess install paths.
+`setup_write`. Never guess install paths. If `setup_status` has `update` (a newer kit is out) or `outdated` (the
+installed skill or bridge mod is behind this kit), tell the user once, with what changed and the command to run.
 
 Typical loop for a mod change: `xml_check` (offline, seconds) -> `mod_load_check` (boots a throwaway dedicated
 server with only that mod, ~30-60 s) -> `server_create`/`server_start` with the mod and `server_console` to
@@ -68,6 +69,14 @@ def setup_status() -> dict:
     """Whether the kit is configured, the paths it uses, and problems with them. Call this first."""
     from . import setup
     return setup.status()
+
+
+@tool
+def kit_version() -> dict:
+    """This kit's version, the newest published one (checks GitHub now), what changed since, how to update, and
+    whether the installed skill copies or the AgentBridge mod in the game are older than the kit."""
+    from . import versions
+    return versions.report(_cfg(), force=True)
 
 
 @tool
