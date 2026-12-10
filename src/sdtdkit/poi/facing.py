@@ -32,6 +32,31 @@ SEAT = re.compile(r"(?i)chair|stool|booth|bench")
 SYMMETRIC = re.compile(r"(?i)stool")
 NOT_SEAT = re.compile(r"(?i)chairRail|ChairRail|workbench|benchPress|tableSaw|couch|sofa")
 TABLE = re.compile(r"(?i)table|desk|^cntCounter|counterTop|bar(?!bed|rel|ricade|Stool)")
+# Vehicles: neither measure works. A wall next to a parked car is at its side (kerb, garage wall), so the wall
+# rule reads its side as its back (every car came out "front west"), and blocks.xml gives every vehicle
+# TowardsPlacer, which reads as front south. These fronts are read off renders of each model at rotations 0-3
+# (`7dtd-kit poi facing <block> --render`, V3.5 b16), keyed by model path; they win over both measures and also
+# cover vehicle blocks vanilla never places. None: no clear front in the renders (crushed cars lie flat along x;
+# the excavators' booms and cabs don't say), so lookups raise UnknownFront instead of guessing.
+RENDERED = {
+    "Vehicles/AbandonedVehicles/": "north", "Vehicles/BurntSedan/": "north", "Vehicles/Car/car_black_dmg": "north",
+    "Vehicles/FireTruck/": "north", "Vehicles/Forklift/": "north", "Vehicles/FrontCrumpledSedan/": "north",
+    "Vehicles/Minivan/": "north", "Vehicles/PickupTruck/": "north", "Vehicles/Policecar/": "north",
+    "Vehicles/SUV/": "north", "Vehicles/Sedan/": "north", "Vehicles/Tractor/": "north", "Vehicles/Truck/": "north",
+    "Vehicles/bus": "north", "Vehicles/semiFront/": "north",
+    "Vehicles/BackHoe/": "west",                       # the loader bucket; the digging arm is at the back
+    "Vehicles/Crushed_Vehicles/": None, "Vehicles/Excavator/": None, "Vehicles/ExcavatorClaw/": None,
+}
+
+
+def rendered_front(model: str | None):
+    """(True, front) when `model` is in RENDERED, else (False, None)."""
+    for key, side in RENDERED.items():
+        if model and key in model:
+            return True, side
+    return False, None
+
+
 MIN_N, SHARE, STRONG_N, STRONG_SHARE = 8, 0.7, 15, 0.85
 SEAT_SHARE = 0.6        # swivel chairs are often turned a little; the table still wins by far
 
@@ -158,7 +183,19 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
         pooled[model_of[n]]["wall"].update(rec["wall"])
         pooled[model_of[n]]["table"].update(rec["table"])
     blocks = {}
+    for n in sorted(gd.blocks):     # render-checked models, placed in vanilla or not
+        p = gd.props(n)
+        known, side = rendered_front(p.get("Model"))
+        if not known:
+            continue
+        rec = raw.get(n, {})
+        v = {"front": side, "basis": "render", "n": sum((rec.get("walls") or {}).values()), "place": p.get("Place")}
+        if side is None:
+            v.update(basis="unsure", why="no clear front in renders")
+        blocks[n] = {k: x for k, x in v.items() if x is not None}
     for n in sorted(raw):           # blocks vanilla never places: fronts.py reads their Place from blocks.xml
+        if n in blocks:
+            continue
         p = gd.props(n)
         rec = raw[n]
         args = (p.get("Place"), bool(SEAT.search(n) and not NOT_SEAT.search(n)), bool(SYMMETRIC.search(n)))
@@ -214,6 +251,9 @@ def report(cfg: Config, name: str, render_png: str | None = None) -> dict:
             out["rotation_backs_to"] = {"+".join(SIDES[(SIDES.index(b) + r) % 4] for b in b0): r for r in range(4)}
         elif v["basis"] == "symmetric":
             out["advice"] = "Round: any rotation looks the same."
+        elif v["basis"] == "unsure" and v.get("why"):
+            out["advice"] = (f"Rendered at every rotation: {v['why']}. Pick the rotation by eye (--render); "
+                             "furnish.face() refuses it.")
         elif v["basis"] == "unsure":
             out["advice"] = ("Vanilla usage and blocks.xml Place disagree. Render it (--render) before trusting either; "
                              "furnish.face() refuses it.")

@@ -72,7 +72,8 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
   south; booth benches east). blocks.xml `Place` (BlockPlacementTowardsPlacer*) turns a block toward the player
   placing it: TowardsPlacer gives rotation 0 to a player standing south (front south), TowardsPlacerInverted
   rotation 2 (front north), TowardsPlacer90 rotation 1 (front east). Without `Place` the game says nothing; the
-  kit measures fronts from vanilla POIs (`poi facing`).
+  kit measures fronts from vanilla POIs (`poi facing`). Vehicles break both rules: every one is TowardsPlacer,
+  yet at rotation 0 cars, vans, trucks and buses face north (the backhoe west), checked by render.
 
 ## Rotations (blocks)
 
