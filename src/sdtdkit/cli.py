@@ -406,7 +406,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("extra", nargs=argparse.REMAINDER)
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("design", help="Design checks against vanilla: chairs/desks, wall furniture, stairs, false floors, "
-                                     "dressing per room, exterior wear")
+                                     "banded paint on columns, loot room enclosure, gated doors, dressing per room, "
+                                     "exterior wear")
     c.add_argument("prefab")
     c.add_argument("--tier", type=int)
     c.add_argument("--refresh", action="store_true", help="Re-measure the vanilla band (cached per game build)")

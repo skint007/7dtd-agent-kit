@@ -134,15 +134,26 @@ class Builder:
     def mark_inside(self, x0, y0, z0, x1, y1, z1):
         self.inside[min(z0, z1):max(z0, z1) + 1, min(y0, y1):max(y0, y1) + 1, min(x0, x1):max(x0, x1) + 1] = True
 
-    def trigger(self, x, y, z, fires=(), fired_by=()):
-        """Block trigger record (BlockTrigger v5), e.g. a false floor where any block giving way drops them all."""
-        self.triggers[(x, y, z)] = (tuple(fires), tuple(fired_by))
+    def trigger(self, x, y, z, fires=(), fired_by=(), unlock=False):
+        """Block trigger record (BlockTrigger v5), e.g. a false floor where any block giving way drops them all.
+        unlock: set on the SOURCE (key rack, power switch, button). A door it fires is unlocked, then toggled open
+        (TEFeatureDoor.OnBlockTriggered checks the firing record's Unlock flag)."""
+        self.triggers[(x, y, z)] = (tuple(fires), tuple(fired_by), bool(unlock))
+
+    def lock(self, x, y, z, locked=True):
+        """Set or clear a door's locked bit (block meta 4) on its parent cell."""
+        if locked:
+            self.blocks[z, y, x] |= np.uint32(4 << 22)
+        else:
+            self.blocks[z, y, x] &= np.uint32(~(4 << 22) & 0xFFFFFFFF)
 
     def _trigger_tail(self):
         out = bytearray(struct.pack("<h", len(self.triggers)))
-        for (x, y, z), (fires, by) in sorted(self.triggers.items()):
+        for (x, y, z), (fires, by, unlock) in sorted(self.triggers.items()):
             assert self.name(x, y, z) not in ("air", "child"), (x, y, z)
-            data = struct.pack("<HB", 5, 0) + bytes([len(fires), *fires]) + bytes([len(by), *by]) + bytes([0]) + bytes([0, 0, 0])
+            # version, NeedsTriggered, TriggersIndices, TriggeredByIndices, TriggeredValues, ExcludeIcon, UseOr, Unlock
+            data = (struct.pack("<HB", 5, 0) + bytes([len(fires), *fires]) + bytes([len(by), *by]) + bytes([0])
+                    + bytes([0, 0, int(unlock)]))
             out += struct.pack("<hiii", len(data), x, y, z) + data
         return bytes(out)
 

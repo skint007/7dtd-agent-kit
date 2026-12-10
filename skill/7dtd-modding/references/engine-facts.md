@@ -56,6 +56,17 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
   Footprint: x from -(dx/2) to round(dx/2+0.1)-1, same for z, y 0..dy-1, then turned with the block's rotation.
 - `new Prefab().Load(location)` then `RotateY(true, rotation)` matches world generation exactly.
 - Prefabs must sit in `<mod>/Prefabs/...` (capital P: Linux servers are case-sensitive).
+- Block triggers live in the `.tts` tail after the tile entities: int16 count, then per record int16 length,
+  int32 x/y/z, and a `BlockTrigger` (uint16 version 5, byte NeedsTriggered, byte-counted TriggersIndices,
+  TriggeredByIndices and TriggeredValues, then bools ExcludeIcon, UseOrForMultipleTriggers, Unlock). Channels
+  are also fired by `TriggerVolumeTriggers` and heard by `SleeperVolumeTriggeredBy` in the prefab XML.
+- Only classes with `AllowBlockTriggers` keep a record: doors (`CompositeTileEntity` with `TEFeatureDoor`,
+  `PoweredDoor`), lights, `TrapDoor`, `ActivateSingle` (key racks), `ActivateSwitch` (power switches), `Activate`
+  (push buttons), hazards, `TriggerDowngrade`, quest generators. A door fired by a record whose `Unlock` is set
+  is unlocked, then toggled open; without `Unlock` it only toggles (a locked door stays locked but swings).
+  Vanilla gates doors with `keyRackWood01` / `keyRackBoxMetal01` (single use, activation distance 2) and
+  `powerSwitch01/02` (works at once unless something fires it, i.e. a generator powers it); the door is
+  locked (meta 4) and the source carries Unlock. Both mount like cabinets: rotation r has the back to S/W/N/E.
 
 ## Rotations (blocks)
 

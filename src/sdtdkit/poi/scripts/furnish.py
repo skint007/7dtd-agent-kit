@@ -1,6 +1,6 @@
 """Building blocks for a POI made with prefab_builder.Builder: furniture placed the way vanilla places it, stairs
-that don't need a jump, fire escapes, smashed walls, knocked-out and boarded windows, room dressing, and a route
-walker that proves the intended path works and the shortcuts don't.
+that don't need a jump, fire escapes, smashed walls, knocked-out and boarded windows, doors a key rack or switch
+opens, room dressing, and a route walker that proves the intended path works and the shortcuts don't.
 
 Every convention here was measured on v3.4 vanilla POIs (see the skill's references/poi-design.md). Coordinates
 are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "west".
@@ -11,7 +11,8 @@ are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "we
     f.desk(b, rng, 10, 4, 12, "north", monitor=True)
     f.stair_flight(b, 5, 4, 9, "north", steps=6, width=2, rail="right")
     f.dress_room(b, rng, 5, 13, 8, 15, 4)
-    seen = f.walk(b, start)
+    f.gated_door(b, door=(9, 15, 25), source=(13, 16, 11), back="east", index=2)
+    seen = f.walk(b, start, gates={(9, 15, 25): (13, 16, 11)})
 """
 from collections import deque
 
@@ -98,6 +99,35 @@ def against_wall(b, x, y, z, name, back):
         raise ValueError(f"{name} at {(x, y, z)} would have open air behind it ({back})")
     b.put(x, y, z, name, BACK_TO[back])
 
+
+
+# ---- gated doors (key racks, power switches) -----------------------------------------------------
+
+KEY_RACKS = ("keyRackWood01", "keyRackBoxMetal01")       # vanilla's usual door key: houses wood, commercial metal box
+SWITCHES = ("powerSwitch01", "powerSwitch02")            # industrial, military, labs; also opens rolling gates
+GATE_REACH = 2                                           # key rack ActivationDistance; switches are about the same
+
+
+def gated_door(b, door, source, back, index, source_name="keyRackWood01"):
+    """A locked door that a key rack or power switch elsewhere unlocks and swings open, the way vanilla gates ~46%
+    of tier 3 POIs (median 10 blocks between the two). `door` is the parent cell of a door already placed;
+    `source` is the cell for the key rack / switch, at eye height (the cell above the floor-level cell), back to
+    `back` (rotation table as for cabinets). `index` is a trigger channel 1-255 not used by anything else.
+    Put the source where the player gets to before the door they need to open (a side office, the far end of a
+    detour), never behind the door it opens: check with walk(..., gates={door: source})."""
+    n = b.name(*door)
+    cls = b.game.props(n).get("Class", "")
+    if cls not in ("CompositeTileEntity", "PoweredDoor"):
+        raise ValueError(f"{n} at {door} is not a door that reacts to triggers (class {cls})")
+    if source_name not in KEY_RACKS + SWITCHES and not source_name.startswith("pushButtonSwitch"):
+        raise ValueError(f"{source_name} is not a key rack, power switch or push button")
+    dx, dz = STEP[back]
+    if b.is_air(source[0] + dx, source[1], source[2] + dz):
+        raise ValueError(f"{source_name} at {source} would have open air behind it ({back})")
+    b.lock(*door)
+    b.put(*source, source_name, BACK_TO[back])
+    b.trigger(*source, fires=(index,), unlock=True)
+    b.trigger(*door, fired_by=(index,))
 
 # ---- stairs and fire escapes ---------------------------------------------------------------------
 
@@ -271,10 +301,58 @@ def kind(b, x, y, z):
     return "block"
 
 
-def walk(b, start, traps="fall", off_limits=None):
+def walk(b, start, traps="fall", off_limits=None, gates=None, closed=()):
     """Every cell a player can reach on foot from `start` (feet cell): steps up one, drops any height, ladders,
     doors open, catwalks. traps "fall" (a false floor gives way under you) or "avoid" (nobody steps on one).
-    off_limits(cell) -> True for cells the walker may not enter. Returns {cell: previous cell}."""
+    off_limits(cell) -> True for cells the walker may not enter. gates {door parent cell: source cell}: that door
+    stays shut until the walker stands within GATE_REACH of its key rack / switch. closed: door parent cells that
+    never open (locked with no key: the player would have to break them). Returns {cell: previous cell}."""
+    gates = dict(gates or {})
+    shut = set(closed) | set(gates)
+    while True:
+        seen = _walk(b, start, traps, off_limits, _door_cells(b, shut))
+        opened = {d for d in shut & set(gates) if _reaches(b, seen, gates[d])}
+        if not opened:
+            return seen
+        shut -= opened
+        gates = {d: s for d, s in gates.items() if d not in opened}
+
+
+def _door_cells(b, doors):
+    cells = set()
+    kids = getattr(b, "children_of", {})
+    for d in doors:
+        cells.add(tuple(d))
+        cells.update(kids.get(tuple(d), ()))
+        if not kids:                                      # a grid without the child map: the door is 1 wide, 2 tall
+            cells.add((d[0], d[1] + 1, d[2]))
+    return cells
+
+
+def _reaches(b, seen, source):
+    """Can someone standing in a seen cell use `source`: within GATE_REACH and in sight of it (not through a wall)."""
+    sx, sy, sz = source
+    for x, y, z in seen:
+        if abs(x - sx) <= GATE_REACH and abs(z - sz) <= GATE_REACH and -1 <= sy - y <= 2 and _sight(b, (x, y, z), source):
+            return True
+    return False
+
+
+def _sight(b, feet, target):
+    """Line from eye height (feet + 1.6) to the middle of `target` crosses no block, floor or door cell."""
+    ex, ey, ez = feet[0] + 0.5, feet[1] + 1.6, feet[2] + 0.5
+    tx, ty, tz = target[0] + 0.5, target[1] + 0.5, target[2] + 0.5
+    for i in range(1, 16):
+        f = i / 16
+        c = (int(ex + (tx - ex) * f), int(ey + (ty - ey) * f), int(ez + (tz - ez) * f))
+        if c in (tuple(target), tuple(feet), (feet[0], feet[1] + 1, feet[2])):
+            continue
+        if kind(b, *c) in ("block", "floor", "door"):
+            return False
+    return True
+
+
+def _walk(b, start, traps, off_limits, shut):
     K = {}
 
     def k(x, y, z):
@@ -284,7 +362,7 @@ def walk(b, start, traps="fall", off_limits=None):
         return K[c]
 
     def passable(x, y, z):
-        return k(x, y, z) in ("free", "door", "ladder", "catwalk")
+        return k(x, y, z) in ("free", "door", "ladder", "catwalk") and (x, y, z) not in shut
 
     def can_stand(x, y, z):
         return passable(x, y, z) and passable(x, y + 1, z) and (k(x, y - 1, z) in ("floor", "trap", "block", "ladder")
