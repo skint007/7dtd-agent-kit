@@ -15,7 +15,9 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   van, pickup and SUV nose west at rotation 0 (read off the kerb vanilla parks them beside) and buses, trucks and
   police cars nose south (from blocks.xml `Place`). Renders show nose north for all of them, and west for the
   backhoe; `fronts.json` now takes vehicle fronts from those renders. Crushed cars and excavators have no clear
-  front and raise `UnknownFront`. Build scripts that keep their own copy of `fronts.json` need the new one.
+  front and raise `UnknownFront`. The traders' display vehicles (4x4, gyrocopter, motorcycle, minibike, bicycle)
+  and the modular semi cabs nose north too, flatbed trailer pieces west and the wild west wagon east. Build
+  scripts that keep their own copy of `fronts.json` need the new one.
 
 ## 0.2.0 (2026-12-10)
 

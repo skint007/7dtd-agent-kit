@@ -38,6 +38,15 @@ def test_known_fronts(name, front):
     ("cntBusSchool", "north"),
     ("cntSedan01Black", "north"),
     ("backhoeWhite", "west"),               # the loader bucket
+    ("cntSemiTruck01ModularFrontBlue", "north"),        # Entities/Industrial, not Vehicles
+    ("cntSemiTruck01ModularRearEndOnly", "north"),      # was Place south
+    ("cntSemiTruck01ModularRearEndFlatbedStraight", "north"),
+    ("semiFlatbedBack", "west"),            # trailer pieces lie rot 1 behind a rot 0 cab in part_semi_truck
+    ("semiFlatbedFrontTraderOnly", "west"),
+    ("4x4Static", "north"),                 # trader display vehicles
+    ("gyrocopterStatic", "north"),
+    ("motorcycleStatic", "north"),
+    ("decoWildWestWagon", "east"),
 ])
 def test_vehicle_fronts_from_renders(name, front):
     assert fronts.front(name) == front
@@ -54,6 +63,7 @@ def test_rendered_table_only_matches_vehicles():
     from sdtdkit.poi import facing
     assert facing.rendered_front("@:Entities/Vehicles/Sedan/sedanPrefab.prefab") == (True, "north")
     assert facing.rendered_front("@:Entities/Vehicles/Car/car_parts_rampPrefab.prefab") == (False, None)
+    assert facing.rendered_front("@:Entities/OutdoorDecor/wildWestWagonWheelFrontPrefab.prefab") == (False, None)
     assert facing.rendered_front(None) == (False, None)
 
 

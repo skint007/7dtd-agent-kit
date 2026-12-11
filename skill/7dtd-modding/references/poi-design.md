@@ -88,9 +88,9 @@ quarter of them backwards. At rotation 0 (measured over all 1105 vanilla POIs, c
 
 | Front at rotation 0 | Examples |
 |---|---|
-| North | sinks, TVs, vending machines, water coolers, couches, fridges, cabinets, lockers, shelves, desks, key racks, switches, pictures, posters, `chairWood01`, office chairs, restaurant booths, `parkBenchA`, vehicles (cars, vans, pickups, trucks, buses, forklifts, tractors: nose north) |
+| North | sinks, TVs, vending machines, water coolers, couches, fridges, cabinets, lockers, shelves, desks, key racks, switches, pictures, posters, `chairWood01`, office chairs, restaurant booths, `parkBenchA`, vehicles (cars, vans, pickups, trucks, buses, forklifts, tractors, semi cabs, the traders' display 4x4/gyrocopter/bikes: nose north) |
 | South | toilets, ATMs, `oldChair1*`, wall clocks, beds, `parkBenchB`, picture frames (`pictureFrame*`) |
-| East / west | fast-food booth benches (east), `cntBookShelfSingleCapBottom*` (west), the backhoe's loader bucket (west) |
+| East / west | fast-food booth benches (east), `cntBookShelfSingleCapBottom*` (west), the backhoe's loader bucket (west), flatbed trailer pieces (`semiFlatbed*`, west), the wild west wagon's tongue (east) |
 | Two backs | corner couch pieces (`couchModernCorner*`, `sectionalLeather*Corner`): back south and east |
 | None | bar stools and other round seats |
 

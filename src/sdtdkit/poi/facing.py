@@ -44,6 +44,12 @@ RENDERED = {
     "Vehicles/Minivan/": "north", "Vehicles/PickupTruck/": "north", "Vehicles/Policecar/": "north",
     "Vehicles/SUV/": "north", "Vehicles/Sedan/": "north", "Vehicles/Tractor/": "north", "Vehicles/Truck/": "north",
     "Vehicles/bus": "north", "Vehicles/semiFront/": "north",
+    "Vehicles/TraderVehicles/": "north",               # the traders' 4x4, gyrocopter, motorcycle, minibike, bicycle
+    "Industrial/semiFront": "north",                   # modular semi cabs and their rear-axle chassis
+    # Flatbed trailer pieces: the decks look alike end to end, so this one is read off vanilla's assembly too
+    # (part_semi_truck: cab rot 0 at the north end, trailer pieces rot 1 behind it; trader_bob agrees at rot 3).
+    "Industrial/semiFlatbed": "west",
+    "OutdoorDecor/wildWestWagonPrefab": "east",        # the tongue; the loose wagon wheels don't match
     "Vehicles/BackHoe/": "west",                       # the loader bucket; the digging arm is at the back
     "Vehicles/Crushed_Vehicles/": None, "Vehicles/Excavator/": None, "Vehicles/ExcavatorClaw/": None,
 }
