@@ -68,7 +68,8 @@ Write one module per model or family in `models/`. `build()` (or `build(variant)
 dict) returns a `propkit.build.Builder`. Then loop:
 
 1. `7dtd-kit props build <project> <id> --quick` (1024 px, 8 samples, about a minute) and look at both previews.
-2. `7dtd-kit props scan <project> --quick`. Fix every cluster it reports, rebuild, scan again.
+2. `7dtd-kit props scan <project> --quick`. Fix every cluster in `largest`, rebuild, scan again. Check each
+   `open_panels` entry too: a single face seen from both sides is invisible from one of them in game.
 
 Done when each model reads right from both preview angles and the scan passes. Then
 `7dtd-kit props build <project>` for full bakes (3 to 5 minutes each; run it in the background), and scan the

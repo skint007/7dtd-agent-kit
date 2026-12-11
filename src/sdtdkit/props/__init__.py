@@ -205,7 +205,12 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
             args.append("--gpu")
         code, text = _run_blender(cfg, "make.py", args, log)
         res = _tagged(text, "PROPKIT_DONE")
-        if code == 0 and res:
+        clash = next((d["id"] for d in done if res and d["name"] == res[-1]["name"]), None)
+        if code == 0 and res and clash:
+            failed.append({"id": mid, "log": str(log), "errors": [f"{mid} and {clash} both build a model named "
+                                                                  f"{res[-1]['name']!r}, so one bake replaced the other. "
+                                                                  f"Give each its own Builder name."]})
+        elif code == 0 and res:
             r = res[-1]
             done.append({k: r.get(k) for k in ("id", "name", "dir", "tris", "size", "texture", "previews", "block")})
         else:
@@ -252,7 +257,9 @@ def scan(cfg: Config, path: str | None = None, names: list[str] | None = None, w
             "how_to_read": "`at` is the cluster centre in the model's Blender space (x right, y back, z up, metres); "
                            "`faces` is where its faces point now. A recess or opening wall must point into the "
                            "opening; a plate seen from above must point up. Fix the winding (face order, or the "
-                           "quad's corner order) or close the gap, rebake and scan again."}
+                           "quad's corner order) or close the gap, rebake and scan again. `open_panels` (never "
+                           "failing) are single faces seen from both sides: each is invisible from one side in game, "
+                           "so check it faces the side players see, or give it a back."}
 
 
 def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | None = None, az: float | None = None,
@@ -494,8 +501,10 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
             return {"name": name, "status": "kept"}
         # keep the old image aside until a new one is made, so a failed --force leaves it in place
         old = o / "logs" / f"{name}.previous.png"
-        if target.is_file():
+        if _whole_png(target):
             target.replace(old)
+        else:
+            target.unlink(missing_ok=True)  # a partial file from an interrupted run; any older backup stays
         prompt = ART_PROMPT.format(name=name, aspect=aspect, desc=desc)
         text, made = "", False
         for attempt in (1, 2):

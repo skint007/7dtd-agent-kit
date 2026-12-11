@@ -51,7 +51,7 @@ def scan(folder):
     n0 = len(pos)
     floor = [Vector((-8, -0.002, -8)), Vector((8, -0.002, -8)), Vector((8, -0.002, 8)), Vector((-8, -0.002, 8))]
     tree = BVHTree.FromPolygons(pos + floor, idx.tolist() + [[n0, n0 + 1, n0 + 2], [n0, n0 + 2, n0 + 3]])
-    flagged = []
+    flagged, open_panels = [], []
     for t in idx.tolist():
         a, b, c = (pos[j] for j in t)
         n = Vector(v[t, 3:6].mean(axis=0).tolist())
@@ -74,8 +74,18 @@ def scan(folder):
                     back += 1
         if back > front and back >= 2:
             flagged.append((area, cen, n))
+        elif back >= 8:
+            # seen clearly from both sides: a free-standing single panel. One side of it is invisible in game, and
+            # the scan can't tell which side players are meant to see
+            open_panels.append((area, cen, n))
+    return {"name": name, "triangles": len(idx), "flagged_triangles": len(flagged),
+            "flagged_cm2": round(sum(f[0] for f in flagged) * 1e4, 1), "largest": _clusters(flagged),
+            "open_panels": _clusters(open_panels)}
+
+
+def _clusters(tris):
     groups = {}
-    for area, cen, n in flagged:
+    for area, cen, n in tris:
         key = (round(n.x), round(n.y), round(n.z), round(cen.x, 1), round(cen.y, 1), round(cen.z, 1))
         groups[key] = groups.get(key, 0.0) + area
     clusters = []
@@ -84,12 +94,10 @@ def scan(folder):
             continue
         # report in the builder's Blender space (x right, y back, z up), where model code is written
         ux, uy, uz = key[3:]
-        bx, by, bz = -ux, -uz, uy
         nx, ny, nz = key[:3]
-        clusters.append({"cm2": round(area * 1e4, 1), "at": [round(bx, 1), round(by, 1), round(bz, 1)],
+        clusters.append({"cm2": round(area * 1e4, 1), "at": [round(-ux, 1), round(-uz, 1), round(uy, 1)],
                          "faces": _facing((-nx, -nz, ny))})
-    return {"name": name, "triangles": len(idx), "flagged_triangles": len(flagged),
-            "flagged_cm2": round(sum(f[0] for f in flagged) * 1e4, 1), "largest": clusters}
+    return clusters
 
 
 def _facing(n):
