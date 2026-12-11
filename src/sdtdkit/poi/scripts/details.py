@@ -77,8 +77,8 @@ def _tex(b, x, y, z):
 
 def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lintel=True, jambs=True):
     """Frame an opening the way vanilla frames a house window: a sill under it, a lintel over it and a strip up
-    each side, all in the cells just outside the wall (vanilla: 86% of a house's window cells have a trim piece
-    beside them, 15% of a shop's). lo, hi: opposite corners (x, y, z) of the opening in the wall; outward: the side the
+    each side, all in the cells just outside the wall (vanilla: 84% of a house's window cells have a trim piece
+    beside them, 14% of a shop's). lo, hi: opposite corners (x, y, z) of the opening in the wall; outward: the side the
     outside is on. Call it again with the opposite `outward` to frame the inside. Only fills empty cells that
     have wall behind them; returns the cells it filled."""
     (x0, y0, z0), (x1, y1, z1) = [tuple(min(a, c) for a, c in zip(lo, hi)), tuple(max(a, c) for a, c in zip(lo, hi))]

@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 4            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 5            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -107,7 +107,10 @@ class Names:
             row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
             row["plain"] = key == "cube"
             row["roofing"] = g is None or (vol is not None and vol >= 0.3) or max(g["cover"][0], g["cover"][1]) >= 0.9
-            row["trim"] = (bool(TRIM.search(key)) or "Trim" in (g or {}).get("cat", "")) and not INSIDE_TRIM.search(key)
+            # a thin piece set against the wall (windowTrim fills 1.5% of its cell, an awning 13%), not a wall
+            # block or slab with a band on it: a plinth under the windows is no frame
+            row["trim"] = ((bool(TRIM.search(key)) or "Trim" in (g or {}).get("cat", "")) and not INSIDE_TRIM.search(key)
+                           and (vol is None or vol < 0.25))
         elif shape == "ModelEntity":
             row["kind"] = MODEL
         else:
@@ -279,7 +282,7 @@ class Scan:
             out[f"{role}_cells"] = cells
             if cells >= 20:
                 out[f"{role}_shaped_pct"] = round(100 * float((mask & ~self.plain).sum()) / cells, 1)
-        trim = a["trim"][self.gid] & (self.kind == PART)   # not a wall block with a band on it: a plinth is no frame
+        trim = a["trim"][self.gid] & self.struct
         near_trim = trim.copy()
         for dz in (-1, 0, 1):
             for dy in (-1, 0, 1):
