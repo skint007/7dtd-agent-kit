@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 2            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 3            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -57,7 +57,8 @@ THEMES = ("residential", "countryresidential", "commercial", "downtown", "indust
 WINDOW = re.compile(r"(?i)window")
 NOT_WINDOW = re.compile(r"(?i)trim|curtain|blind|shutter|awning|sill|drapes")
 SLEEPER = re.compile(r"(?i)sleeper|^cntQuest|^spawn")
-TRIM = re.compile(r"(?i)trim|sill|crown|baseboard|molding|moulding|shutter|awning|gutter|chairRail|wainscot")
+TRIM = re.compile(r"(?i)trim|sill|shutter|awning|gutter")        # what frames a window from outside
+INSIDE_TRIM = re.compile(r"(?i)crown|baseboard|molding|moulding|chairRail|wainscot")      # a room's mouldings don't
 SIX = ("top", "bottom", "north", "west", "south", "east")
 VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0)}
 
@@ -106,7 +107,7 @@ class Names:
             row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
             row["plain"] = key == "cube"
             row["roofing"] = g is None or (vol is not None and vol >= 0.3) or max(g["cover"][0], g["cover"][1]) >= 0.9
-            row["trim"] = bool(TRIM.search(key)) or "Trim" in (g or {}).get("cat", "")
+            row["trim"] = (bool(TRIM.search(key)) or "Trim" in (g or {}).get("cat", "")) and not INSIDE_TRIM.search(key)
         elif shape == "ModelEntity":
             row["kind"] = MODEL
         else:

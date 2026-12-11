@@ -328,7 +328,7 @@ def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill=
                 if b.is_air(cx, fy, cz):
                     b.put(cx, fy, cz, fill, 0, tex)
     top = [c for c in cut if c[1] == y + steps - 1]       # the slab cells it opened: the hole in the floor above
-    if guard and top:
+    if guard and top and y + steps < b.sy:                 # a flight up to the prefab's top layer has no room for rails
         rail_opening(b, min(c[0] for c in top) - 1, max(c[0] for c in top) + 1, min(c[2] for c in top) - 1,
                      max(c[2] for c in top) + 1, y + steps)
     return (x + dx * steps, y + steps - 1, z + dz * steps)
@@ -430,13 +430,13 @@ def settle_wreckage(b, toward=None):
     """Turn every destroyed piece already in the prefab so its faces agree with what stands round it (put_wreck),
     keeping its paint. Pieces next to standing wall are settled first and the rest outward from them, twice over,
     so a run of pieces lines up end to end. Run it once the damage is in. Full cubes with a damaged face
-    (cubeTrimDestroyed) and windows are left alone. toward: {cell: side} for pieces that must keep their bulk on
-    one side. Returns how many pieces it turned."""
+    (cubeTrimDestroyed), windows and props that aren't shapes (a broken street light) are left alone. toward:
+    {cell: side} for pieces that must keep their bulk on one side. Returns how many pieces it turned."""
     toward = toward or {}
     cells = {}
     for z, y, x in (tuple(int(v) for v in c) for c in np.argwhere(b.blocks != 0)):
         n = b.name(x, y, z)
-        if any(w in n for w in WRECKAGE) and "window" not in n.lower() and "cubeTrim" not in n:
+        if any(w in n for w in WRECKAGE) and "window" not in n.lower() and "cubeTrim" not in n and shapes.known(n):
             cells[(x, y, z)] = n
 
     def standing(c):                                       # intact blocks beside or under it

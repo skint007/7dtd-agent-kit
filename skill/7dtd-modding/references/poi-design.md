@@ -71,8 +71,8 @@ Things the measuring settled, that a guess gets wrong:
   against the east wall). `shapes.rot_facing(name, side)` turns a carved cube's trim face (or a roof wedge's low
   side) to a side. Both raise `UnknownShape` instead of guessing.
 - **A window frame is three pieces**, all outside the wall: `windowTrimBottom` under it (sill) and, upside down,
-  over it (lintel), and a `windowTrim` strip up each side, mirrored. 91% of the window cells of a vanilla house
-  have trim next to them (median), 50% of a shop's.
+  over it (lintel), and a `windowTrim` strip up each side, mirrored. 89% of the window cells of a vanilla house
+  have trim next to them (median), 36% of a shop's.
 - **Doors are not framed.** Only 5% of vanilla doors have `doorTrim` next to them; about half have a half block
   (`cubeHalf`) beside or over them.
 - **Pitched roofs rise one cell in two**: `wedge60Tip` then `wedge60` (or `wedge60Incline`, which keeps the attic

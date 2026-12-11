@@ -77,8 +77,8 @@ def _tex(b, x, y, z):
 
 def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lintel=True, jambs=True):
     """Frame an opening the way vanilla frames a house window: a sill under it, a lintel over it and a strip up
-    each side, all in the cells just outside the wall (vanilla: 91% of a house's window cells have trim beside
-    them, 50% of a shop's). lo, hi: opposite corners (x, y, z) of the opening in the wall; outward: the side the
+    each side, all in the cells just outside the wall (vanilla: 89% of a house's window cells have trim beside
+    them, 36% of a shop's). lo, hi: opposite corners (x, y, z) of the opening in the wall; outward: the side the
     outside is on. Call it again with the opposite `outward` to frame the inside. Only fills empty cells that
     have wall behind them; returns the cells it filled."""
     (x0, y0, z0), (x1, y1, z1) = [tuple(min(a, c) for a, c in zip(lo, hi)), tuple(max(a, c) for a, c in zip(lo, hi))]
@@ -266,9 +266,13 @@ def parapet(b, x0, x1, z0, z1, y, name="concreteShapes:cubeHalf", tex=0, height=
 PITCH = {
     # the shapes along one course from the eave inward (solid, shell), and the ridge piece for when the two
     # slopes meet on a single cell at that step (these run north-south at rotation 0)
+    # under: what vanilla puts beneath the first piece of each course above the eaves in an open roof, and beneath
+    # a ridge piece that starts a level. They close the step seen from the attic and hold the course up: the game
+    # carries a block through its six faces, and without them a course only touches the one below along an edge.
     "low": dict(steps=("wedge60Tip", "wedge60"), shell=("wedge60Tip", "wedge60Incline"),
-                ridge=("wedgeTipQuarter", "gable3Quarter")),
-    "steep": dict(steps=("ramp",), shell=("rampIncline",), ridge=("wedgeTipHalf",)),
+                ridge=("wedgeTipQuarter", "gable3Quarter"), under="wedge60Tip", ridge_under="cubeHalfgableInvertedQuarter"),
+    "steep": dict(steps=("ramp",), shell=("rampIncline",), ridge=("wedgeTipHalf",), under="rampInclineFiller",
+                  ridge_under="gableInvertedHalfHalfOffset"),
 }
 
 
@@ -280,7 +284,8 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
 
     pitch "low" rises one cell every two (wedge60Tip then wedge60: 49% of the roof cells of vanilla houses);
     "steep" rises one per cell (ramp). shell=True leaves the attic open (wedge60Incline / rampIncline carry the
-    slope); False fills each course solid. tex: paint, e.g. paint(66) asphalt shingles or paint(47) clay tiles,
+    slope, on the filler pieces vanilla sets under each course: 74% of its rampInclines stand on a
+    rampInclineFiller); False fills the roof solid. tex: paint, e.g. paint(66) asphalt shingles or paint(47) clay tiles,
     vanilla's two usual house roofs. ends: a material to close the two gable ends with ("woodShapes"), `inset`
     cells in from the roof's ends (the overhang); the end walls follow the slope with the same wedges, painted
     ends_tex with the roof's paint on top. None leaves the ends open. Only fills empty cells; returns the ridge
@@ -314,19 +319,27 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
         low, high = a0 + i, a1 - i
         for r in range(r0, r1 + 1):
             end = r in end_rows
+            solid = end or not shell
             mat, paint_ = (ends, end_paint) if end else (material, tex)
+            starts = level > y and i % period == 0          # the first piece of a course above the eaves
             if low == high:                                 # the slopes meet on one cell: a ridge piece
                 piece = spec["ridge"][i % period]
                 put(low, r, level, f"{mat}:{piece}", 1 if along_x else 0, ridge_paint(piece, paint_))
+                if starts and not solid:
+                    put(low, r, level - 1, f"{mat}:{spec['ridge_under']}", 0 if along_x else 1, paint_)
             else:
-                names = spec["steps"] if end or not shell else spec["shell"]
+                names = spec["steps"] if solid else spec["shell"]
                 for a, outward in ((low, low_side), (high, high_side)):
                     # every roof wedge's front is its low side; the incline pieces turn with them
                     put(a, r, level, f"{mat}:{names[i % period]}", shapes.rot_facing(spec["steps"][0], outward), paint_)
-            if end:
+                    if starts and not solid:
+                        under = spec["under"]               # the tip upside down, thick end out; the filler as its incline
+                        put(a, r, level - 1, f"{mat}:{under}", shapes.rot_toward(under, "top", outward)
+                            if under == names[0] else shapes.rot_facing(spec["steps"][0], outward), paint_)
+            if solid:
                 for a in {low, high}:
                     for yy in range(y, level):
-                        put(a, r, yy, f"{ends}:cube", 0, ends_tex)
+                        put(a, r, yy, f"{mat}:cube", 0, ends_tex if end else tex)
         if low == high:
             break
     return top
