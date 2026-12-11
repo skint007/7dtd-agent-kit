@@ -77,6 +77,22 @@ Drive it with `7dtd-kit bridge call agent <method>`:
   `ui_set {window, path, value}` (scrollbars, text boxes, toggles), `ui_open {window, close?}`
 - `7dtd-kit client shot <png>` then read the PNG to see the game. `7dtd-kit client stop` when done.
 
+Recipes that held up when checking block models in the agent client:
+
+- Turn off controller input right after spawning, or a pad the user is using for another game walks and punches
+  the test player: `call {path: "InControl.InputManager.set_Enabled", args: [false]}`.
+- Build test floors on the ground (a slab in the air collapses). In one `blocks_set` call, air set on cells a
+  multi-block in the same call occupies removes that block: clear in one call, place in a second.
+- Check colliders without aiming: `call {path: "UnityEngine.Physics.Linecast", args: [[a], [b]]}` returns whether
+  anything is hit, with both points in physics space (world minus `inspect Origin.position`). Over concrete set on
+  terrain a stale grass collider sits a few cm above the floor; end vertical rays ~0.35 m up.
+- `bridge call agent screenshot {}` works where `client shot` to some folders fails; it returns the file to copy.
+- `player_teleport`'s `look` takes yaw/pitch; aim at a point with `look_at`.
+- Creative menu: `console cm`, `ui_open backpack`, `ui_press windowpaging windowPagingHeader/Creative`, then
+  `ui_set creative windowCreative2/content/searchControls/rect/searchInput` to search.
+- A mod copied into the agent client's own `data/Mods` loads ahead of the game's `Mods` copy for every session
+  that uses the agent client. Check `client status` and running instances first, and remove the copy when done.
+
 Joining a test server gives both sides at once: the server instance's bridge spawns and inspects entities while
 the client sees and acts on them (no anchor needed: the joined player keeps the area active).
 

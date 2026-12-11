@@ -210,6 +210,33 @@ def cmd_poi(a):
             raise SystemExit("Give a block name, or --rebuild to re-measure the table from vanilla.")
 
 
+def cmd_props(a):
+    from . import props
+    cfg = cfgmod.load()
+    c = a.props_cmd
+    if c == "new":
+        _out(props.new(a.dir, a.mod, a.shader))
+    if c == "models":
+        proj = props.project(a.project)
+        _out({"models": props.models(proj), "blocks": props.blocks(proj), "work": str(props._work(cfg, proj, a.work))})
+    if c == "build":
+        res = props.build(cfg, a.project, a.models or None, work=a.work, quick=a.quick, samples=a.samples, size=a.size,
+                          gpu=a.gpu)
+        _out(res, 0 if res["ok"] else 1)
+    if c == "scan":
+        res = props.scan(cfg, a.path, a.models or None, work=a.work, quick=a.quick, max_cm2=a.max_cm2)
+        _out(res, 0 if res["ok"] else 1)
+    if c == "icons":
+        res = props.icons(cfg, a.project, a.models or None, work=a.work, az=a.az, el=a.el, out=a.out)
+        _out(res, 0 if res["ok"] else 1)
+    if c == "bundle":
+        res = props.bundle(cfg, a.project, a.name, work=a.work, timeout=a.timeout)
+        _out(res, 0 if res["ok"] else 1)
+    if c == "art":
+        res = props.art(cfg, a.jobs, a.out, parallel=a.parallel, only=a.only or None, force=a.force)
+        _out(res, 0 if res["ok"] else 1)
+
+
 def cmd_mcp(a):
     from . import mcp_server
     mcp_server.main()
@@ -440,6 +467,56 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("options", nargs=argparse.REMAINDER, help="--ymax N --from deg --pitch deg --zoom f --size WxH ...")
     c.set_defaults(fn=cmd_poi)
 
+    pr = sp.add_parser("props", help="Custom block models: Blender build + worn bakes, culled-face scan, icons, Unity "
+                                     "bundle, generated artwork (see the skill's references/props.md)").add_subparsers(
+        dest="props_cmd", required=True)
+    c = pr.add_parser("new", help="Start a props project for a mod (props.toml, models package, art prompts)")
+    c.add_argument("dir")
+    c.add_argument("--mod", required=True, help="The mod folder (has ModInfo.xml)")
+    c.add_argument("--shader", help="Shader name inside the bundles (default <Mod>/Prop)")
+    c.set_defaults(fn=cmd_props)
+    c = pr.add_parser("models", help="Models the project defines and the blocks that use bundle models")
+    c.add_argument("project")
+    c.add_argument("--work")
+    c.set_defaults(fn=cmd_props)
+    c = pr.add_parser("build", help="Bake models with Blender (all, or the ids given)")
+    c.add_argument("project")
+    c.add_argument("models", nargs="*", help="module or module:variant ids (`props models` lists them)")
+    c.add_argument("--quick", action="store_true", help="1024 px, 8 samples, into <work>/quick: for looking, not shipping")
+    c.add_argument("--samples", type=int)
+    c.add_argument("--size", type=int, help="Colour map size (default: the model's block['texture'] or 2048)")
+    c.add_argument("--gpu", action="store_true", help="Try the GPU (HIP crashed on the bevel/AO nodes; CPU is the default)")
+    c.add_argument("--work", help="Work folder for bakes (default from props.toml, else the kit's work_dir/props/...)")
+    c.set_defaults(fn=cmd_props)
+    c = pr.add_parser("scan", help="Faces players would see from behind (holes in game) in finished bakes")
+    c.add_argument("path", help="A props project, or a bake folder")
+    c.add_argument("models", nargs="*", help="Bake folder names (Builder names) to scan; default all")
+    c.add_argument("--quick", action="store_true", help="Scan the quick bakes")
+    c.add_argument("--max-cm2", type=float, default=4.0, help="Fail on a cluster this big (default 4 cm2)")
+    c.add_argument("--work")
+    c.set_defaults(fn=cmd_props)
+    c = pr.add_parser("icons", help="160 px block icons from full bakes into the mod's UIAtlases/ItemIconAtlas")
+    c.add_argument("project")
+    c.add_argument("models", nargs="*", help="Bake folder names; default every model blocks.xml uses")
+    c.add_argument("--az", type=float, help="Camera azimuth (default the model's block['icon'] or -35)")
+    c.add_argument("--el", type=float, help="Camera elevation (default the model's block['icon'] or 18)")
+    c.add_argument("--out", help="Write one icon here instead of the atlas")
+    c.add_argument("--work")
+    c.set_defaults(fn=cmd_props)
+    c = pr.add_parser("bundle", help="Pack full bakes into <mod>/Resources/<name>.unity3d with the game's Unity version")
+    c.add_argument("project")
+    c.add_argument("name", help="Bundle name as blocks.xml uses it (#@modfolder:Resources/<name>.unity3d?<model>)")
+    c.add_argument("--timeout", type=float, default=2400)
+    c.add_argument("--work")
+    c.set_defaults(fn=cmd_props)
+    c = pr.add_parser("art", help="Generate panel artwork with Codex image generation from a TSV of prompts")
+    c.add_argument("jobs", help="TSV: name<TAB>aspect<TAB>description per line")
+    c.add_argument("out", help="Folder for the images (its path is sent to the image service)")
+    c.add_argument("--only", nargs="*", help="Only these names")
+    c.add_argument("--force", action="store_true", help="Remake images that exist")
+    c.add_argument("--parallel", type=int, default=4)
+    c.set_defaults(fn=cmd_props)
+
     sk = sp.add_parser("install-skill", help="Copy the agent skill into Claude Code / Codex / a folder")
     sk.add_argument("target", choices=["claude", "codex", "opencode", "agents", "dir"],
                     help="claude: $CLAUDE_CONFIG_DIR/skills or ~/.claude/skills; codex/opencode/agents: ~/.agents/skills")
@@ -457,7 +534,7 @@ def main(argv: list[str] | None = None):
     except cfgmod.NotConfigured as e:
         _out({"error": "not_configured", "message": str(e)}, 2)
     except Exception as e:  # every module raises plain-language errors; show them as JSON
-        if type(e).__name__ in ("ServerError", "ModError", "ConsoleError", "KitError", "DecompileError", "VanillaError", "BridgeError", "PrefabError", "ClientError"):
+        if type(e).__name__ in ("ServerError", "ModError", "ConsoleError", "KitError", "DecompileError", "VanillaError", "BridgeError", "PrefabError", "ClientError", "PropsError"):
             _out({"error": type(e).__name__, "message": str(e)}, 1)
         raise
 

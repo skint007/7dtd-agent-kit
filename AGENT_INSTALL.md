@@ -65,6 +65,7 @@ The skill also works through the CLI alone, so skip this if the client has no MC
 | Decompiling game code | A .NET SDK, then `dotnet tool install -g ilspycmd` |
 | The hidden agent client on Linux | gamescope (`pacman -S gamescope`, `apt install gamescope`, ...) |
 | POI renders | Blender |
+| New block models (`7dtd-kit props`) | Blender 4.2+; Unity Hub with the editor version the game uses (`props bundle` names it) plus Windows Build Support (Mono), signed in (a free Personal licence works); the Codex CLI signed in with ChatGPT, for generated artwork |
 
 Re-run `7dtd-kit setup write --accept-detected` after installing a server or tools so the config picks them up.
 

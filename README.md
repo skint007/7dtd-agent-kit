@@ -10,7 +10,7 @@ This kit turns those workarounds into tools.
 
 | Piece | What it gives an agent |
 |---|---|
-| `7dtd-kit` CLI + MCP server | First-run setup that finds the game, isolated dedicated-server instances, a telnet console that separates command output from log noise, log reading, mod deploy and load checks, offline XML patch checks, vanilla data lookup, cached decompiles, POI tools |
+| `7dtd-kit` CLI + MCP server | First-run setup that finds the game, isolated dedicated-server instances, a telnet console that separates command output from log noise, log reading, mod deploy and load checks, offline XML patch checks, vanilla data lookup, cached decompiles, POI tools, custom block models (scripted Blender models with worn baked textures, packed into a Unity asset bundle) |
 | AgentBridge mod | A localhost JSON API inside a running server or client: console, entities and AI state, spawning, blocks, prefab placement, stability, screenshots, reflection (read any member, call any method), activity anchors that make AI run on a server with no players, and client control (load or join a world, press any input action, walk, look, read and press UI) |
 | `7dtd-modding` skill | When and how to use all of the above, the test ladder, and engine facts that cost earlier agents hours |
 
@@ -36,7 +36,8 @@ offers the optional extras ([AGENT_INSTALL.md](AGENT_INSTALL.md) is what it foll
 ### Or by hand
 
 Needs Python 3.11+ and [uv](https://docs.astral.sh/uv/). Optional: a .NET SDK + `ilspycmd`
-(`dotnet tool install -g ilspycmd`) for decompiling, `steamcmd` for installing a dedicated server, Blender for renders.
+(`dotnet tool install -g ilspycmd`) for decompiling, `steamcmd` for installing a dedicated server, Blender for renders and block models; Unity (the game's version) and the
+Codex CLI for block models.
 
 ```sh
 uv tool install git+https://github.com/skint007/7dtd-agent-kit
@@ -116,6 +117,12 @@ than the kit. It reads `CHANGELOG.md` from GitHub at most once a day and nothing
 7dtd-kit poi render bank_02 bank.png --from 135 --pitch 35
 7dtd-kit poi design ./out/my_poi               # furniture, facing, stairs, traps, loot room, gated doors, paint, wear vs vanilla
 7dtd-kit poi facing cntToilet03 --render t.png # which way a prop faces at rotation 0 (props don't share a front)
+7dtd-kit props new ./my-mod/PropGen --mod ./my-mod   # a block-model project with a worked example
+7dtd-kit props art ./my-mod/PropGen/art/jobs.tsv ./my-mod/PropGen/art   # panel artwork via Codex image generation
+7dtd-kit props build ./my-mod/PropGen --quick  # Blender: geometry, worn materials, baked maps, previews
+7dtd-kit props scan ./my-mod/PropGen           # faces players would see from behind (holes in game)
+7dtd-kit props icons ./my-mod/PropGen          # 160 px block icons into UIAtlases/ItemIconAtlas
+7dtd-kit props bundle ./my-mod/PropGen MyProps # Unity: Resources/MyProps.unity3d with the blocks.xml models
 ```
 
 Every command prints JSON. The MCP server exposes the same functions as tools (`setup_status`, `kit_version`, `server_start`,
@@ -164,6 +171,8 @@ play session can't overlap. On Windows the client window shows (no hidden mode).
   inventory, quests) still does not run without one.
 - POI tools read and edit prefabs and check them; building geometry is still the prefab editor's or your
   scripts' job.
+- Block-model bundles carry Direct3D 11, Vulkan and OpenGL shaders: no macOS (Metal). Their shader is opaque, so
+  screens and lights don't glow and there is no glass.
 
 ## License
 

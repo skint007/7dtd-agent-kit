@@ -12,7 +12,7 @@ import tomli_w
 from . import platform_paths as pp
 
 PATH_KEYS = ["client_dir", "client_data_dir", "client_log_dir", "server_dir", "work_dir", "cache_dir"]
-TOOL_KEYS = ["dotnet", "ilspycmd", "ilspycmd_roll_forward", "steamcmd", "blender"]
+TOOL_KEYS = ["dotnet", "ilspycmd", "ilspycmd_roll_forward", "steamcmd", "blender", "unity", "codex"]
 PROJECT_FILE = ".7dtd-kit.toml"
 
 

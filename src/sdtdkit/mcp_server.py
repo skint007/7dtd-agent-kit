@@ -49,7 +49,7 @@ def tool(fn):
                 return None, f"not_configured: {e}"
             except Exception as e:  # report, don't crash the server
                 known = type(e).__name__ in ("ServerError", "ModError", "ConsoleError", "DecompileError",
-                                             "VanillaError", "BridgeError", "PrefabError", "ClientError", "FileNotFoundError")
+                                             "VanillaError", "BridgeError", "PrefabError", "ClientError", "PropsError", "FileNotFoundError")
                 msg = f"{type(e).__name__}: {e}"
                 if not known:
                     msg += "\n" + traceback.format_exc()[-2500:]
@@ -278,5 +278,5 @@ def decompile_search(pattern: str, assembly: str = "Assembly-CSharp", limit: int
 
 
 def main():
-    from . import extras  # noqa: F401  (registers bridge and POI tools)
+    from . import extras  # noqa: F401  (registers bridge, POI and props tools)
     mcp.run("stdio")

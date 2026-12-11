@@ -43,6 +43,9 @@ If `configured` is false or `problems` names a path:
   `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
   chairs facing away from their table, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
   where the theme has none, bare rooms, a spotless outside) against the vanilla band of the tier.
+- New block models (props: machines, furniture, anything vanilla lacks): read `references/props.md` before the first
+  model. It has the bar (worn, varied, original, dead screens), the steps (`7dtd-kit props new/art/build/scan/icons/
+  bundle`), the block XML template, and the in-game checks.
 - `references/engine-facts.md` lists engine behaviour that cost earlier agents hours. Read it before working on
   AI, chunks, multiplayer, stability or world generation.
 
@@ -75,4 +78,4 @@ because it compiles.
 
 References: `references/testing.md` (instances, bridge recipes, headless limits), `references/engine-facts.md`,
 `references/poi.md` (POI files, edit passes, rotations), `references/poi-design.md` (making a POI play and look
-like a vanilla one).
+like a vanilla one), `references/props.md` (custom block models).
