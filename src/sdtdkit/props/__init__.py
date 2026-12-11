@@ -109,13 +109,25 @@ def blocks(proj: dict) -> list[dict]:
     xml = proj["mod"] / "Config" / "blocks.xml"
     if not xml.is_file():
         return []
-    out = []
+    found = {}
     for b in etree.parse(str(xml)).iter("block"):
-        props = {p.get("name"): p.get("value") for p in b.findall("property") if p.get("name")}
+        found[b.get("name")] = {p.get("name"): p.get("value") for p in b.findall("property") if p.get("name")}
+
+    def inherited(name, key, seen=()):
+        props = found.get(name) or {}
+        if key in props or "Extends" not in props or name in seen:
+            return props.get(key)
+        return inherited(props["Extends"], key, (*seen, name))
+
+    out = []
+    for name, props in found.items():
         m = MODEL_RE.match(props.get("Model") or "")
         if m:
-            out.append({"block": b.get("name"), "bundle": m.group(1), "model": m.group(2),
-                        "icon": props.get("CustomIcon") or b.get("name"), "dim": props.get("MultiBlockDim")})
+            icon = inherited(name, "CustomIcon") or name
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", icon):
+                raise PropsError(f"Block {name}: CustomIcon {icon!r} is not a plain icon name.")
+            out.append({"block": name, "bundle": m.group(1), "model": m.group(2), "icon": icon,
+                        "dim": inherited(name, "MultiBlockDim")})
     return out
 
 
@@ -155,7 +167,16 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     w = _work(cfg, proj, work)
     known = {m["id"]: m for m in models(proj)}
     want = names or list(known)
-    unknown = [n for n in want if n not in known and n.split(":")[0] not in {m["module"] for m in known.values()}]
+    # a module with VARIANTS takes only its listed ids; one without may still take module:<anything> if its build()
+    # accepts a variant (the kit can't see which names it knows)
+    modules = {m["module"] for m in known.values()}
+    with_variants = {m["module"] for m in known.values() if m["variant"] is not None}
+
+    def selectable(n):
+        mod, _, variant = n.partition(":")
+        return n in known or (bool(variant) and mod in modules and mod not in with_variants)
+
+    unknown = [n for n in want if not selectable(n)]
     if unknown:
         raise PropsError(f"Unknown model(s) {unknown}. Known: {sorted(known)}")
     out_dir = w / "quick" if quick else w
@@ -256,6 +277,9 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
         for t in targets[1:]:
             shutil.copy2(first, t)
         written.append({"model": model, "icons": [str(t) for t in targets], "az": res[-1]["az"], "el": res[-1]["el"]})
+    if not written and not failed:
+        failed.append({"error": "No block in Config/blocks.xml uses a bundle model yet: add the blocks first "
+                                "(Model=\"#@modfolder:Resources/<Bundle>.unity3d?<model>\")."})
     return {"ok": not failed, "written": written, "failed": failed,
             "next": "Look at each icon: at 160 px the front must read. Tables and flat things want --el 35-40."}
 
@@ -348,16 +372,15 @@ def bundle(cfg: Config, path: str, name: str, work: str | None = None, timeout: 
     if flatpak and str(w).startswith(("/tmp/", "/var/tmp/")):
         raise PropsError(f"{w} is under /tmp, which the Unity Hub Flatpak can't see; use a work folder elsewhere.")
     warnings = []
-    if version not in exe:
-        warnings.append(f"The editor ({exe}) may not be Unity {version}, the game's version; bundles from another "
-                        f"version may not load.")
     proj_dir = w / "unity"
     _sync_unity_project(proj_dir, version, proj["shader"])
     out = proj["mod"] / "Resources" / f"{name}.unity3d"
+    built = w / f"{name}.unity3d"  # Unity writes here; it replaces the mod's copy only after the checks below
+    built.unlink(missing_ok=True)
     log = w / f"unity-build-{name}.log"
     log.unlink(missing_ok=True)
     full = [*cmd, "-batchmode", "-nographics", "-quit", "-projectPath", str(proj_dir), "-buildTarget", "Win64",
-            "-executeMethod", "PropBundle.Build", "-propSource", str(w), "-propOut", str(out),
+            "-executeMethod", "PropBundle.Build", "-propSource", str(w), "-propOut", str(built),
             "-propBundle", f"{name.lower()}.unity3d", "-propShader", proj["shader"],
             "-propModels", ",".join(wanted), "-logFile", str(log)]
     start = time.time()
@@ -383,18 +406,27 @@ def bundle(cfg: Config, path: str, name: str, work: str | None = None, timeout: 
                 proc.kill()
     text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
     ok_line = re.search(r"^PROP_BUILD_OK (.*)$", text, re.M)
+    ran = re.search(r"^Unity Editor version:\s*(20\d\d\.\d+\.\d+[abfp]\d+)", text, re.M)
+    if ok_line and ran and ran.group(1) != version:
+        return {"ok": False, "log": str(log), "errors": [f"Unity {ran.group(1)} built the bundle; the game uses {version}. "
+                                                        f"Point tools.unity at a {version} editor and build again. "
+                                                        f"The mod's bundle was left as it was."]}
     if not ok_line:
         errs = [l for l in text.splitlines() if re.search(r"PROP_BUILD_FAILED|error CS|Shader error|licen[cs]e", l, re.I)]
         return {"ok": False, "log": str(log), "errors": errs[:20] or text.splitlines()[-20:],
                 "hint": "No licence: the user signs in to Unity Hub (Personal is enough). Flatpak Hub: the kit starts "
                         "the editor inside it."}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
+    shutil.copyfile(built, tmp)
+    os.replace(tmp, out)
     atlas = proj["mod"] / "UIAtlases" / "ItemIconAtlas"
     no_icon = sorted({b["icon"] for b in used if not (atlas / f"{b['icon']}.png").is_file()})
     if no_icon:
         warnings.append(f"No icon in UIAtlases/ItemIconAtlas for {no_icon}: run `props icons`.")
     return {"ok": True, "bundle": str(out), "size_mb": round(out.stat().st_size / 2**20, 1), "models": wanted,
-            "blocks": [b["block"] for b in used], "unity": version, "seconds": round(time.time() - start),
-            "result": ok_line.group(1), "log": str(log), "warnings": warnings,
+            "blocks": [b["block"] for b in used], "unity": ran.group(1) if ran else f"{version} (not confirmed in the log)", "seconds": round(time.time() - start),
+            "result": ok_line.group(1).replace(str(built), str(out)), "log": str(log), "warnings": warnings,
             "next": "xml-check, mod load-check, then look at every block in the agent client (references/props.md)."}
 
 
@@ -418,6 +450,10 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
             raise PropsError(f"Bad image name {parts[0]!r}: letters, digits, '_', '.', '-' only (it becomes a file name).")
         if not only or parts[0] in only:
             rows.append(parts)
+    if only:
+        missing = sorted(set(only) - {r[0] for r in rows})
+        if missing:
+            raise PropsError(f"No job named {missing} in {jobs}.")
     o = Path(out).expanduser().resolve()
     (o / "logs").mkdir(parents=True, exist_ok=True)
 
@@ -427,7 +463,7 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
         if target.is_file() and target.stat().st_size and not force:
             return {"name": name, "status": "kept"}
         # keep the old image aside until a new one is made, so a failed --force leaves it in place
-        old = o / f"{name}.previous.png"
+        old = o / "logs" / f"{name}.previous.png"
         if target.is_file():
             target.replace(old)
         prompt = ART_PROMPT.format(name=name, aspect=aspect, desc=desc)
@@ -441,6 +477,9 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
                 text, code = p.stdout + p.stderr, p.returncode
             except subprocess.TimeoutExpired:
                 text = "timed out after 600 s"
+            except OSError as e:  # codex can't start at all
+                text = f"could not run {codex}: {e}"
+                break
             (o / "logs" / f"{name}.{attempt}.log").write_text(text, encoding="utf-8")
             if code == 0 and target.is_file() and target.stat().st_size:
                 made = True

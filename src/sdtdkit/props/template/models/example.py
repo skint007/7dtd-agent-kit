@@ -53,6 +53,6 @@ def build(variant="blue"):
         b.quad((-0.2, 0.18, 0.001), (0.2, 0.18, 0.001), (0.2, 0.38, 0.001), (-0.2, 0.38, 0.001), "label", art=True,
                texel=2.0)
 
-    # one collider box for the body, none for the gaps between the legs
+    # one box for the whole thing, legs included: the 12 cm gap under the body is too low to shoot through
     b.collider((-w, -d, 0.0), (w, d, 1.0))
     return b

@@ -122,7 +122,7 @@ than the kit. It reads `CHANGELOG.md` from GitHub at most once a day and nothing
 7dtd-kit props build ./my-mod/PropGen --quick  # Blender: geometry, worn materials, baked maps, previews
 7dtd-kit props scan ./my-mod/PropGen --quick   # faces players would see from behind (holes in game)
 7dtd-kit props build ./my-mod/PropGen          # full bakes (3-5 min each) for icons and the bundle
-7dtd-kit props icons ./my-mod/PropGen          # 160 px block icons into UIAtlases/ItemIconAtlas
+7dtd-kit props icons ./my-mod/PropGen          # after adding the blocks: 160 px icons into UIAtlases/ItemIconAtlas
 7dtd-kit props bundle ./my-mod/PropGen MyProps # Unity: Resources/MyProps.unity3d with the blocks.xml models
 ```
 
