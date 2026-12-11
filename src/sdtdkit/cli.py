@@ -233,7 +233,7 @@ def cmd_props(a):
         res = props.bundle(cfg, a.project, a.name, work=a.work, timeout=a.timeout)
         _out(res, 0 if res["ok"] else 1)
     if c == "art":
-        res = props.art(cfg, a.jobs, a.out, parallel=a.parallel, only=a.only or None, force=a.force)
+        res = props.art(cfg, a.jobs, a.out, parallel=a.parallel, only=a.only, force=a.force)
         _out(res, 0 if res["ok"] else 1)
 
 

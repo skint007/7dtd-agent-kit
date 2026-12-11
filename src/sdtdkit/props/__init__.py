@@ -200,7 +200,7 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     out_dir = w / "quick" if quick else w
     done, failed, clashed = [], [], set()
     for mid in want:
-        log = out_dir / f"{mid.replace(':', '_')}.log"
+        log = out_dir / (re.sub(r"[^A-Za-z0-9_.-]", "_", mid) + ".log")
         out_dir.mkdir(parents=True, exist_ok=True)
         args = [str(proj["models"]), mid, "--out", str(out_dir), "--art", str(proj["art"]),
                 "--samples", str(samples or (8 if quick else 16))]
@@ -228,6 +228,10 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
             done.append({k: r.get(k) for k in ("id", "name", "dir", "tris", "size", "texture", "previews", "block")})
         else:
             failed.append({"id": mid, "log": str(log), "errors": _errors(text)})
+    for d in [d for d in done if not (Path(d["dir"]) / f"{d['name']}.cgm").is_file()]:
+        done.remove(d)
+        failed.append({"id": d["id"], "errors": [f"Its mesh is gone: a later bake in this run used the same name "
+                                                 f"{d['name']!r} and failed. Give each its own Builder name."]})
     return {"ok": not failed, "work": str(w), "quick": quick, "built": done, "failed": failed,
             "next": "Look at every preview, then `props scan` the bakes before a full bake or a bundle."}
 
@@ -288,10 +292,10 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     todo = names or sorted(uses)
     # only the blocks of the models asked for: an unrelated block's problem doesn't stop these
     chosen = [b for b in blocks(proj) if b["model"] in todo]
-    owners = {}
+    owners = {}  # by lower-case name: on Windows and macOS disks SlotIcon.png and slotIcon.png are one file
     for b in blocks(proj, every=True):  # a block on a vanilla model can own an icon name too
-        if b["icon"] in {c["icon"] for c in chosen}:
-            owners.setdefault(b["icon"], set()).add(b["model"])
+        if b["icon"].lower() in {c["icon"].lower() for c in chosen}:
+            owners.setdefault(b["icon"].lower(), set()).add(b["model"])
     shared = {i: sorted(m) for i, m in owners.items() if len(m) > 1}
     if shared and not out:
         raise PropsError(f"Blocks with different models share an icon name: {shared}. Give each block its own "
@@ -489,6 +493,8 @@ def bundle(cfg: Config, path: str, name: str, work: str | None = None, timeout: 
 def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | None = None, force: bool = False) -> dict:
     """Generate flat panel artwork with Codex's image tool: one image per line of a TSV (name, aspect, description).
     Existing images are kept unless force. Runs `codex exec` in `out`, so that folder's path is sent to the service."""
+    if only is not None and not only:
+        raise PropsError("only= is empty: name at least one job, or leave it out to run every job.")
     codex = cfg.tool("codex") or shutil.which("codex")
     if not codex:
         raise PropsError("Codex CLI not found. Artwork needs `codex` signed in with ChatGPT (image generation), or "
@@ -548,6 +554,12 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
                 break
         if made:
             old.unlink(missing_ok=True)
+            jpeg = target.with_suffix(".jpg")
+            if jpeg.is_file():
+                # models may name the .jpg; with it moved aside they load the new .png (mats falls back to it)
+                jpeg.replace(o / "logs" / f"{name}.previous.jpg")
+                return {"name": name, "status": "made", "file": str(target),
+                        "note": f"The old {jpeg.name} is in logs/; convert the new image to JPEG again once approved."}
             return {"name": name, "status": "made", "file": str(target)}
         if old.is_file():
             old.replace(target)
