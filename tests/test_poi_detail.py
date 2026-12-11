@@ -203,7 +203,7 @@ def test_design_names_the_plain_parts(kit):
     band = {k: {"p10": 40, "p25": 50, "median": 60, "p75": 70, "p90": 80} for k in DETAIL}
     band["plain_cube_pct"] = {"p10": 24, "p25": 37, "median": 47, "p75": 53, "p90": 57}
     band["distinct_shapes"] = {"p10": 114, "p25": 130, "median": 162, "p75": 194, "p90": 240}
-    boxy = dict(structure_cells=5000, plain_cube_pct=90.0, distinct_shapes=49, windows=40, windows_framed_pct=10.0,
+    boxy = dict(structure_cells=5000, plain_cube_pct=90.0, distinct_shapes=49, windows_to_outside=40, windows_framed_pct=10.0,
                 roof_cells=800, roof_shaped_pct=1.0, wall_in_top_cells=600, wall_in_top_shaped_pct=8.0,
                 wall_out_cells=900, wall_out_shaped_pct=45.0, floor_cells=10)
     found = {f["check"]: f for f in _detail_findings(cfg, boxy, band, 3, {"Tags": "residential"}, {"windows": [(1, 2, 3)]})}

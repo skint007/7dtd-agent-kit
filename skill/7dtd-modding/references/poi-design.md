@@ -103,7 +103,8 @@ blocks only (no sleeper volumes or triggers) and keeps cells that are already ta
 
 **Built wrong, found by walking** (`poi design` flags each; vanilla tier 3 trips them in about 5 POIs of 106):
 `rail-across-walkway`, `wreck-facing-away`, `debris-on-stairs`, `hanging-over-door`, `loot-volume-wider-than-room`,
-`hanging-beside-opening` (over a third of the hangings), and `multiblock-overlaps` (an error: vanilla never).
+`hanging-beside-opening` (over a third of the hangings), and `multiblock-overlaps` (an error: 13 of 1,105 vanilla POIs,
+where truck parts and rubble ramps are laid over each other).
 Two are listed for a person to judge, because vanilla does them on purpose too: `door-blocked` (4% of vanilla
 doors are barricaded with furniture) and `stair-opening-part-railed`.
 
@@ -260,7 +261,7 @@ decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once s
 - **Never catch `Builder.put`'s error and carry on with an older kit.** A two-cell block whose second half has no
   room used to be half written: in game the missing half replaced the wall block in its cell, a one-block hole
   in the wall beside the picture. `put` now changes nothing when it fails, and `poi design` reports
-  `multiblock-overlaps` (an error; vanilla has none) on a prefab built the old way.
+  `multiblock-overlaps` (an error) on a prefab built the old way.
 - Furniture runs along walls stop at doors. A row of cabinets across a back door is not a barricade
   (`furnish.blocked_doors(b)`; `tidy` clears them unless you list the door in `barricaded`).
 - End every build script with `furnish.tidy(b)`: it takes junk off steps, takes down hangings with a door, a

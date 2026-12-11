@@ -91,6 +91,7 @@ class _Grid:
         child = (p.blocks & (1 << 30)) != 0
         self.type[child] = 0            # children are re-added from their parent below
         self.parent = {}                # child cell (x, y, z) -> parent cell
+        self.shared = []                # cells two multi-blocks both take
         for z, y, x in np.argwhere(self.type != 0):
             n = self.name_id(int(self.type[z, y, x]))
             dim = self.gd.multidim(n) if n else None
@@ -105,7 +106,8 @@ class _Grid:
                         d = child_offset((ox, oy, oz), r)
                         c = (int(x) + d[0], int(y) + d[1], int(z) + d[2])
                         if self.inb(*c):
-                            self.parent[c] = (int(x), int(y), int(z))
+                            if self.parent.setdefault(c, (int(x), int(y), int(z))) != (int(x), int(y), int(z)):
+                                self.shared.append(c)
         ins = base.with_name(base.name + ".ins")
         self.inside = np.zeros((self.sz, self.sy, self.sx), bool)
         if ins.is_file():
@@ -851,6 +853,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
     for c, par in g.parent.items():                        # the other half of a multi-block, where the file has a block
         if g.type[c[2], c[1], c[0]] != 0:
             overlap.append(c)
+    overlap += [c for c in g.shared if c not in overlap]   # or the other half of another multi-block
     for z, y, x in np.argwhere(g.type != 0):
         x, y, z = int(x), int(y), int(z)
         n = g.name_id(int(g.type[z, y, x]))
@@ -925,9 +928,9 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
     findings = []
     if overlap:
         findings.append(dict(check="multiblock-overlaps", severity="error",
-                             message=f"{len(overlap)} cells hold a block where the other half of a two-cell block (a wide "
-                                     "picture or board, a door, a desk) will go: on load the game puts that half there and "
-                                     "the block is gone, which shows as a hole in a wall. A build script that catches "
+                             message=f"{len(overlap)} cells hold a block, or the half of another, where the other half of a "
+                                     "two-cell block (a wide picture or board, a door, a desk) will go: on load the game puts "
+                                     "that half there and what was there is gone, which shows as a hole in a wall. A build script that catches "
                                      "Builder.put's error used to keep the first half (fixed in kit 0.4: put now changes "
                                      "nothing when it fails); rebuild with the current kit.", cells=overlap[:20]))
     if rails:
@@ -1118,7 +1121,7 @@ def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, b
     b = band.get("windows_framed_pct") or {}
     if b and "windows_framed_pct" in s and s["windows_framed_pct"] < b["p10"]:
         out.append(dict(check="windows-unframed", severity="warn",
-                        message=f"{s['windows_framed_pct']}% of {s['windows']} outside window cells have trim next to them. "
+                        message=f"{s['windows_framed_pct']}% of {s['windows_to_outside']} outside window cells have trim next to them. "
                                 f"Vanilla tier {tier}: median {b['median']}%, nine in ten POIs over {b['p10']}% (houses "
                                 "frame nearly all, shop fronts fewer). details.window_trim adds the sill, lintel and "
                                 "side strips vanilla uses (windowTrimBottom, windowTrim).",

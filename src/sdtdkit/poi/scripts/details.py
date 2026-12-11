@@ -288,6 +288,8 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
     ends = (_material(ends) or ends) if ends else None
     end_rows = {r0 + inset, r1 - inset} if ends else set()
     end_paint = (ends_tex & ~0xFF) | (tex & 0xFF)          # wall paint on the sides, the roof's on the slope
+    roof = tex & 0xFF                                      # a ridge piece's two slopes are its own west and east faces
+    ridge_end = (end_paint & ~(0xFF << 24) & ~(0xFF << 40)) | (roof << 24) | (roof << 40)
 
     def put(a, r, yy, name, rot, paint_):
         c = (r, yy, a) if along_x else (a, yy, r)
@@ -303,7 +305,7 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
             end = r in end_rows
             mat, paint_ = (ends, end_paint) if end else (material, tex)
             if low == high:                                 # the slopes meet on one cell: a ridge piece
-                put(low, r, level, f"{mat}:{spec['ridge'][i % period]}", 1 if along_x else 0, paint_)
+                put(low, r, level, f"{mat}:{spec['ridge'][i % period]}", 1 if along_x else 0, ridge_end if end else paint_)
             else:
                 names = spec["steps"] if end or not shell else spec["shell"]
                 for a, outward in ((low, low_side), (high, high_side)):

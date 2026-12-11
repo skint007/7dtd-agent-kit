@@ -615,7 +615,7 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
              "Measured by sdtdkit.poi.catalog; rebuild: 7dtd-kit poi shapes --rebuild")
     body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in shapes.items())
     head = json.dumps({"about": about, "game": _game(cfg).name, "prefabs": s["prefabs"]}, separators=(",", ":"))[:-1]
-    out.write_text(head + ',"shapes":{\n' + body + "\n}}\n")
+    _write_whole(out, head + ',"shapes":{\n' + body + "\n}}\n")
     _write_whole(_cache(cfg), json.dumps(data, separators=(",", ":")))
     return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "shapes": len(shapes),
             "shapes_vanilla_places": sum(1 for v in shapes.values() if "n" in v),

@@ -157,8 +157,9 @@ def blocked_doors(b):
                 c = b.reserved.get(c, c)
                 m = b.name(*c)
                 furniture = b.game.props(m).get("Shape") == "ModelEntity" or m.startswith("cnt")
+                collide = b.game.props(m).get("Collide")   # a flat tyre or a rug is walked over
                 mounted = m.startswith(HANGINGS + KEY_RACKS + SWITCHES + ("pushButton", "light", "recessedLight", "sign"))
-                if (furniture and m != "air" and not m.startswith(FLOOR_DECOR + ("sleeper", "infestedSleeper", "rubble"))
+                if (furniture and m != "air" and (collide is None or "movement" in collide) and not m.startswith(FLOOR_DECOR + ("sleeper", "infestedSleeper", "rubble"))
                         and b.game.props(m).get("Class") not in ("Sleeper", "Light") and c not in in_way
                         and ("oor" not in m or m.startswith("cnt") and b.game.props(m).get("BlockTag") == "Door")   # an armoire
                         and not mounted and c not in b.triggers and _roomy(b, *c)):
