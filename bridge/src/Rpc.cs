@@ -594,6 +594,26 @@ namespace AgentBridge
             var pos = new Vector3i(x, ground + prefab.yOffset, z);
             DynamicPrefabDecorator deco = GameManager.Instance.GetDynamicPrefabDecorator();
             var inst = new PrefabInstance(deco.GetNextId(), loc, pos, rot, prefab, 0);
+            // The world's own trees and rocks are kept apart from the chunks (DecoManager) and are put back into
+            // each chunk as it is made, over whatever a prefab put there: without this a tree grows through the
+            // floor of a placed building. A world made with the POI in it never has decorations on its lot.
+            if (DecoManager.Instance != null)
+            {
+                DecoManager.Instance.ClearDecoObjectsInArea(inst.boundingBoxPosition, inst.boundingBoxSize);
+            }
+            // The decorator stamps a prefab into a chunk when the chunk is generated. Chunks that already exist
+            // (someone looked at the spot, an anchor loaded it, an earlier placement) keep what they have.
+            int existing = 0;
+            for (int cx = World.toChunkXZ(pos.x); cx <= World.toChunkXZ(pos.x + prefab.size.x - 1); cx++)
+            {
+                for (int cz = World.toChunkXZ(pos.z); cz <= World.toChunkXZ(pos.z + prefab.size.z - 1); cz++)
+                {
+                    if (w.GetChunkSync(cx, cz) != null)
+                    {
+                        existing++;
+                    }
+                }
+            }
             deco.AddWorldPrefab(inst, true);
             var center = new Vector3(x + prefab.size.x / 2f, ground, z + prefab.size.z / 2f);
             Anchors.Anchor anchor = Anchors.Add(center, Mathf.Clamp(Mathf.Max(prefab.size.x, prefab.size.z) / 16 + 3, 4, 10), Mathf.Max(prefab.size.x, prefab.size.z));
@@ -607,7 +627,9 @@ namespace AgentBridge
                 ["ground"] = ground,
                 ["y_offset"] = prefab.yOffset,
                 ["anchor"] = anchor.Id,
-                ["note"] = "Chunks load over the next seconds; read blocks once blocks_get stops reporting unloaded cells. Placing over an earlier placement leaves the old blocks: use a fresh save or a new spot.",
+                ["chunks_already_loaded"] = existing,
+                ["warning"] = existing > 0 ? "Some of the lot's chunks already exist, so the prefab will be missing there: restart the instance with --fresh and place it before reading heights or blocks near the spot." : null,
+                ["note"] = "Chunks load over the next seconds; read blocks once blocks_get stops reporting unloaded cells. Trees and rocks on the lot are cleared first. Placing over an earlier placement leaves the old blocks: use a fresh save or a new spot.",
             };
         }
 

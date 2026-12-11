@@ -11,7 +11,22 @@ Quest tags need content: `clear`/`infested` need sleeper volumes, `fetch` a ques
 a generator setup. Build geometry in the game's prefab editor or with scripts: `scripts/prefab_builder.py`
 (`Builder`: blocks with multi-block children, paint per face, sleeper volumes, trigger groups, writes .tts/.nim/
 .xml/.ins) and `scripts/furnish.py` (desks, stairs, fire escapes, smashed walls, windows, room dressing, a route
-walker). `references/poi-design.md` says how to lay one out; `poi design` checks the result.
+walker), `scripts/details.py` (window trim, baseboards, crown, plinths, parapets, pitched roofs) and
+`Builder.stamp` (copies in one of the game's ready-made parts). `references/poi-design.md` says how to lay one
+out and how to keep it from being a box of cubes; `poi design` checks the result.
+
+## Looking things up in vanilla
+
+- `poi palette <theme> [--part <part>]`: materials, shapes, paints and props vanilla uses per part of a building.
+- `poi shape <name> [--render png]`: one shape's geometry, vanilla neighbours and rotations; `poi shapes
+  [--search text] [--category Trim] [--where wall_in_top]` lists shapes by use.
+- `poi examples <block or shape> [--render png] [--pick N]`: the vanilla POIs that use it most, and a close-up.
+- `poi parts [search]`: the ready-made parts `Builder.stamp` takes.
+- `poi facing <block> [--render png]`: which way a prop faces.
+
+Shape geometry ships with the kit (`scripts/shapes.json`); `poi shapes --rebuild` re-measures it after a game
+update (needs uv, like renders). Vanilla usage and the palette are measured from the installed game on first
+use (about 15 s) and cached per game build.
 
 ## Files
 
@@ -37,8 +52,13 @@ Chain them by passing each output as the next input. Verify with `poi info` (cen
 
 On a server instance: `bridge call <inst> prefab_place '{"name":"<prefab>","x":..,"z":..}'` (it adds an anchor so
 the chunks load), then `blocks_get` / `stability` over the bounds it returns, and `entities` near it for spawns.
-Place on flat, empty ground (check with `prefabs_near` and `GetHeightAt`), start the instance `--fresh` before
-re-placing at a spot used before, and include a control group of the author's own blocks when judging stability.
+Place on flat, empty ground (check with `prefabs_near` and `GetHeightAt`) and include a control group of the
+author's own blocks when judging stability. The game stamps a prefab into a chunk when the chunk is generated,
+so reading heights or blocks at the spot first means it never appears there: pick the spot, restart the instance
+`--fresh`, then place before anything else (`prefab_place` returns `chunks_already_loaded` and a warning). It
+removes the world's own trees and rocks from the lot first (bridge 0.1.1+); pass `y` to set the walking level on
+a slope. A client can only join a server of the same game version: after a game update run
+`7dtd-kit server install --dir <server>` before testing.
 
 ## Renders
 

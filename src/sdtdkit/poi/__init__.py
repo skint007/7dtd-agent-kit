@@ -1,4 +1,5 @@
-"""POI (prefab) tools: inspect, compare with vanilla tiers, lint, edit passes and renders."""
+"""POI (prefab) tools: inspect, compare with vanilla tiers, vanilla's shapes and build palette, lint, design
+checks, edit passes and renders."""
 
 from __future__ import annotations
 
@@ -112,8 +113,50 @@ def _register():
         behind a vault door or steel walls where the theme has none, gated doors (key racks / switches) that are
         unwired or locked in behind their own door, props facing the wall with their back to the room, seats
         facing away from their table, floor debris / wall decor per room, exterior wear and broken
-        windows. First call per tier measures vanilla (a few minutes), then it's cached."""
+        windows, and detail: the share of plain cubes overall and per part of the building, shapes in use and
+        window trim, each with what vanilla builds there. First call per tier measures vanilla (a few minutes),
+        then it's cached."""
         return design(_cfg(), prefab, tier, refresh)
+
+    @tool
+    def poi_palette(theme: str = "all", part: str | None = None) -> dict:
+        """What the game's own POIs build each part of a building from, for a theme (residential, commercial,
+        industrial, downtown, rural, countrytown, countryresidential, wilderness, oldwest, all): materials, shapes,
+        paints and props for outside walls and their top and bottom courses, inside walls, floors, ceilings, roofs
+        and the lot, with shares. Use before choosing blocks: vanilla structure is under half plain cubes.
+        part: wall_out, wall_out_top, wall_out_base, wall_in, wall_in_top, wall_in_base, floor, ceiling, roof, lot."""
+        from . import catalog
+        return catalog.palette(_cfg(), theme, part)
+
+    @tool
+    def poi_shape(shape: str, render_png: str | None = None) -> dict:
+        """One block shape (crown, windowTrim, wedge60Tip, or woodShapes:crown): its size and where it sits in its
+        cell, how vanilla uses it (what stands on each side of it, which part of a building, which POIs use it
+        most) and the rotation for each usual placement. render_png: also render it at rotations 0-3 by a wall."""
+        from . import catalog
+        return catalog.shape_report(_cfg(), shape, render_png)
+
+    @tool
+    def poi_shapes(search: str | None = None, category: str | None = None, where: str | None = None, limit: int = 60) -> dict:
+        """The game's block shapes, most used in vanilla POIs first. search: text in the name; category: the game's
+        own (Trim, Wedge, Windows, Round, Deco, Square, Poles, Catwalks, Stairs, Destruction); where: a part of a
+        building (see poi_palette), to list what vanilla uses there."""
+        from . import catalog
+        return catalog.shape_list(_cfg(), search, category, where, limit)
+
+    @tool
+    def poi_examples(block: str, render_png: str | None = None, pick: int = 0) -> dict:
+        """Vanilla POIs that use a block or shape, most placements first, with a cell in each. render_png: a close-up
+        render of that place in the POI (pick: which example). Use to see how the game uses a piece before copying it."""
+        from . import catalog
+        return catalog.examples(_cfg(), block, render_png, pick=pick)
+
+    @tool
+    def poi_parts(search: str | None = None) -> dict:
+        """The game's ready-made parts (porches, sheds, rooftop clutter, signs, fences, doorways, furniture groups)
+        with their sizes. Builder.stamp(part, x, y, z, turns) copies one into a prefab; poi_render shows one."""
+        from . import catalog
+        return catalog.parts(_cfg(), search)
 
     @tool
     def poi_facing(block: str, render_png: str | None = None) -> dict:

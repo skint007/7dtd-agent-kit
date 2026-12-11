@@ -1,4 +1,5 @@
-"""Reader/writer for 7 Days to Die prefab block data (.tts v19) and block id maps (.blocks.nim).
+"""Reader/writer for 7 Days to Die prefab block data (.tts v17-19; v12-16, which a third of the game's parts still
+are, read-only) and block id maps (.blocks.nim).
 
 Layout follows Prefab.readBlockData / writeBlockData in Assembly-CSharp (v3.4):
   'tts\\0', uint32 version, int16 sx, sy, sz
@@ -39,7 +40,7 @@ def read_nim(path):
                 break
         mapping[bid] = data[pos:pos + length].decode("utf-8")
         pos += length
-    assert pos == len(data), (pos, len(data))
+    assert pos <= len(data), (pos, len(data))     # the game reads `count` entries; some files keep a stale tail
     return version, mapping
 
 
@@ -64,7 +65,7 @@ class Prefab:
         data = open(path, "rb").read()
         assert data[:4] == b"tts\0"
         (self.version,) = struct.unpack_from("<I", data, 4)
-        assert self.version in (17, 18, 19), self.version
+        assert 12 <= self.version <= 19, self.version      # 12-16: no water section, read-only here
         self.sx, self.sy, self.sz = struct.unpack_from("<hhh", data, 8)
         n = self.n = self.sx * self.sy * self.sz
         pos = 14
@@ -92,12 +93,13 @@ class Prefab:
         self.textures = self.textures.reshape(shape)
         pos += 8 * count
 
-        bits, pos = self._read_bits(data, pos, n)
-        count = int(bits.sum())
         self.water = np.zeros(n, "<u2")
-        self.water[bits] = np.frombuffer(data, "<u2", count, pos)
+        if self.version >= 17:                          # older files keep water as blocks
+            bits, pos = self._read_bits(data, pos, n)
+            count = int(bits.sum())
+            self.water[bits] = np.frombuffer(data, "<u2", count, pos)
+            pos += 2 * count
         self.water = self.water.reshape(shape)
-        pos += 2 * count
 
         self.tail = data[pos:]
         self.raw = data
@@ -121,6 +123,7 @@ class Prefab:
         return struct.pack("<i", raw.size) + raw.tobytes()
 
     def tobytes(self):
+        assert self.version >= 17, f"a version {self.version} prefab is read-only here (the game re-saves it as 19)"
         out = bytearray(b"tts\0")
         out += struct.pack("<I", self.version)
         out += struct.pack("<hhh", self.sx, self.sy, self.sz)

@@ -1,0 +1,759 @@
+"""How the game's own POIs are built, measured once: every block shape's geometry and usage, and the blocks
+vanilla puts in each part of a building, by theme.
+
+An agent with only `fill(..., "concreteShapes:cube")` to hand builds boxes: plain cubes are under half of a
+vanilla POI's structure (median 46%) and were 50-90% of the first scripted ones. The rest is about 2,500 shapes
+nobody can learn by reading a list, so this module reads the game instead:
+
+  - scripts/shapes.json (ships with the kit): each shape's bounding box, volume, centre of mass and face coverage,
+    measured from its mesh, and the side it faces. scripts/shapes.py turns that into rotations. Rebuilt by
+    `7dtd-kit poi shapes --rebuild` (needs uv, like renders).
+  - vanilla usage (measured from the installed game on first use, cached per game build): where vanilla puts each
+    shape (how often, what stands on each side of it, in which part of a building, in which POIs), and the
+    palette: per theme (residential, commercial, industrial...) and per part of a building (outside walls and
+    their top and bottom courses, inside walls, floors, ceilings, roofs, the lot), the materials, shapes, paints
+    and props vanilla uses there.
+
+`Scan` is the per-prefab reading both come from; `poi design` uses it to grade a prefab's detail against the same
+parts.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from ..config import Config
+from .analyze import PrefabError, _game, _gamedata, find, xml_props
+
+SCRIPTS = Path(__file__).resolve().parent / "scripts"
+SHAPES = SCRIPTS / "shapes.json"
+
+AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
+MEASURE = 1            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+# Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
+# wall_in; a slab between storeys is both floor and ceiling).
+ROLES = {
+    "wall_out": "outside walls (between the bottom and top course)",
+    "wall_out_top": "top course of outside walls: parapets, eaves, cornices",
+    "wall_out_base": "bottom course of outside walls: plinths, foundation lines",
+    "wall_in": "inside walls (between floor and ceiling)",
+    "wall_in_top": "inside walls where they meet the ceiling: crown moulding",
+    "wall_in_base": "inside walls where they meet the floor: baseboards",
+    "floor": "floors of rooms",
+    "ceiling": "ceilings of rooms",
+    "roof": "roof surface",
+    "lot": "the lot outside: kerbs, fences, paths",
+}
+THEMES = ("residential", "countryresidential", "commercial", "downtown", "industrial", "rural", "countrytown",
+          "wilderness", "oldwest")
+WINDOW = re.compile(r"(?i)window")
+NOT_WINDOW = re.compile(r"(?i)trim|curtain|blind|shutter|awning|sill|drapes")
+SLEEPER = re.compile(r"(?i)sleeper|^cntQuest|^spawn")
+TRIM = re.compile(r"(?i)trim|sill|crown|baseboard|molding|moulding|shutter|awning|gutter|chairRail|wainscot")
+SIX = ("top", "bottom", "north", "west", "south", "east")
+VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0)}
+
+
+def _scripts_on_path():
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+
+
+def load_shapes(path: Path = SHAPES) -> dict:
+    if not path.is_file():
+        raise PrefabError(f"No shapes table at {path}; run: 7dtd-kit poi shapes --rebuild")
+    return json.loads(path.read_text())["shapes"]
+
+
+# --- names: what each block is, shared by every prefab read --------------------------------------------
+
+class Names:
+    """Per block name: structural or not, its shape, material, and the flags the readings need."""
+
+    def __init__(self, gd, geo: dict):
+        import numpy as np
+        self.np = np
+        self.gd, self.geo = gd, geo
+        self.ids = {"": 0, "air": 0}
+        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False)]
+        self._arrays = None
+
+    def gid(self, name: str) -> int:
+        i = self.ids.get(name)
+        if i is not None:
+            return i
+        p = self.gd.props(name)
+        shape = p.get("Shape", "")
+        key = name.split(":", 1)[1] if ":" in name else name
+        g = self.geo.get(key)
+        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False)
+        if name.startswith("terr") or shape == "Terrain":
+            row["kind"] = TERRAIN
+        elif shape == "New" and (p.get("Class") == "Loot" or name.startswith("cnt")):
+            row["kind"] = MODEL                              # cabinets and counters: furniture, not structure
+        elif shape == "New":
+            vol = g.get("vol") if g else None
+            row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
+            row["plain"] = key == "cube"
+            row["roofing"] = g is None or (vol is not None and vol >= 0.3) or max(g["cover"][0], g["cover"][1]) >= 0.9
+            row["trim"] = bool(TRIM.search(key)) or "Trim" in (g or {}).get("cat", "")
+        elif shape == "ModelEntity":
+            row["kind"] = MODEL
+        else:
+            row["kind"] = OTHER
+        row["window"] = row["kind"] in (PART, FULL, MODEL) and bool(WINDOW.search(key)) and not NOT_WINDOW.search(key)
+        self.ids[name] = len(self.rows)
+        self.rows.append(row)
+        self._arrays = None
+        return self.ids[name]
+
+    def arrays(self) -> dict:
+        if self._arrays is None:
+            np = self.np
+            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "window", "trim")}
+        return self._arrays
+
+
+def _shift(a, dz=0, dy=0, dx=0, fill=False):
+    """a moved so that out[z, y, x] = a[z + dz, y + dy, x + dx]; cells that fall off the array read `fill`."""
+    import numpy as np
+    out = np.full_like(a, fill)
+    src = [slice(None)] * 3
+    dst = [slice(None)] * 3
+    for i, d in enumerate((dz, dy, dx)):
+        if d > 0:
+            src[i], dst[i] = slice(d, None), slice(None, -d)
+        elif d < 0:
+            src[i], dst[i] = slice(None, d), slice(-d, None)
+    out[tuple(dst)] = a[tuple(src)]
+    return out
+
+
+def _beside(a, fill=False):
+    """True where any of the four horizontal neighbours is set."""
+    return _shift(a, dx=1, fill=fill) | _shift(a, dx=-1, fill=fill) | _shift(a, dz=1, fill=fill) | _shift(a, dz=-1, fill=fill)
+
+
+def _shift2(a, dz, dx):
+    """A [z, x] mask moved so that out[z, x] = a[z + dz, x + dx]."""
+    return _shift(a[:, None, :], dz=dz, dx=dx)[:, 0, :]
+
+
+class Scan:
+    """One prefab read into arrays (indexed [z, y, x]): what each cell is, which air is indoors, and the part of
+    the building each structural cell belongs to."""
+
+    def __init__(self, base: Path, names: Names):
+        import numpy as np
+        _scripts_on_path()
+        from tts import CHILD_MASK, Prefab, read_nim
+        self.np, self.names, self.base = np, names, base
+        _, nim = read_nim(str(base.with_name(base.name + ".blocks.nim")))
+        p = Prefab(str(base.with_name(base.name + ".tts")))
+        self.sx, self.sy, self.sz = p.sx, p.sy, p.sz
+        lut = np.array([names.gid(nim.get(i, "")) for i in range(max(nim) + 1)] if nim else [0])
+        ids = (p.blocks & 0xFFFF).astype(np.int64)
+        ids[(p.blocks & CHILD_MASK) != 0] = 0
+        ids[ids >= len(lut)] = 0
+        self.gid = lut[ids]
+        self.rot = ((p.blocks >> 16) & 0x1F).astype(np.int64)
+        self.textures = p.textures
+        a = names.arrays()
+        self.kind = a["kind"][self.gid]
+        self.struct = (self.kind == PART) | (self.kind == FULL)
+        self.plain = a["plain"][self.gid]
+        self._zones = None
+
+    def zones(self) -> dict:
+        """in_air / out_air: air (and props) indoors and outdoors. Indoors is under a roof and not reachable from
+        the open by something three cells wide, so a doorway, a broken window or the strip under an eave doesn't
+        turn a room into the outdoors, while an open shed or a collapsed front does."""
+        if self._zones is not None:
+            return self._zones
+        np = self.np
+        a = self.names.arrays()
+        terrain = self.kind == TERRAIN
+        space = ~self.struct & ~terrain
+        roofing = (a["roofing"][self.gid] & self.struct) | terrain
+        above = np.logical_or.accumulate(roofing[:, ::-1, :], axis=1)[:, ::-1, :]
+        covered = _shift(above, dy=1)
+        wide = space.copy()                               # space with space all round it (3 x 3, level)
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dz or dx:
+                    wide &= _shift(space, dz=dz, dx=dx, fill=True)
+        reach = wide & ~covered
+        reach[[0, -1], :, :] |= wide[[0, -1], :, :]
+        reach[:, :, [0, -1]] |= wide[:, :, [0, -1]]
+        while True:
+            grow = (_beside(reach) | _shift(reach, dy=1) | _shift(reach, dy=-1)) & wide & ~reach
+            if not grow.any():
+                break
+            reach |= grow
+        fat = reach.copy()
+        for dz in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dz or dx:
+                    fat |= _shift(reach, dz=dz, dx=dx)
+        fat[[0, -1], :, :] = True                         # beyond the prefab's sides is the open too
+        fat[:, :, [0, -1]] = True
+        out_air = space & (fat | ~covered)
+        self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, covered=covered, terrain=terrain)
+        return self._zones
+
+    def roles(self) -> dict:
+        """Role name -> mask of the structural cells in that part of the building."""
+        np = self.np
+        z = self.zones()
+        s, in_air, out_air = self.struct, z["in_air"], z["out_air"]
+        up_s = _shift(s, dy=1)
+        ground = s | z["terrain"]
+        in_floor = in_air & _shift(ground, dy=-1)          # indoor air standing on something
+        in_ceil = in_air & _shift(s, dy=1)                 # indoor air with something overhead
+        out_ground = out_air & _shift(ground, dy=-1)
+        # anything beside indoor air is wall (walls, baseboards, crown, counters); slabs are what is left
+        wall_in = s & _beside(in_air)
+        floor = s & _shift(in_air, dy=1) & ~wall_in
+        ceiling = s & _shift(in_air, dy=-1) & ~wall_in
+        roof = s & _shift(out_air, dy=1, fill=True) & _shift(np.logical_or.accumulate(in_air, axis=1), dy=-1)
+        # the building: columns with a room in them, and two cells round that for wall thickness and trim
+        footprint = in_air.any(axis=1)
+        for _ in range(2):
+            footprint = footprint | _shift2(footprint, 1, 0) | _shift2(footprint, -1, 0) | _shift2(footprint, 0, 1) | _shift2(footprint, 0, -1)
+        footprint = np.broadcast_to(footprint[:, None, :], s.shape)
+        wall_out = s & _beside(out_air, fill=True) & ~roof & footprint      # past the prefab's edge is outdoors
+        r = {"floor": floor, "ceiling": ceiling, "roof": roof}
+        r["wall_in_base"] = wall_in & _beside(in_floor)
+        r["wall_in_top"] = wall_in & _beside(in_ceil) & ~r["wall_in_base"]
+        r["wall_in"] = wall_in & ~r["wall_in_base"] & ~r["wall_in_top"]
+        r["wall_out_top"] = wall_out & ~up_s & ~_beside(up_s)       # nothing above it or above what it hangs on
+        r["wall_out_base"] = wall_out & _beside(out_ground) & ~r["wall_out_top"]
+        r["wall_out"] = wall_out & ~r["wall_out_top"] & ~r["wall_out_base"]
+        r["lot"] = s & ~footprint & ~z["covered"]
+        return r
+
+    def detail(self) -> dict:
+        """The figures `poi design` grades: how much of the structure is plain cubes, overall and per part of the
+        building, how many shapes are in use, and whether windows are framed (doors are not graded: vanilla puts
+        trim next to only 5% of them)."""
+        np = self.np
+        a = self.names.arrays()
+        n = int(self.struct.sum())
+        gids = np.unique(self.gid[self.struct])
+        shapes = {self.names.rows[int(g)]["key"] for g in gids}
+        out = dict(structure_cells=n, plain_cube_pct=round(100 * float(self.plain.sum()) / max(1, n), 1),
+                   distinct_shapes=len(shapes))
+        for role, mask in self.roles().items():
+            cells = int(mask.sum())
+            out[f"{role}_cells"] = cells
+            if cells >= 20:
+                out[f"{role}_shaped_pct"] = round(100 * float((mask & ~self.plain).sum()) / cells, 1)
+        trim = a["trim"][self.gid] & self.struct
+        near_trim = trim.copy()
+        for dz in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dz or dy or dx:
+                        near_trim |= _shift(trim, dz=dz, dy=dy, dx=dx)
+        outdoors = _beside(self.zones()["out_air"], fill=True)
+        window = a["window"][self.gid] & (outdoors | _beside(outdoors))
+        out["windows"] = int(window.sum())
+        if out["windows"] >= 4:
+            out["windows_framed_pct"] = round(100 * float((window & near_trim).sum()) / out["windows"], 1)
+        out["_bare"] = {"windows": [(int(x), int(y), int(z)) for z, y, x in np.argwhere(window & ~near_trim)[:12]]}
+        return out
+
+
+def detail(cfg: Config, base: Path) -> dict:
+    return Scan(base, Names(_gamedata(cfg), load_shapes())).detail()
+
+
+# --- measuring vanilla ------------------------------------------------------------------------------
+
+def _vanilla(cfg: Config) -> list[Path]:
+    poi_dir = _game(cfg) / "Data/Prefabs/POIs"
+    return [f.with_suffix("") for f in sorted(poi_dir.glob("*.tts")) if f.with_suffix(".blocks.nim").is_file()]
+
+
+def _geometry(cfg: Config, legacy: list[str]) -> dict:
+    """Every shape's geometry at rotation 0, read from the game's meshes (UnityPy through uv)."""
+    from . import _env
+    uv = cfg.tool("uv") or shutil.which("uv")
+    if not uv:
+        raise PrefabError("Measuring shape geometry needs uv on PATH (or in the kit config tools section).")
+    with tempfile.TemporaryDirectory(prefix="shape-geo-") as d:
+        out, extra = Path(d) / "geo.json", Path(d) / "names.txt"
+        extra.write_text("\n".join(legacy), encoding="utf-8")
+        p = subprocess.run([uv, "run", "-q", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
+                            "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
+                            str(SCRIPTS / "render" / "shape_geometry.py"), str(out), str(extra)],
+                           capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
+        if p.returncode != 0 or not out.is_file():
+            raise PrefabError("Shape geometry failed: " + (p.stdout + p.stderr).strip()[-600:])
+        return json.loads(out.read_text())
+
+
+def _legacy_names(cfg: Config, bases: list[Path]) -> list[str]:
+    """Blocks vanilla places that carry their own shape model instead of taking one from shapes.xml."""
+    _scripts_on_path()
+    from tts import read_nim
+    gd = _gamedata(cfg)
+    seen = set()
+    for base in bases:
+        try:
+            seen.update(read_nim(str(base.with_name(base.name + ".blocks.nim")))[1].values())
+        except Exception:
+            continue
+    return sorted(n for n in seen if ":" not in n and n not in gd.shapes and gd.props(n).get("Shape") == "New"
+                  and gd.props(n).get("Model"))
+
+
+def _front(geo: dict, sides: dict) -> str | None:
+    """The side a shape faces at rotation 0: away from the wall it hugs; for a full cube, the face that carries
+    its trim; failing both, the side vanilla leaves open while the opposite one is backed."""
+    cen = geo["cen"]
+    dx, dz = cen[0] - 0.5, cen[2] - 0.5
+    if max(abs(dx), abs(dz)) >= 0.05 and abs(abs(dx) - abs(dz)) >= 0.02:
+        if abs(dz) > abs(dx):
+            return "north" if dz < 0 else "south"
+        return "east" if dx < 0 else "west"
+    if max(abs(dx), abs(dz)) >= 0.05:
+        return None                                        # sits in a corner: two backs
+    split = [s for s in ("north", "west", "south", "east") if "TBNWSE"[SIX.index(s)] in geo.get("split", "")]
+    if len(split) == 1:
+        return split[0]
+    best = None
+    for a, b in (("north", "south"), ("south", "north"), ("east", "west"), ("west", "east")):
+        if a in sides and b in sides and sides[a]["air"] - sides[b]["air"] >= 30 and sides[b]["full"] >= 50:
+            if best is None or sides[a]["air"] > sides[best]["air"]:
+                best = a
+    return best
+
+
+def survey(cfg: Config, geo: dict, progress=None) -> dict:
+    """One pass over every vanilla POI: per-shape usage and the per-theme palette."""
+    import numpy as np
+    _scripts_on_path()
+    import shapes as shapes_mod
+    names = Names(_gamedata(cfg), geo)
+    paints = {}
+    try:
+        import xml.etree.ElementTree as ET
+        for p in ET.parse(_game(cfg) / "Data/Config/painting.xml").getroot().iter("paint"):
+            paints[int(p.get("id"))] = (p.get("name") or "").replace("txName_", "")
+    except Exception:
+        pass
+    use = defaultdict(lambda: dict(n=0, pois=0, rot=Counter(), mats=Counter(), where=Counter(), eg=[],
+                                   side=defaultdict(Counter), near=defaultdict(Counter)))
+    pal = defaultdict(lambda: defaultdict(lambda: dict(cells=0, plain=0, mat=Counter(), shape=Counter(), paint=Counter())))
+    props = defaultdict(lambda: dict(inside=Counter(), outside=Counter()))
+    themed = Counter()
+    bases = _vanilla(cfg)
+    offsets = {r: {s: tuple(int(c) for c in shapes_mod.ROT[r] @ np.array(VEC[s])) for s in SIX} for r in range(24)}
+    for i, base in enumerate(bases):
+        if progress and i % 100 == 0:
+            progress(f"{i}/{len(bases)} prefabs")
+        try:
+            sc = Scan(base, names)
+            roles = sc.roles()
+        except Exception:
+            continue
+        tags = {t.strip().lower() for t in xml_props(base).get("Tags", "").split(",")}
+        themes = ["all"] + [t for t in THEMES if t in tags]
+        for t in themes:
+            themed[t] += 1
+        rows = names.rows
+        zones = sc.zones()
+        # palette: what fills each part of the building
+        for role, mask in roles.items():
+            if not mask.any():
+                continue
+            g, c = np.unique(sc.gid[mask], return_counts=True)
+            tex = sc.textures[mask]
+            faces = (0,) if role in ("floor", "roof", "lot") else (1,) if role == "ceiling" else (2, 3, 4, 5)
+            pc = Counter()
+            for f in faces:
+                v, n = np.unique((tex >> (8 * f)) & 0xFF, return_counts=True)
+                pc.update({int(a): int(b) for a, b in zip(v, n) if a})
+            for t in themes:
+                d = pal[t][role]
+                d["cells"] += int(mask.sum())
+                d["paint"].update(pc)
+                for gi, n in zip(g, c):
+                    row = rows[int(gi)]
+                    if row["plain"]:
+                        d["plain"] += int(n)
+                    if row["kind"] == FULL:
+                        d["mat"][row["base"]] += int(n)
+                    if not row["plain"]:
+                        d["shape"][row["key"]] += int(n)
+        model = sc.kind == MODEL
+        for where, mask in (("inside", model & zones["in_air"]), ("outside", model & zones["out_air"])):
+            g, c = np.unique(sc.gid[mask], return_counts=True)
+            found = {rows[int(gi)]["name"]: int(n) for gi, n in zip(g, c) if not SLEEPER.search(rows[int(gi)]["name"])}
+            for t in themes:
+                props[t][where].update(found)
+        # shapes: every structural cell
+        target = sc.struct
+        if not target.any():
+            continue
+        primary = np.zeros(sc.gid.shape, np.int8)
+        order = ("lot", "wall_out", "wall_out_base", "wall_out_top", "roof", "ceiling", "wall_in", "wall_in_top",
+                 "wall_in_base", "floor")
+        for k, role in enumerate(order, 1):
+            primary[roles[role]] = k
+        cells = np.argwhere(target)
+        cz, cy, cx = cells[:, 0], cells[:, 1], cells[:, 2]
+        cg, cr, cp = sc.gid[target], sc.rot[target], primary[target]
+        klass = np.full(sc.gid.shape, 3, np.int8)          # neighbour class: 0 air, 1 full block, 2 other shape, 3 rest
+        klass[zones["space"]] = 0
+        klass[sc.kind == FULL] = 1
+        klass[sc.kind == PART] = 2
+        G = len(rows) + 1
+        per = Counter()
+        for gi, n in zip(*np.unique(cg, return_counts=True)):
+            row = rows[int(gi)]
+            u = use[row["key"]]
+            u["n"] += int(n)
+            u["mats"][row["base"]] += int(n)
+            per[row["key"]] += int(n)
+        for (gi, rr), n in zip(*_pairs(np, cg, np.where(cr < 4, 0, np.where(cr < 8, 1, np.where(cr < 24, 2, 3))), 4)):
+            use[rows[gi]["key"]]["rot"][("upright", "upside-down", "on a side", "diagonal")[rr]] += n
+        for (gi, pk), n in zip(*_pairs(np, cg, cp, len(order) + 1)):
+            if pk:
+                use[rows[gi]["key"]]["where"][order[pk - 1]] += n
+        for key, n in per.items():
+            u = use[key]
+            u["pois"] += 1
+            u["eg"].append((n, base.name))
+            u["eg"] = sorted(u["eg"], reverse=True)[:3]
+        for r in np.unique(cr):
+            if r >= 24:
+                continue
+            sel = cr == r
+            z0, y0, x0, g0 = cz[sel], cy[sel], cx[sel], cg[sel]
+            for s in SIX:
+                dx, dy, dz = offsets[int(r)][s]
+                z1, y1, x1 = z0 + dz, y0 + dy, x0 + dx
+                ok = (z1 >= 0) & (z1 < sc.sz) & (y1 >= 0) & (y1 < sc.sy) & (x1 >= 0) & (x1 < sc.sx)
+                kl = np.full(len(z0), 3, np.int8)
+                kl[ok] = klass[z1[ok], y1[ok], x1[ok]]
+                for (gi, k), n in zip(*_pairs(np, g0, kl, 4)):
+                    use[rows[gi]["key"]]["side"][s][("air", "full", "shape", "other")[k]] += n
+                nb = np.zeros(len(z0), np.int64)
+                nb[ok] = sc.gid[z1[ok], y1[ok], x1[ok]]
+                nb[kl == 0] = 0
+                for (gi, ni), n in zip(*_pairs(np, g0, nb, G)):
+                    if ni and not rows[ni]["plain"]:
+                        use[rows[gi]["key"]]["near"][s][rows[ni]["key"]] += n
+    return dict(use=use, palette=pal, props=props, themed=themed, prefabs=len(bases), paints=paints)
+
+
+def _pairs(np, a, b, width):
+    """Unique (a, b) pairs and their counts, as python ints."""
+    v, n = np.unique(a.astype(np.int64) * width + b.astype(np.int64), return_counts=True)
+    return [(int(x) // width, int(x) % width) for x in v], [int(c) for c in n]
+
+
+def _top(counter: Counter, k: int, floor: float = 0.0) -> list:
+    total = sum(counter.values()) or 1
+    return [[name, round(100 * n / total, 1)] for name, n in counter.most_common(k) if n / total >= floor]
+
+
+def _tables(s: dict, geo: dict) -> dict:
+    """The survey boiled down: per-shape usage and the per-theme palette."""
+    use = {}
+    for name, u in s["use"].items():
+        g = {"n": u["n"], "pois": u["pois"]}
+        if u["n"] >= 20:
+            g["rot"] = dict(_top(u["rot"], 4, 0.01))
+            g["mats"] = _top(u["mats"], 3, 0.05)
+            g["where"] = _top(u["where"], 3, 0.08)
+            sides = {}
+            for side in SIX:
+                c = u["side"].get(side)
+                if c:
+                    tot = sum(c.values())
+                    sides[side] = [round(100 * c[k] / tot) for k in ("full", "shape", "air")]
+            g["sides"] = sides
+            near = {}
+            for side in SIX:
+                c, tot = u["near"].get(side), sum((u["side"].get(side) or {}).values()) or 1
+                top = [[k, round(100 * n / tot)] for k, n in (c.most_common(3) if c else []) if n / tot >= 0.08]
+                if top:
+                    near[side] = top
+            if near:
+                g["near"] = near
+            g["eg"] = [poi for _n, poi in u["eg"]]
+        use[name] = g
+    themes = {}
+    for theme, n in s["themed"].items():
+        if n < 20:
+            continue
+        roles = {}
+        for role in ROLES:
+            d = s["palette"][theme].get(role)
+            if not d or d["cells"] < 200:
+                continue
+            total = d["cells"]
+            roles[role] = {
+                "cells_per_poi": round(total / n),
+                "plain_cube_pct": round(100 * d["plain"] / total, 1),
+                "materials": _top(d["mat"], 8, 0.02),
+                "shapes": [[k, round(100 * v / total, 1)] for k, v in d["shape"].most_common(14) if v / total >= 0.004],
+                "paints": [[f"{pid} {s['paints'].get(pid, '?')}", pct] for pid, pct in _top(d["paint"], 8, 0.03)],
+            }
+        themes[theme] = {"pois": n, "parts": roles,
+                         "props_inside": _top(s["props"][theme]["inside"], 40, 0.004),
+                         "props_outside": _top(s["props"][theme]["outside"], 30, 0.004)}
+    return {"prefabs": s["prefabs"], "use": use, "themes": themes}
+
+
+def _cache(cfg: Config) -> Path:
+    stamp = int((_game(cfg) / "Data/Prefabs/POIs").stat().st_mtime)
+    return cfg.cache_dir / "poi" / f"vanilla-build-{MEASURE}-{stamp}.json"
+
+
+def vanilla(cfg: Config, refresh: bool = False) -> dict:
+    """Where vanilla puts every shape and what it builds each part of a building from: measured from the
+    installed game on first use (about 15 s), then cached per game build."""
+    cache = _cache(cfg)
+    if cache.is_file() and not refresh:
+        return json.loads(cache.read_text())
+    geo = load_shapes()
+    data = _tables(survey(cfg, geo), geo)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(data, separators=(",", ":")))
+    return data
+
+
+def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
+    """Measure every shape's geometry from the installed game's meshes and write shapes.json (needs uv), then
+    re-measure vanilla's usage."""
+    bases = _vanilla(cfg)
+    geo = _geometry(cfg, _legacy_names(cfg, bases))
+    s = survey(cfg, geo, progress)
+    data = _tables(s, geo)
+    shapes = {}
+    for name in sorted(geo):
+        g = dict(geo[name])
+        u = data["use"].get(name, {})
+        sides = {k: dict(zip(("full", "shape", "air"), v)) for k, v in u.get("sides", {}).items()}
+        front = _front(g, sides)
+        if front:
+            g["front"] = front
+        for k in ("split", "edges"):
+            if not g.get(k):
+                g.pop(k, None)
+        if not any(g.get("ends", ())) or all(e == 0xFFFF for e in g["ends"]):
+            g.pop("ends", None)                             # nothing on any face, or a full cube: both are implied
+        for k in ("lo", "hi", "cen", "cover"):
+            g[k] = [int(c) if float(c).is_integer() else c for c in g[k]]
+        if u:
+            g["n"], g["pois"] = u["n"], u["pois"]
+        shapes[name] = g
+    about = ("Every block shape at rotation 0, from the game's meshes: lo/hi bounding box in the unit cell (x east, y "
+             "up, z north), vol share of the cell filled (null: open mesh), cen centre of mass, cover share of each cell "
+             "face covered (top, bottom, north, west, south, east), split faces drawn from two texture slots, cat the "
+             "game's shape categories, edges the sides (S W N E) where a thin shape stands upright (a catwalk's rails), front "
+             "the side it faces, ends the sixteenths of each cell face it closes (16-bit masks in cover order; left out "
+             "for full cubes and shapes that touch no face), n placements in vanilla POIs and pois using it. "
+             "Measured by sdtdkit.poi.catalog; rebuild: 7dtd-kit poi shapes --rebuild")
+    body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in shapes.items())
+    head = json.dumps({"about": about, "game": _game(cfg).name, "prefabs": s["prefabs"]}, separators=(",", ":"))[:-1]
+    out.write_text(head + ',"shapes":{\n' + body + "\n}}\n")
+    cache = _cache(cfg)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(data, separators=(",", ":")))
+    return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "shapes": len(shapes),
+            "shapes_vanilla_places": sum(1 for v in shapes.values() if "n" in v),
+            "with_a_front": sum(1 for v in shapes.values() if "front" in v),
+            "themes": {k: v["pois"] for k, v in data["themes"].items()}}
+
+
+# --- lookups ----------------------------------------------------------------------------------------
+
+def _rotations(name: str, g: dict) -> dict:
+    """Ready-made rotations for the common ways a shape is put down."""
+    _scripts_on_path()
+    import shapes as sm
+    out = {}
+    if g.get("front"):
+        out["front_to"] = {s: sm.rot_facing(name, s) for s in ("north", "east", "south", "west")}
+    lean = [g["cen"][i] - 0.5 for i in range(3)]
+    if max(abs(c) for c in lean) >= 0.02:
+        asks = {"on the floor": ("bottom",), "under the ceiling": ("top",)}
+        for s in ("north", "east", "south", "west"):
+            asks[f"against the {s} wall"] = (s,)
+            asks[f"against the {s} wall, at the ceiling"] = (s, "top")
+            asks[f"against the {s} wall, at the floor"] = (s, "bottom")
+        for label, sides in asks.items():
+            try:
+                out[label] = sm.rot_toward(name, *sides)
+            except sm.UnknownShape:
+                pass
+    return out
+
+
+def shape_report(cfg: Config, name: str, render_png: str | None = None) -> dict:
+    """Everything the table knows about one shape, plus rotations for the usual placements."""
+    table = load_shapes()
+    key = name.split(":", 1)[1] if ":" in name else name
+    g = table.get(key)
+    if g is None:
+        close = sorted(k for k in table if key.lower() in k.lower())[:25]
+        raise PrefabError(f"No shape {key!r} in the table." + (f" Close: {', '.join(close)}" if close else
+                          " List them with `7dtd-kit poi shapes --search <text>`."))
+    g = {**g, **vanilla(cfg)["use"].get(key, {})}
+    out = {"shape": key, **g}
+    if "sides" in g:
+        out["sides"] = {s: dict(zip(("full_block_pct", "other_shape_pct", "air_pct"), v)) for s, v in g["sides"].items()}
+        out["rot"] = g["rot"]
+    out["size"] = [round(h - l, 3) for l, h in zip(g["lo"], g["hi"])]
+    if "sides" not in g:
+        out["vanilla"] = (f"Vanilla POIs place it {g.get('n', 0)} times: too few to learn its usual place from. Render "
+                          "it (--render) before relying on it.")
+    out["rotations"] = _rotations(key, g)
+    out["note"] = ("Geometry is at rotation 0 (x east, y up, z north). Use any material: woodShapes:" + key +
+                   ", concreteShapes:" + key + " ... `poi examples " + key + " --render x.png` shows it in a vanilla POI.")
+    if render_png:
+        out["render"] = _render_shape(cfg, key, g, render_png)
+    return out
+
+
+def _render_shape(cfg: Config, key: str, g: dict, png: str) -> dict:
+    """The shape at rotations 0-3 in front of a wall, seen from the south-east."""
+    from . import render
+    gd = _gamedata(cfg)                                    # sets SEVEN_DAYS_TO_DIE, which the scripts read on import
+    _scripts_on_path()
+    from prefab_builder import Builder, paint
+    b = Builder(13, 5, 5)
+    b.fill(0, 0, 0, 12, 0, 4, "concreteShapes:cube", 0, paint(2))
+    b.fill(0, 1, 4, 12, 3, 4, "concreteShapes:cube", 0, paint(2))
+    for r in range(4):
+        b.put(2 + 3 * r, 1, 3, ("woodShapes:" + key) if key in gd.shapes else key, r)
+    with tempfile.TemporaryDirectory(prefix="shape-") as d:
+        base = Path(d) / "shape"
+        b.save(str(base))
+        res = render(cfg, str(base), png, ["--from", "160", "--pitch", "25", "--size", "1600x600"])
+    res["layout"] = "rotations 0, 1, 2, 3 from left to right, on a floor with a wall right behind it on the north"
+    return res
+
+
+def shape_list(cfg: Config, search: str | None = None, category: str | None = None, where: str | None = None,
+               limit: int = 60) -> dict:
+    """Shapes by vanilla use, filtered by text in the name, the game's category, or the part of a building."""
+    use = vanilla(cfg)["use"]
+    table = {k: {**g, **use.get(k, {})} for k, g in load_shapes().items()}
+    rows = []
+    for k, g in table.items():
+        if search and search.lower() not in k.lower():
+            continue
+        if category and category.lower() not in g.get("cat", "").lower():
+            continue
+        if where and not any(w[0] == where for w in g.get("where", [])):
+            continue
+        share = next((p for w, p in g.get("where", []) if w == where), 100) if where else 100
+        rows.append((round(g.get("n", 0) * share / 100), k, g))
+    rows.sort(key=lambda r: (-r[0], r[1]))
+    cats = Counter(c for g in table.values() for c in g.get("cat", "").split(",") if c)
+    return {"matched": len(rows), "shapes": [
+        {"shape": k, "placed": n, "pois": g.get("pois", 0), "cat": g.get("cat", ""),
+         "size": [round(h - l, 2) for l, h in zip(g["lo"], g["hi"])], "vol": g.get("vol"),
+         "where": " ".join(f"{w} {p}%" for w, p in g.get("where", [])[:2])} for n, k, g in rows[:limit]],
+        "categories": dict(cats.most_common()), "parts_of_a_building": list(ROLES),
+        "note": "placed: times vanilla POIs use it" + (f" in {where}" if where else "") +
+                ". `poi shape <name>` for one shape's geometry, neighbours and rotations."}
+
+
+def palette(cfg: Config, theme: str = "all", part: str | None = None) -> dict:
+    """What vanilla builds each part of a building from, for one theme."""
+    themes = vanilla(cfg)["themes"]
+    data = {"roles": ROLES}
+    if theme not in themes:
+        raise PrefabError(f"No theme {theme!r}. Choose from: {', '.join(sorted(themes))}")
+    t = themes[theme]
+    if part:
+        if part not in t["parts"]:
+            raise PrefabError(f"No part {part!r}. Choose from: {', '.join(t['parts'])}")
+        return {"theme": theme, "pois": t["pois"], "part": part, "what": data["roles"][part], **t["parts"][part]}
+    return {"theme": theme, "pois": t["pois"], "parts": {k: {"what": data["roles"][k], **v} for k, v in t["parts"].items()},
+            "props_inside": t["props_inside"], "props_outside": t["props_outside"],
+            "themes": {k: v["pois"] for k, v in themes.items()},
+            "note": "Percentages: materials of the part's full blocks, shapes of the part's cells (plain cubes left out), "
+                    "paints of its painted faces. `poi shape <name>` says how a shape sits and which rotation to use; "
+                    "details.py builds the common assemblies."}
+
+
+def examples(cfg: Config, block: str, render_png: str | None = None, limit: int = 8, pick: int = 0) -> dict:
+    """Vanilla POIs that use a block or shape, where in each, and a close-up render of one place."""
+    import numpy as np
+    _scripts_on_path()
+    from tts import CHILD_MASK, Prefab, read_nim
+    want = block.split(":", 1)[1] if ":" in block else block
+    hits = []
+    for base in _vanilla(cfg):
+        try:
+            _, nim = read_nim(str(base.with_name(base.name + ".blocks.nim")))
+        except Exception:
+            continue
+        ids = [i for i, n in nim.items() if n == block or (":" in n and n.split(":", 1)[1] == want) or n == want]
+        if ids:
+            hits.append((base, ids, nim))
+    if not hits:
+        raise PrefabError(f"No vanilla POI uses {block!r}.")
+    rows = []
+    for base, ids, nim in hits:
+        p = Prefab(str(base.with_name(base.name + ".tts")))
+        t = (p.blocks & 0xFFFF)
+        m = np.isin(t, ids) & ((p.blocks & CHILD_MASK) == 0)
+        n = int(m.sum())
+        if not n:
+            continue
+        cells = np.argwhere(m)
+        # the most typical place: the cell with the most of the same block around it
+        mid = cells[len(cells) // 2]
+        near = cells[(np.abs(cells - mid).max(1) <= 4)]
+        z, y, x = (int(c) for c in near[len(near) // 2])
+        rows.append(dict(poi=base.name, placed=n, at=[x, y, z], rotation=int((p.blocks[z, y, x] >> 16) & 0x1F),
+                         block=nim[int(t[z, y, x])], _base=base))
+    rows.sort(key=lambda r: -r["placed"])
+    out = {"block": block, "pois": len(rows), "placed": sum(r["placed"] for r in rows),
+           "examples": [{k: v for k, v in r.items() if k != "_base"} for r in rows[:limit]]}
+    if render_png and rows:
+        from . import render
+        r = rows[min(pick, len(rows) - 1)]
+        x, y, z = r["at"]
+        out["render"] = render(cfg, str(r["_base"]), render_png,
+                               ["--target", f"{x},{y},{z}", "--span", "10", "--ymax", str(y), "--pitch", "40"])
+        out["render"]["shows"] = (f"{r['poi']} around {r['at']}, cut just above y {y} so a piece under a ceiling shows; "
+                                  "--pick N renders example N. For another angle: poi render <poi> --target x,y,z "
+                                  "--span 10 --ymax N --from deg")
+    return out
+
+
+def parts(cfg: Config, search: str | None = None, limit: int = 80) -> dict:
+    """The game's ready-made parts (Data/Prefabs/Parts): porches, sheds, rooftop clutter, signs, fences,
+    driveways, doorways, furniture groups. Builder.stamp copies one into a prefab."""
+    folder = _game(cfg) / "Data/Prefabs/Parts"
+    names = sorted(f.stem for f in folder.glob("*.tts"))
+    kinds = Counter(re.sub(r"(_\d+)+$", "", re.sub(r"_(signs|\dway)$", "", n)).removeprefix("part_") for n in names)
+    rows = []
+    for n in names:
+        if search and search.lower() not in n.lower():
+            continue
+        with open(folder / f"{n}.tts", "rb") as f:
+            head = f.read(14)
+        rows.append({"part": n, "size": list(struct.unpack_from("<hhh", head, 8)) if len(head) == 14 else None})
+    return {"parts": len(names), "matched": len(rows), "list": rows[:limit],
+            "kinds": dict(kinds.most_common(70)) if not search else None,
+            "note": "size is x, y, z at turns=0. Look before stamping: `7dtd-kit poi render <part> out.png`. "
+                    "In a build script: b.stamp(\"<part>\", x, y, z, turns=0..3) copies its blocks in (not its "
+                    "sleeper volumes or triggers) and returns what fitted."}

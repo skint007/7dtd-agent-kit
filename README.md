@@ -10,7 +10,7 @@ This kit turns those workarounds into tools.
 
 | Piece | What it gives an agent |
 |---|---|
-| `7dtd-kit` CLI + MCP server | First-run setup that finds the game, isolated dedicated-server instances, a telnet console that separates command output from log noise, log reading, mod deploy and load checks, offline XML patch checks, vanilla data lookup, cached decompiles, POI tools |
+| `7dtd-kit` CLI + MCP server | First-run setup that finds the game, isolated dedicated-server instances, a telnet console that separates command output from log noise, log reading, mod deploy and load checks, offline XML patch checks, vanilla data lookup, cached decompiles, POI tools (tier specs, a build palette and shape catalogue measured from vanilla, design checks, renders) |
 | AgentBridge mod | A localhost JSON API inside a running server or client: console, entities and AI state, spawning, blocks, prefab placement, stability, screenshots, reflection (read any member, call any method), activity anchors that make AI run on a server with no players, and client control (load or join a world, press any input action, walk, look, read and press UI) |
 | `7dtd-modding` skill | When and how to use all of the above, the test ladder, and engine facts that cost earlier agents hours |
 
@@ -114,7 +114,11 @@ than the kit. It reads `CHANGELOG.md` from GitHub at most once a day and nothing
 7dtd-kit poi lint ./my-poi-mod
 7dtd-kit poi edit strip-sleepers bank_02 ./out/bank_02_base
 7dtd-kit poi render bank_02 bank.png --from 135 --pitch 35
-7dtd-kit poi design ./out/my_poi               # furniture, facing, stairs, traps, loot room, gated doors, paint, wear vs vanilla
+7dtd-kit poi design ./out/my_poi               # furniture, facing, stairs, traps, loot room, gated doors, paint, wear, plain-cube parts vs vanilla
+7dtd-kit poi palette residential               # what vanilla builds each part of a building from (materials, shapes, paints, props)
+7dtd-kit poi shape crown --render crown.png    # one of the ~2,500 shapes: geometry, vanilla neighbours, the rotation for each placement
+7dtd-kit poi examples windowTrim --render w.png  # vanilla POIs that use a block, and a close-up of one
+7dtd-kit poi parts porch                       # the game's ready-made parts, for Builder.stamp
 7dtd-kit poi facing cntToilet03 --render t.png # which way a prop faces at rotation 0 (props don't share a front)
 ```
 
@@ -163,7 +167,8 @@ play session can't overlap. On Windows the client window shows (no hidden mode).
 - Headless anchors make AI think and path, but anything that needs a real player (player targeting, player UI,
   inventory, quests) still does not run without one.
 - POI tools read and edit prefabs and check them; building geometry is still the prefab editor's or your
-  scripts' job.
+  scripts' job. The detail helpers cover the common assemblies (window trim, baseboards, crown, plinths,
+  parapets, gable roofs), not every shape; the rest is `poi shape` plus `details.put_toward`.
 
 ## License
 

@@ -8,23 +8,109 @@ measured on v3.4 vanilla POIs or came from a player walking a generated POI and 
 
 1. `7dtd-kit poi tier-spec <tier>`: size, sleepers, loot, doors, lights to aim for. Render two or three of its
    typical examples (`poi render`) and look at how they are dressed and damaged before drawing anything.
+   `7dtd-kit poi palette <theme>` says what vanilla builds each part of such a building from (Shapes and detail,
+   below): choose materials, shapes and paints from it before writing the first `fill`.
 2. Plan the **flow** first (below), as an ordered list of rooms and set pieces, then the floor plans.
-3. Build with `prefab_builder.Builder` plus `furnish` (both in the kit's `sdtdkit/poi/scripts`; run your script
-   with that folder on `sys.path` and `SEVEN_DAYS_TO_DIE` set). Seed `random.Random(<prefab name>)` so a rebuild
-   is identical.
+3. Build with `prefab_builder.Builder` plus `furnish` and `details` (all in the kit's `sdtdkit/poi/scripts`; run
+   your script with that folder on `sys.path` and `SEVEN_DAYS_TO_DIE` set). Seed `random.Random(<prefab name>)` so
+   a rebuild is identical. Cubes are the frame, not the finish: every room and every outside wall gets its
+   detail pass (`details`), and parts worth having ready-made come from `Builder.stamp`.
 4. In the build script, walk the route with `furnish.walk`: every checkpoint reachable in order, and every
    shortcut you mean to prevent unreachable (walk with `off_limits=` the room or set piece that must not be
    skipped, `traps="avoid"`, or from outside). Fail the build when one breaks.
 5. `7dtd-kit poi design <prefab>`: furniture, props facing the wrong way, stairs, false floors, dressing,
-   exterior wear, banded paint on columns, the loot room's enclosure and gated-door wiring, against the vanilla
-   band of the tier. Fix every
+   exterior wear, banded paint on columns, the loot room's enclosure and gated-door wiring, and how plain each
+   part of the building is, against the vanilla band of the tier. Fix every
    finding, or know why it's deliberate (a collapsed flight shows as `stair-bottom-hangs`).
 6. `poi edit weather` for worn paint and chipped trim, then render it from all four sides and cut-away floors
    (`--ymax`), and show the user.
 7. In game: `prefab_place` on flat ground on a fresh instance, `stability` over its bounds (`would_fall` must be
    empty), then join with the agent client (`player_mode {god: true}`, zombies spawn) and `walk_to` through the
-   places that matter, with `client shot`s. Places on already generated chunks keep the world's trees, so a tree
-   inside the building is a test artifact, not the prefab.
+   places that matter, with `client shot`s. A prefab is only stamped into chunks that don't exist yet: decide the
+   spot, restart `--fresh`, place first and look afterwards (`prefab_place` warns when chunks were already
+   loaded). It clears the world's trees and rocks from the lot; a tree through a floor means an old bridge.
+   Then have a person walk it: every finding in "Built wrong" below came from one walk-through.
+
+## Shapes and detail
+
+This is not a cube game. In a vanilla POI under half of the structure is a plain cube (median 46%; nine in ten
+POIs are under 58%) and a POI uses about 130 different shapes. The first scripted POIs ran 50-90% plain cubes (a
+library at 90% with 49 shapes), and looked like it. The game has about 2,500 shapes; nobody learns them from a list, so
+the kit measured every vanilla POI instead.
+
+**What goes where.** `7dtd-kit poi palette <theme> [--part <part>]` (themes: residential, countryresidential,
+commercial, downtown, industrial, rural, countrytown, wilderness, oldwest, all) lists the materials, shapes,
+paints and props vanilla uses in each part of a building, with shares. What it says, in short:
+
+| Part | Plain cubes | What vanilla puts there |
+|---|---|---|
+| Outside walls (`wall_out`) | 41% houses, 38% shops, 27% industry | Houses: wood or brick, `windowTrim` + `windowTrimBottom` round windows, half blocks, poles. Shops: brick or concrete, half blocks, plates, `doorTrim1m`. Industry: plates, poles, I-beams, rust paint |
+| Their top course (`wall_out_top`) | 1-5% | Never left as cubes. Houses: the eaves (`wedge60Tip`, `wedge60TipHalf`). Shops: a parapet of `cubeHalf`, `cubeQuarter`, plates |
+| Their bottom course (`wall_out_base`) | 29-39% | `cubeTrimHalfSplit`, `cubeBaseboard`, half blocks, ramps and wedges for steps |
+| Inside walls at the ceiling (`wall_in_top`) | 33-40% | `crown` (10% of those cells in houses, paint 121 Crown_oak), half-block bulkheads, floor joists, trusses |
+| Inside walls at the floor (`wall_in_base`) | 31-40% | `cubeBaseboard` (also 4Sided, ChairRail), half blocks, plates |
+| Ceilings | 49% houses, 62% shops | Houses: paint 62 Drywall_ceiling, wedges under a pitched roof. Shops: paint 106 Drop_ceiling01, half blocks and plates |
+| Roofs | 11% houses, 41% shops | Houses: `wedge60Tip` 26%, `wedge60Incline` 12%, `wedge60` 11%, ramps; paint 66 Shingles_asphalt or 47 Clay_roof. Shops: flat, paint 148 Tarpaper, half blocks, plates |
+| Floors | 64-85% | Mostly cubes; the paint does the work (75 polished wood, 36 carpet, 114 / 37 tile) |
+
+**How a shape sits.** `7dtd-kit poi shape <name>` gives a shape's size and place in its cell (from the game's
+mesh), what vanilla has on each side of it, which part of a building it lives in, the POIs that use it most, and
+the rotation for each usual placement; `--render x.png` draws it at rotations 0-3. `poi shapes --where
+wall_in_top` (or `--category Trim`, `--search crown`) lists candidates, most used first. `poi examples <shape>
+--render x.png` shows one in a vanilla POI.
+
+Things the measuring settled, that a guess gets wrong:
+
+- **Trim sits in the air cell next to the wall, not in the wall.** `crown`, `windowTrim`, `windowTrimBottom` and
+  `doorTrim1m` are thin pieces hugging one face of their own cell. Baseboards are the exception:
+  `cubeBaseboard` is a full cube that *replaces* the wall's bottom block and shows the board on one face.
+- **Never pick a shape's rotation from a table or by trial.** There are 24 and each shape was modelled its own
+  way. `shapes.rot_toward(name, *sides)` solves it from the geometry: the sides its bulk should go to, most
+  important first (`"north", "top"`: against the north wall under the ceiling; `"north", "east"`: flat on the
+  north wall at the east end of the cell; `"top"`: a plate against the ceiling; `"east"`: a plate standing
+  against the east wall). `shapes.rot_facing(name, side)` turns a carved cube's trim face (or a roof wedge's low
+  side) to a side. Both raise `UnknownShape` instead of guessing.
+- **A window frame is three pieces**, all outside the wall: `windowTrimBottom` under it (sill) and, upside down,
+  over it (lintel), and a `windowTrim` strip up each side, mirrored. 91% of the window cells of a vanilla house
+  have trim next to them (median), 50% of a shop's.
+- **Doors are not framed.** Only 5% of vanilla doors have `doorTrim` next to them; about half have a half block
+  (`cubeHalf`) beside or over them.
+- **Pitched roofs rise one cell in two**: `wedge60Tip` then `wedge60` (or `wedge60Incline`, which keeps the attic
+  open), low side out, with `wedgeTipQuarter` / `gable3Quarter` on the ridge when the slopes meet on one cell. A
+  ramp roof (one in one) takes `wedgeTipHalf` on the ridge. Eaves stick out one cell past the walls.
+
+**Helpers** (`details.py`, on top of `Builder`):
+
+| Call | Builds |
+|---|---|
+| `d.window_trim(b, lo, hi, outward)` | Sill, lintel and side strips round an opening, outside the wall; call again with the other side for the inside |
+| `d.trim_windows(b, x0, x1, z0, z1, y0, y1, sides)` | The same round every window group in a building's outside walls; leave out a side where a fire escape runs |
+| `d.baseboard(b, x0, x1, z0, z1, y)` | The room's bottom wall course as `cubeBaseboard`, face in, paint kept |
+| `d.crown(b, x0, x1, z0, z1, y)` | Crown moulding round the room's top cells, with inside corners |
+| `d.course(b, x0, x1, z0, z1, y, shape)` | One course of the outside walls as a trim cube facing out: a plinth, a cornice |
+| `d.parapet(b, x0, x1, z0, z1, y)` | A low wall round a flat roof (default `cubeHalf`) |
+| `d.gable_roof(b, x0, x1, z0, z1, y, ridge, pitch)` | A pitched roof with eaves, ridge pieces and closed gable ends |
+| `d.put_toward(b, x, y, z, name, *sides)` / `d.put_facing(...)` | Any one shape, by where its bulk or its front goes |
+
+A one-thick wall has one bottom block: it can carry a baseboard inside or a plinth outside, not both. Paint
+the pieces (`tex=paint(...)`) from the palette's paints for the part.
+
+**Ready-made parts.** The game ships about 600 small prefabs in `Data/Prefabs/Parts`: porches, sheds, rooftop
+clutter (`greeble_rooftop`), signs, fences, bus stops, doorways with trim, furniture groups, driveways.
+`7dtd-kit poi parts [search]` lists them with sizes, `poi render <part> x.png` shows one, and
+`b.stamp("part_porch_01", x, y, z, turns=0..3)` copies its blocks in, turned, and returns what fitted. It copies
+blocks only (no sleeper volumes or triggers) and keeps cells that are already taken unless `replace=True`.
+
+**Built wrong, found by walking** (`poi design` flags each; vanilla tier 3 trips them in about 5 POIs of 106):
+`rail-across-walkway`, `wreck-facing-away`, `debris-on-stairs`, `hanging-over-door`, `loot-volume-wider-than-room`,
+`hanging-beside-opening` (over a third of the hangings), and `multiblock-overlaps` (an error: vanilla never).
+Two are listed for a person to judge, because vanilla does them on purpose too: `door-blocked` (4% of vanilla
+doors are barricaded with furniture) and `stair-opening-part-railed`.
+
+**Checked by `poi design`**: `mostly-plain-cubes` and `few-shapes` (against the tier), one `plain-<part>` finding
+per part of the building that is plainer than nine in ten vanilla POIs, each naming what vanilla puts there for
+the POI's theme, and `windows-unframed`. About one vanilla POI in ten trips each of these, so one finding on an
+unusual building is fine; several mean the detail pass was skipped.
 
 ## Flow
 
@@ -57,6 +143,16 @@ building's own walls and is hidden by how you get to it:
 - a back office, storeroom, staff room or manager's office off the last room of the route;
 - an attic or cellar reached by a hatch or ladder, or a room you only reach by dropping through a floor;
 - a room behind a breakable wall or a false bookcase, with the boss sleepers inside.
+
+**The loot room's sleepers wake when you walk in, not before.** A sleeper volume wakes when a player steps into
+its box or makes a noise inside it (a shot, a broken block), wherever its sleepers lie. So the box is the room:
+three in four vanilla loot rooms have none of their volume outside the room, nine in ten under 30%. A box that
+also takes in the corridor or antechamber wakes the boss group from out there (a tester shot once outside the
+door and the room came alive). Give the space before the door its own volume and make the loot room
+`b.sleeper_volume(..., trigger="attack")`: they go for whoever steps in. Of 145 vanilla tier 3-5 loot rooms
+45% are attack, 37% active, 13% only appear when a channel fires (`trigger="trigger", triggered_by=(n,)` with
+`b.trigger_volume(box, fires=(n,))` just inside the door, or the key rack's channel). `poi design` reports
+`loot-volume-wider-than-room`.
 
 A steel vault in a library, house or shop reads as wrong to players; keep `vaultDoor01` and steel walls for banks,
 gun shops, bunkers and the military. `poi design` flags `loot-room-vault` when the room round the biggest stash
@@ -130,13 +226,21 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
   one higher makes the player jump, the most noticeable mistake (`stair-top-needs-jump`).
 - Railed stairs (`stairsFilledRailingMetalLeft/Right`) are 1x2x1: keep the top step plain where its rail would
   poke through the floor above. Rails go on the open side; check which side by climbing direction.
-- Fire escapes: `corrugatedMetalShapes:stairsRailingMetal` (thin, 1x2x1, rail on the right when climbing, so run
-  flights with the wall on the left). Its landing is a catwalk **one above** the top step. Catwalk plates
-  (`catwalkV2`) sit at the bottom of their cell and you walk in that cell; edges use the combined
-  `catwalkV2Rail` / `catwalkV2RailCorner` pieces (rail rotation 0 south, 1 west, 2 north, 3 east; corner r covers
-  r - 1 and r). Anchor every platform to the wall: `stability` must not list it in `would_fall`.
+- Fire escapes: `corrugatedMetalShapes:stairsRailingMetal` (thin, 1x2x1, a rail on both sides). Its landing is a
+  catwalk **one above** the top step. Catwalk plates (`catwalkV2`) sit at the bottom of their cell and you walk in
+  that cell. The railed plates differ by where the rails stand: `catwalkV2RailSingle` one edge, `catwalkV2Rail`
+  **both long edges** (for a one-wide walkway), `catwalkV2RailCorner` two edges that meet. Using `catwalkV2Rail`
+  along the outside of a two-wide platform puts a second rail down its middle (the first scripted fire escape did).
+  `furnish.platform` picks the plate whose rails stand on exactly a cell's outer edges; for a single piece use
+  `shapes.rot_edges(name, {"east"})`. Anchor every platform to the wall: `stability` must not list it in
+  `would_fall`.
 - Rails: rail every open edge. A missing rail must read as broken (a snapped flight above it, rubble), never as
   forgotten.
+- The hole a flight comes up through: rail it all the way round or not at all. `furnish.rail_opening(b, x0, x1,
+  z0, z1, y)` puts a rail on every edge between hole and floor and leaves only the top step's edge open;
+  `furnish.stair_flight` does it for the hole it cuts (`guard=True`, so build the upper floor first). Vanilla
+  tier 3 leaves most such edges open (287 of 302); what a tester called out was a rail that stopped part way,
+  with two of its pieces standing out over the hole.
 
 ## Dressing
 
@@ -144,8 +248,24 @@ Bands for tier 3 (from `poi design`, per 100 floor cells): floor debris p25 2.7 
 decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once set-piece rubble is counted.
 
 - Floor: `garbage_decor1-3`, `newspaperDecor01-04`, `rubbishDecor01-13`, `bloodDecor01/02/05/06`, small rubble
-  under damage, `glassBroken_01/02` under broken windows. Thin these round doorways and stair feet.
+  under damage, `glassBroken_01/02` under broken windows. Thin these round doorways. **Never on a stair, a ramp or
+  a catwalk, or the cell at their head or foot**: rubbish on a top step stopped a player dead, and only 5 of 106
+  vanilla tier 3 POIs have any (`furnish.clear_of_steps`; `dress_room` and `scatter` use it).
 - Walls: pictures, paintings, wanted posters, calendars, bulletin boards, clocks, exit signs over the exits.
+  Bulletin boards, large pictures and some posters are two cells wide: check every cell a hanging covers for wall
+  behind it (`furnish.hang`), or its second half ends up across a door. Hang them toward the middle of a stretch
+  of plain wall with a cell of wall either side, never hard against a window or door frame (`hang` refuses;
+  vanilla has 12% of its hangings beside an opening at the median).
+- **Never catch `Builder.put`'s error and carry on with an older kit.** A two-cell block whose second half has no
+  room used to be half written: in game the missing half replaced the wall block in its cell, a one-block hole
+  in the wall beside the picture. `put` now changes nothing when it fails, and `poi design` reports
+  `multiblock-overlaps` (an error; vanilla has none) on a prefab built the old way.
+- Furniture runs along walls stop at doors. A row of cabinets across a back door is not a barricade
+  (`furnish.blocked_doors(b)`; `tidy` clears them unless you list the door in `barricaded`).
+- End every build script with `furnish.tidy(b)`: it takes junk off steps, takes down hangings with a door, a
+  window or nothing behind them and slides those jammed against a frame to the middle of their wall, clears
+  furniture from in front of doors, and turns wreckage to fit what stands. It only removes, turns and slides
+  along a wall, so a seeded build keeps its layout.
 - Loot containers that look like junk (`cntTrashPile*`, book piles with `RandomLootHelper`) count against the
   tier's loot budget; the decor ones above don't.
 
@@ -160,7 +280,7 @@ sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on
 
 ## Outside
 
-No vanilla building is pristine. Tier 3 medians: ~20% of window cells broken or boarded (p25 12%), 1.5% of the
+No vanilla building is pristine. Tier 3 medians: ~32% of window cells broken or boarded (p25 15%), 1.5% of the
 outside surface made of destroyed or broken shapes (downtown and commercial lots run higher, p75 4.3%), ~30
 pieces of junk on the lot.
 
@@ -168,5 +288,18 @@ pieces of junk on the lot.
   wherever a window must not become a route.
 - Walls: ragged patches of `brickShapes:brickDestroyed01-05` (they look like real holes but block movement), a
   crumbled run of parapet with its rubble on the roof, a cracked-through ceiling where a doorway is choked.
+- **Wreckage fits what it touches.** A destroyed piece is what is left of a wall: its tall end goes against the
+  wall that still stands, its broken end toward the gap, its base on what carries it. Never give one a random
+  rotation. In vanilla the piece next to a standing wall leans on it 91% of the time and the median POI has none
+  facing away. `furnish.put_wreck` picks the turn at which each face of the piece agrees with its neighbour's
+  (`shapes.fit`, from the meshes), `furnish.settle_wreckage(b)` does it for every piece already placed, working
+  outward from the standing wall, and `furnish.broken_wall` / `open_window` do it themselves.
+- **A break steps down.** Away from the standing wall the pieces get smaller: in vanilla the second piece of a
+  run is bigger than the first in only 8% of pairs, and it is never the same piece at the same turn. Two
+  full-height pieces in a row read as a duplicate; put a full-height piece (`concreteHalfDestroyed05*`, `06`) only
+  next to standing wall, then a half-height one (`07*`), then rubble (`08`) or nothing. At the far end of the gap
+  the order mirrors.
+- What is left of a thin wall or parapet stays flat against that wall's outer face:
+  `furnish.settle_wreckage(b, toward={cell: "south"})`.
 - Lot: junk, rubble, a burnt-out car (`burntSedan01`), dumpsters in the alley.
 - Then `7dtd-kit poi edit weather` for worn paint and chipped trim.

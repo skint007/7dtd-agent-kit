@@ -183,6 +183,7 @@ def cmd_bridge(a):
 
 def cmd_poi(a):
     from . import poi
+    from .poi import catalog
     cfg = cfgmod.load()
     if a.poi_cmd == "info":
         _out(poi.info(cfg, a.prefab, with_census=not a.no_census))
@@ -200,6 +201,19 @@ def cmd_poi(a):
     if a.poi_cmd == "design":
         res = poi.design(cfg, a.prefab, a.tier, refresh=a.refresh)
         _out(res, 1 if any(f["severity"] == "error" for f in res["findings"]) else 0)
+    if a.poi_cmd == "shape":
+        _out(catalog.shape_report(cfg, a.shape, a.render))
+    if a.poi_cmd == "shapes":
+        if a.rebuild:
+            _out(catalog.build(cfg))
+        else:
+            _out(catalog.shape_list(cfg, a.search, a.category, a.where, a.limit))
+    if a.poi_cmd == "palette":
+        _out(catalog.palette(cfg, a.theme, a.part))
+    if a.poi_cmd == "examples":
+        _out(catalog.examples(cfg, a.block, a.render, pick=a.pick))
+    if a.poi_cmd == "parts":
+        _out(catalog.parts(cfg, a.search))
     if a.poi_cmd == "facing":
         from .poi import facing
         if a.rebuild:
@@ -398,7 +412,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--timeout", type=float, default=60)
     c.set_defaults(fn=cmd_bridge)
 
-    po = sp.add_parser("poi", help="Prefabs: inspect, tier specs from vanilla, lint, edit passes, renders").add_subparsers(dest="poi_cmd", required=True)
+    po = sp.add_parser("poi", help="Prefabs: inspect, tier specs and build palettes from vanilla, shapes, parts, lint, design checks, edit passes, renders").add_subparsers(dest="poi_cmd", required=True)
     c = po.add_parser("info", help="Properties and block census of a prefab (path or name)")
     c.add_argument("prefab")
     c.add_argument("--no-census", action="store_true")
@@ -423,10 +437,41 @@ def build_parser() -> argparse.ArgumentParser:
     c = po.add_parser("design", help="Design checks against vanilla: chairs/desks, wall furniture, stairs, false floors, "
                                      "banded paint on columns, loot room enclosure, gated doors, props facing the wall, "
                                      "seats facing away from tables, dressing per room, "
-                                     "exterior wear")
+                                     "exterior wear, and detail (share of plain cubes per part of the "
+                                     "building, shapes in use, window trim)")
     c.add_argument("prefab")
     c.add_argument("--tier", type=int)
     c.add_argument("--refresh", action="store_true", help="Re-measure the vanilla band (cached per game build)")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("palette", help="What vanilla builds each part of a building from (materials, shapes, paints, props), "
+                                      "by theme: outside walls and their top and bottom courses, inside walls, floors, "
+                                      "ceilings, roofs, the lot")
+    c.add_argument("theme", nargs="?", default="all", help="residential, commercial, industrial, downtown, rural ... (default all)")
+    c.add_argument("--part", help="One part only: wall_out, wall_out_top, wall_out_base, wall_in, wall_in_top, "
+                                  "wall_in_base, floor, ceiling, roof, lot")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("shape", help="One block shape: its size and where it sits in its cell, how vanilla uses it (what "
+                                    "stands on each side, which part of a building, which POIs), and the rotation for "
+                                    "each usual placement")
+    c.add_argument("shape", help="A shape (crown) or a block (woodShapes:crown)")
+    c.add_argument("--render", metavar="PNG", help="Render it at rotations 0-3 in front of a wall")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("shapes", help="List the game's ~2,500 block shapes by how often vanilla POIs use them")
+    c.add_argument("--search", help="Text in the shape's name")
+    c.add_argument("--category", help="The game's shape category: Trim, Wedge, Windows, Round, Deco, Square, Poles, "
+                                      "Catwalks, Stairs, Destruction ...")
+    c.add_argument("--where", help="Shapes vanilla uses in one part of a building (see palette --part)")
+    c.add_argument("--limit", type=int, default=60)
+    c.add_argument("--rebuild", action="store_true", help="Re-measure shape geometry from the installed game (needs uv)")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("examples", help="Vanilla POIs that use a block or shape, where in each, and a close-up render")
+    c.add_argument("block")
+    c.add_argument("--render", metavar="PNG", help="Render the place in the POI that uses it most (needs uv + blender)")
+    c.add_argument("--pick", type=int, default=0, help="Render example N instead of the first")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("parts", help="The game's ready-made parts (porches, sheds, rooftop clutter, signs, fences, "
+                                    "doorways) that Builder.stamp copies into a prefab")
+    c.add_argument("search", nargs="?")
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("facing", help="Which way a prop faces at rotation 0 (props don't share a front), the rotation "
                                      "for each side, and a render of rotations 0-3")

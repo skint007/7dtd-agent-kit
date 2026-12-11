@@ -15,6 +15,12 @@ Each check is measured against the game's own POIs, so its thresholds come from 
     or steel box in a POI whose theme isn't military, a bunker or a bank reads as out of place
   - gated doors: trigger channels fired by nothing or firing nothing, and key racks / switches that can only be
     reached through the door they open
+  - built wrong (each found by a player walking a scripted POI): a rail between two cells of a catwalk, wreckage
+    with its bulk toward open air, floor junk on stair steps, a hanging across a door, a loot room whose sleeper
+    volume reaches out into the corridor
+  - detail: how much of the structure is plain cubes, overall and per part of the building (outside walls and
+    their top and bottom courses, inside walls where they meet floor and ceiling, ceilings, roofs), how many
+    shapes are in use, and whether windows are framed; each finding names what vanilla puts in that part
 
 `design(cfg, prefab, tier)` returns the figures, the vanilla band and a list of findings with cells to look at.
 """
@@ -526,7 +532,8 @@ def _exterior(g: _Grid, n_arr, solid) -> dict:
     surf = solid & adj & ~terr
     surf[:, : ground + 1, :] = False
     worn = np.vectorize(lambda n: bool(n) and ("estroyed" in n or "Broken" in n))(n_arr)
-    windows = np.vectorize(lambda n: bool(n) and "window" in n.lower())(n_arr) & adj
+    from .catalog import NOT_WINDOW                     # windowTrim, sills, blinds and curtains are not windows
+    windows = np.vectorize(lambda n: bool(n) and "window" in n.lower() and not NOT_WINDOW.search(n))(n_arr) & adj
     broken_w = windows & np.vectorize(lambda n: bool(n) and ("Broken" in n or "Boarded" in n or "Empty" in n))(n_arr)
     is_debris = np.vectorize(lambda n: bool(n) and bool(DEBRIS.match(n)))(n_arr)
     return dict(surface=int(surf.sum()), surface_worn_pct=round(100 * float((surf & worn).sum()) / max(1, int(surf.sum())), 1),
@@ -742,8 +749,215 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
             elif d[1] == 0 and nm:
                 walls[g.gd.props(nm).get("Material", "?")] += 1
     steel = sum(v for k, v in walls.items() if re.search(r"steel|metal", k, re.I))
+    xs, zs = [c[0] for c in seen] or [best[0][0]], [c[2] for c in seen] or [best[0][2]]
     return dict(containers=len(best), at=best[0], room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
-                steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))))
+                steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
+                extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=y0))
+
+
+SLEEPER_TRIGGER = ("active", "passive", "attack", "trigger", "wander")
+
+
+def _loot_volume(props: dict, loot: dict) -> dict | None:
+    """The sleeper volume the loot room lies in: how it wakes, and how much of its box lies outside the room.
+    A volume wakes when a player steps into its box or makes a noise inside it, so a box that also covers the
+    corridor or antechamber wakes the loot room from out there."""
+    if not props.get("SleeperVolumeStart") or loot.get("open"):
+        return None
+    starts = [tuple(int(v) for v in s.split(",")) for s in props["SleeperVolumeStart"].split("#")]
+    sizes = [tuple(int(v) for v in s.split(",")) for s in props.get("SleeperVolumeSize", "").split("#") if s.strip()]
+    flags = [int(x, 16) for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()]
+    fired = [x.strip() for x in props.get("SleeperVolumeTriggeredBy", "").split("#")]
+    at = loot["at"]
+    inside = [i for i, (s0, sz) in enumerate(zip(starts, sizes)) if all(s0[k] <= at[k] < s0[k] + sz[k] for k in range(3))]
+    if not inside:
+        return dict(volume=None)
+    i = min(inside, key=lambda i: sizes[i][0] * sizes[i][1] * sizes[i][2])
+    (x0, _y, z0), (sx, _sy, sz) = starts[i], sizes[i]
+    ex, ez = loot["extent"]["x"], loot["extent"]["z"]
+    room = lambda x, z: ex[0] - 1 <= x <= ex[1] + 1 and ez[0] - 1 <= z <= ez[1] + 1       # the room and its walls
+    outside = sum(1 for x in range(x0, x0 + sx) for z in range(z0, z0 + sz) if not room(x, z))
+    f = flags[i] if i < len(flags) else 0
+    return dict(volume=i, box=dict(start=list(starts[i]), size=list(sizes[i])), wakes=SLEEPER_TRIGGER[min(f & 7, 4)],
+                fired_by_channel=bool(i < len(fired) and fired[i]), outside_room_pct=round(100 * outside / max(1, sx * sz)))
+
+
+WRECK = re.compile(r"Destroyed|brickDestroyed|cubeTrimDestroyed")
+OPPOSITE4 = {"north": "south", "south": "north", "east": "west", "west": "east"}
+
+
+def _built_wrong(g: _Grid) -> tuple[dict, list]:
+    """Pieces put down the wrong way round or in the way, each found by a player walking a scripted POI: a rail
+    between two cells of a walkway, wreckage facing into the hole it was broken out of, floor junk on a stair,
+    a hanging across a door."""
+    import fronts
+    import shapes
+    from .facing import STEP
+    np = g.np
+    rails, wrecks, away, on_stairs, over_door = [], 0, [], [], []
+    overlap, beside, blocked, unrailed, hangings, doors, edges_open = [], [], [], [], 0, 0, 0
+
+    def opening(x, y, z):                                  # a window, a door, or nothing where a wall should be
+        m = g.name(x, y, z)
+        return "window" in m.lower() or g.traits(m)["door"] or g.traits(m)["kind"] == "air"
+
+    def furniture(m):                                      # something a player can't walk through that isn't wall
+        if not m or m == "air":
+            return False
+        t, pr = g.traits(m), g.gd.props(m)
+        collide = pr.get("Collide")
+        return ((t["kind"] == "model" or m.startswith("cnt")) and not t["door"] and pr.get("Class") not in ("Sleeper", "Light")
+                and not DEBRIS.match(m) and not WALL_DECOR.match(m) and not m.startswith("rubble") and "Rail" not in m
+                and (collide is None or "movement" in collide))
+
+    def roomy(x, y, z, limit=12):
+        """True when at least `limit` cells of floor can be walked from here without going through a door: a room,
+        not a closet with a shelf in it."""
+        seen, todo = {(x, z)}, [(x, z)]
+        while todo and len(seen) < limit:
+            cx, cz = todo.pop()
+            for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                c = (cx + dx, cz + dz)
+                if c not in seen and g.inb(c[0], y, c[1]) and g.passable(c[0], y, c[1], doors=False):
+                    seen.add(c)
+                    todo.append(c)
+        return len(seen) >= limit
+
+    def rail_between(a, b_, side):
+        """A rail on the edge between floor cell a and stairwell cell b_ (side: a's edge toward b_)."""
+        for c, edge in ((a, side), (b_, OPPOSITE4[side])):
+            m = g.name(*c)
+            if not m or m == "air":
+                continue
+            if "fence" in m.lower() or "ailing" in m and g.traits(m)["kind"] == "model":
+                return True
+            if shapes.known(m) and int(g.rot[c[2], c[1], c[0]]) < 4 and edge in shapes.edges(m, int(g.rot[c[2], c[1], c[0]])):
+                return True
+        return False
+
+    def thin(m):                                           # air, or a rail standing in the cell
+        return not m or m == "air" or (shapes.known(m) and bool(shapes.info(m).get("edges")) and not g.traits(m)["stair"])
+    for c, par in g.parent.items():                        # the other half of a multi-block, where the file has a block
+        if g.type[c[2], c[1], c[0]] != 0:
+            overlap.append(c)
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name_id(int(g.type[z, y, x]))
+        r = int(g.rot[z, y, x])
+        key = n.split(":")[-1]
+        tr = g.traits(n)
+        if tr["door"] and tr["kind"] == "model" and "Trim" not in n and (g.gd.multidim(n) or (1, 1, 1))[1] == 2:
+            doors += 1
+            floor = [(x, y, z)] + [c for c, par in g.parent.items() if par == (x, y, z) and c[1] == y]
+            # the wall runs along the axis where the door has something either side (wall, frame, stall post)
+            shut = lambda dx, dz: not g.passable(x + dx, y, z + dz, doors=False) or g.traits(g.name(x + dx, y, z + dz))["door"]
+            along_x = len({c[0] for c in floor}) > 1 or (shut(1, 0) and shut(-1, 0)) or not (shut(0, 1) and shut(0, -1)) and r % 2 == 0
+            sides = ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0))
+            if any(furniture(g.name(cx + dx, cy, cz + dz)) and roomy(cx + dx, cy, cz + dz)
+                   for dx, dz in sides for cx, cy, cz in floor):
+                blocked.append((x, y, z))
+        if tr["stair"] and g.passable(x, y + 1, z):
+            # the hole in a floor above this step: every side of it that has floor is somewhere to fall from
+            for fy in (y + 2, y + 3, y + 4):
+                if not all(thin(g.name(x, yy, z)) for yy in range(y + 1, fy + 2)):
+                    break
+                for side, (dx, dz) in STEP.items():
+                    fx, fz = x + dx, z + dz
+                    under = g.name(fx, fy - 1, fz)
+                    if (g.solid(fx, fy - 1, fz) and not g.traits(under)["stair"] and g.passable(fx, fy, fz)
+                            and g.passable(fx, fy + 1, fz)):
+                        edges_open += 1
+                        if not rail_between((fx, fy, fz), (x, fy, z), OPPOSITE4[side]):
+                            unrailed.append((fx, fy, fz))
+        if "catwalk" in key.lower() and "RailOnly" not in key and r < 4 and shapes.known(n):
+            for side in shapes.edges(n, r):
+                dx, dz = STEP[side]
+                beyond = g.name(x + dx, y, z + dz)
+                if "catwalk" in beyond.lower() and "RailOnly" not in beyond:
+                    rails.append((x, y, z))
+                    break
+        elif WRECK.search(key) and "window" not in key.lower() and r < 24 and shapes.known(n):
+            lean = shapes.lean(n, r)
+            if max(abs(lean[0]), abs(lean[2])) >= 0.05:
+                d = ((1 if lean[0] > 0 else -1), 0) if abs(lean[0]) > abs(lean[2]) else (0, (1 if lean[2] > 0 else -1))
+                to, back = g.solid(x + d[0], y, z + d[1]), g.solid(x - d[0], y, z - d[1])
+                if to or back:
+                    wrecks += 1
+                    if back and not to:
+                        away.append((x, y, z))
+        elif tr["kind"] == "model" and DEBRIS.match(n) and g.traits(g.name(x, y - 1, z))["stair"]:
+            on_stairs.append((x, y, z))
+        elif tr["kind"] == "model" and WALL_DECOR.match(n) and r < 4:
+            back = fronts.back_at(n, r)
+            if back:
+                dx, dz = STEP[back]
+                cells = [(x, y, z)] + [c for c, par in g.parent.items() if par == (x, y, z)]
+                if any(g.traits(g.name(cx + dx, cy, cz + dz))["door"] for cx, cy, cz in cells):
+                    over_door.append((x, y, z))
+                elif key.startswith(("picture", "painting", "signBulletin", "poster", "signPoster")):
+                    hangings += 1
+                    ax, az = abs(dz), abs(dx)
+                    ends = [(cx + sg * ax, cy, cz + sg * az) for cx, cy, cz in cells for sg in (1, -1)]
+                    if any(e not in cells and not g.solid(*e) and opening(e[0] + dx, e[1], e[2] + dz) for e in ends):
+                        beside.append((x, y, z))
+    stats = dict(rails_across_walkway=len(rails), wreck_pieces_by_a_wall=wrecks, wreck_pieces_facing_away=len(away),
+                 debris_on_stairs=len(on_stairs), hangings_over_doors=len(over_door),
+                 multiblock_halves_in_blocks=len(overlap), doors=doors, doors_blocked=len(blocked), hangings=hangings,
+                 hangings_beside_openings=len(beside), stair_edges=edges_open, stair_edges_unrailed=len(unrailed))
+    findings = []
+    if overlap:
+        findings.append(dict(check="multiblock-overlaps", severity="error",
+                             message=f"{len(overlap)} cells hold a block where the other half of a two-cell block (a wide "
+                                     "picture or board, a door, a desk) will go: on load the game puts that half there and "
+                                     "the block is gone, which shows as a hole in a wall. A build script that catches "
+                                     "Builder.put's error used to keep the first half (fixed in kit 0.3: put now changes "
+                                     "nothing when it fails); rebuild with the current kit.", cells=overlap[:20]))
+    if rails:
+        findings.append(dict(check="rail-across-walkway", severity="warn",
+                             message=f"{len(rails)} catwalk pieces have a rail on an edge shared with another catwalk plate: a "
+                                     "rail down the middle of the walkway. catwalkV2Rail has rails on both long edges; the "
+                                     "one-rail plate is catwalkV2RailSingle and the corner catwalkV2RailCorner. "
+                                     "furnish.platform picks the piece whose rails stand on exactly the outer edges "
+                                     "(shapes.edges / shapes.rot_edges).", cells=rails[:20]))
+    if len(away) > max(3, 0.15 * wrecks):
+        findings.append(dict(check="wreck-facing-away", severity="warn",
+                             message=f"{len(away)} of {wrecks} destroyed pieces beside a wall have their bulk toward open air "
+                                     "and the wall behind them, so they read as loose chunks, not as what is left of the "
+                                     "wall (vanilla: 2-3%). Don't give wreckage a random rotation: furnish.put_wreck turns "
+                                     "each piece to lean on its solid neighbours.", cells=away[:20]))
+    if on_stairs:
+        findings.append(dict(check="debris-on-stairs", severity="warn",
+                             message=f"{len(on_stairs)} pieces of floor junk sit on stair steps, where they catch a player's "
+                                     "feet. Keep stairs, ramps and the cell at their head and foot clear "
+                                     "(furnish.clear_of_steps; furnish.dress_room and scatter do).", cells=on_stairs[:20]))
+    if blocked:
+        findings.append(dict(check="door-blocked", severity="info",
+                             message=f"{len(blocked)} of {doors} doors have furniture in the cell right in front of or "
+                                     "behind them, on a side that opens into a room. Vanilla does this to 4% of its doors "
+                                     "(a barricade); check each of these is meant, because a row of cabinets run along a "
+                                     "wall straight across a door is not. furnish.blocked_doors(b) lists them in a build "
+                                     "script and furnish.tidy clears them unless told to keep them.", cells=blocked[:20]))
+    if 0 < len(unrailed) < edges_open:
+        findings.append(dict(check="stair-opening-part-railed", severity="info",
+                             message=f"{len(unrailed)} of {edges_open} floor edges round the holes stairs come up through have "
+                                     "no rail while the others do: a rail that stops part way round a stairwell reads as "
+                                     "a mistake to a player. Open all round is normal (vanilla tier 3 leaves 287 of 302 such "
+                                     "edges open) and so is railed all round. furnish.rail_opening rails "
+                                     "every edge of the hole except the top step's; furnish.stair_flight does it for the "
+                                     "hole it cuts.", cells=unrailed[:20]))
+    if len(beside) > max(1, 0.33 * hangings):
+        findings.append(dict(check="hanging-beside-opening", severity="warn",
+                             message=f"{len(beside)} of {hangings} pictures, posters and boards hang hard against a window, a "
+                                     "door or the end of a wall (vanilla tier 3: median 12%, nine in ten POIs under 33%). Hang "
+                                     "them with a cell of plain wall either side, toward the middle of the stretch "
+                                     "(furnish.hang refuses otherwise; furnish.tidy moves them).",
+                             cells=beside[:20]))
+    if over_door:
+        findings.append(dict(check="hanging-over-door", severity="warn",
+                             message=f"{len(over_door)} wall hangings have a door behind them (usually the second half of a "
+                                     "two-wide board or picture). furnish.hang checks every cell a hanging covers.",
+                             cells=over_door[:20]))
+    return stats, findings
 
 
 def measure(cfg: Config, base: Path) -> dict:
@@ -753,24 +967,50 @@ def measure(cfg: Config, base: Path) -> dict:
     t_stats, t_find = _traps(g)
     p_stats, p_find = _paint_columns(g)
     o_stats, o_find = _facing(g)
+    w_stats, w_find = _built_wrong(g)
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
-                 **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats)
-    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find + o_find, _grid=g)
+                 **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats, **w_stats)
+    from . import catalog
+    det = catalog.detail(cfg, base)
+    bare = det.pop("_bare")
+    stats.update(det)
+    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find + o_find + w_find, _grid=g,
+                _bare=bare)
 
 
+# Parts of the building graded for detail, most visible first: (figure, what it is, what to build it with).
+DETAIL_PARTS = (
+    ("wall_out_top", "the top course of the outside walls",
+     "details.parapet round a flat roof (half blocks, quarter blocks, plates); eaves come with details.gable_roof"),
+    ("roof", "the roof",
+     "details.gable_roof (wedge60Tip / wedge60 / ramp, shingle or clay-tile paint); on a flat roof half blocks, plates "
+     "and a rooftop part (`poi parts greeble_rooftop`, Builder.stamp)"),
+    ("wall_out", "the outside walls",
+     "details.window_trim round the windows, half-block ledges and pilasters, poles, awnings, a porch or doorway part "
+     "(`poi parts`)"),
+    ("wall_out_base", "the bottom course of the outside walls",
+     "details.course (a plinth of cubeTrimHalfSplit or cubeBaseboard facing out), ramps and half blocks for steps"),
+    ("wall_in_top", "the inside walls where they meet the ceiling",
+     "details.crown (crown and crownInsideCorner), half-block bulkheads, floor joists in unfinished rooms"),
+    ("wall_in_base", "the inside walls where they meet the floor", "details.baseboard (cubeBaseboard, face to the room)"),
+    ("wall_in", "the inside walls", "half-thick partitions (cubeHalf on its side), plates, interior window panes, door trim"),
+    ("ceiling", "the ceilings", "half blocks and plates (dropped ceilings), wedges under a pitched roof, floor joists"),
+)
+DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{k}_shaped_pct" for k, _, _ in DETAIL_PARTS)
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "surface_worn_pct", "windows_broken_or_boarded_pct", "lot_debris",
-          "wall_furniture_against_something_pct")
+          "wall_furniture_against_something_pct") + DETAIL
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
     """p25 / median / p75 of the design figures over vanilla POIs of a tier (cached; first run takes a few minutes)."""
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"
     stamp = int(poi_dir.stat().st_mtime)
-    cache = cfg.cache_dir / "poi" / f"design-tier{tier}-{stamp}.json"
+    from . import catalog
+    cache = cfg.cache_dir / "poi" / f"design-tier{tier}-{stamp}-d{catalog.MEASURE}.json"
     if cache.is_file() and not refresh:
         return json.loads(cache.read_text())
     vals = {k: [] for k in BANDED}
@@ -790,7 +1030,8 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
             continue
         n += 1
         for k in BANDED:
-            vals[k].append(m["stats"].get(k, 0))
+            if k in m["stats"] or k not in DETAIL:      # a detail figure is absent when the POI has no such part
+                vals[k].append(m["stats"].get(k, 0))
         rooms += [r for r in m["rooms"] if r["floor"] >= 30]
 
     def band(v):
@@ -798,12 +1039,55 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
         if not v:
             return {}
         q = lambda f: v[min(len(v) - 1, int(round(f * (len(v) - 1))))]
-        return {"p25": q(0.25), "median": q(0.5), "p75": q(0.75)}
+        return {"p10": q(0.1), "p25": q(0.25), "median": q(0.5), "p75": q(0.75), "p90": q(0.9)}
 
     out = {"tier": tier, "vanilla_pois": n, **{k: band(v) for k, v in vals.items()},
            "room_dressing_per_100_floor": band([100 * (r["debris"] + r["wall_decor"]) / r["floor"] for r in rooms])}
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))
+    return out
+
+
+def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, bare: dict) -> list:
+    """Where the prefab is plainer than nine in ten vanilla POIs of its tier, with what vanilla builds there."""
+    from . import catalog
+    tags = {x.strip().lower() for x in props.get("Tags", "").split(",")}
+    theme = next((x for x in catalog.THEMES if x in tags), "all")
+    parts = catalog.vanilla(cfg)["themes"].get(theme, {}).get("parts", {})
+    out = []
+    b = band.get("plain_cube_pct") or {}
+    if b and s.get("structure_cells", 0) >= 200 and s["plain_cube_pct"] > b["p90"]:
+        out.append(dict(check="mostly-plain-cubes", severity="warn",
+                        message=f"{s['plain_cube_pct']}% of the structure is plain cubes. Vanilla tier {tier}: median "
+                                f"{b['median']}%, nine in ten POIs under {b['p90']}%. The findings below say which parts "
+                                f"of the building are plain; `7dtd-kit poi palette {theme}` lists what vanilla builds "
+                                "each part from, `poi shape <name>` how a shape sits, and scripts/details.py builds the "
+                                "common assemblies (window trim, baseboards, crown, parapets, pitched roofs)."))
+    b = band.get("distinct_shapes") or {}
+    if b and s.get("structure_cells", 0) >= 200 and s["distinct_shapes"] < b["p10"]:
+        out.append(dict(check="few-shapes", severity="warn",
+                        message=f"{s['distinct_shapes']} different shapes in use. Vanilla tier {tier}: median {b['median']}, "
+                                f"nine in ten POIs over {b['p10']}. `7dtd-kit poi shapes --where <part>` lists the shapes "
+                                "vanilla uses in a part of a building, most used first."))
+    for key, label, how in DETAIL_PARTS:
+        k = f"{key}_shaped_pct"
+        b = band.get(k) or {}
+        if not b or k not in s or s[k] >= b["p10"]:
+            continue
+        used = ", ".join(f"{name} {pct}%" for name, pct in (parts.get(key) or {}).get("shapes", [])[:6])
+        out.append(dict(check=f"plain-{key.replace('_', '-')}", severity="warn",
+                        message=f"{label[0].upper() + label[1:]}: {s[k]}% of {s[key + '_cells']} cells are something other "
+                                f"than a plain cube. Vanilla tier {tier}: median {b['median']}%, nine in ten POIs over "
+                                f"{b['p10']}%." + (f" Vanilla ({theme}) puts there: {used}." if used else "") +
+                                f" Build it with: {how}."))
+    b = band.get("windows_framed_pct") or {}
+    if b and "windows_framed_pct" in s and s["windows_framed_pct"] < b["p10"]:
+        out.append(dict(check="windows-unframed", severity="warn",
+                        message=f"{s['windows_framed_pct']}% of {s['windows']} outside window cells have trim next to them. "
+                                f"Vanilla tier {tier}: median {b['median']}%, nine in ten POIs over {b['p10']}% (houses "
+                                "frame nearly all, shop fronts fewer). details.window_trim adds the sill, lintel and "
+                                "side strips vanilla uses (windowTrimBottom, windowTrim).",
+                        cells=bare.get("windows", [])))
     return out
 
 
@@ -813,9 +1097,11 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     t = tier if tier is not None else int(props.get("DifficultyTier", "0") or 0)
     m = measure(cfg, base)
     g = m.pop("_grid")
+    bare = m.pop("_bare")
     band = vanilla_band(cfg, t, refresh)
     findings = list(m["findings"])
     s = m["stats"]
+    findings += _detail_findings(cfg, s, band, t, props, bare)
     g_stats, g_find, gates = _gates(g, _trigger_records(g))
     s.update(g_stats)
     findings += g_find
@@ -833,6 +1119,20 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                          "back office or storeroom, a room behind a door a key rack or switch elsewhere opens, "
                                          "an attic or basement reached by a hatch, or a hidden room behind a breakable wall.",
                                  cells=[tuple(loot["at"])]))
+    volume = _loot_volume(props, loot) if loot else None
+    if loot:
+        loot["sleeper_volume"] = volume
+    if volume and volume.get("volume") is not None and volume["outside_room_pct"] > 30 and volume["wakes"] != "passive":
+        findings.append(dict(check="loot-volume-wider-than-room", severity="warn",
+                             message=f"The sleeper volume round the loot room (start {volume['box']['start']}, size "
+                                     f"{volume['box']['size']}) has {volume['outside_room_pct']}% of its floor area outside "
+                                     "the room. A volume wakes when a player steps into its box or makes a noise inside it, "
+                                     "so the loot room's sleepers wake from the corridor or antechamber, before the door. "
+                                     "Vanilla fits the box to the room (three in four loot rooms: nothing outside; nine in "
+                                     "ten: under 30%). Give the space outside its own volume, and make the loot room's "
+                                     "trigger=\"attack\" (they go for whoever steps in; 45% of vanilla loot rooms) or fire it "
+                                     "from a trigger_volume just inside the door (13%).",
+                             cells=[tuple(loot["at"])]))
     if not gates and t >= 2:
         findings.append(dict(check="no-gated-door", severity="info",
                              message="No door is opened by a key rack or switch. Vanilla gates one in about half of its "

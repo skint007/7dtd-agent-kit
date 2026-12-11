@@ -157,3 +157,190 @@ def test_gated_door_wiring_and_walk(kit, tmp_path):
     b.save(str(base))
     g = _Grid(cfg, base)
     assert "trigger-unwired" in {x["check"] for x in _gates(g, _trigger_records(g))[1]}
+
+
+def test_platform_rails_stand_on_the_outside(kit):
+    cfg, Builder, paint, f = kit
+    import shapes
+    b = _room(Builder, paint, sx=16, sz=16, sy=12)
+    # two wide against the west wall (x 1..2), six long, the wall side and the south end of column 1 open
+    missing = f.platform(b, 1, 2, 4, 9, 6, open_edges=[(1, z, "west") for z in range(4, 10)] + [(1, 4, "south")])
+    assert missing == []
+    for z in range(5, 9):
+        assert b.name(1, 6, z) == f.WALK                                  # nothing between the two columns
+        assert b.name(2, 6, z) == f.WALK_SINGLE and shapes.edges(b.name(2, 6, z), b.rot(2, 6, z)) == {"east"}
+    assert shapes.edges(b.name(2, 6, 4), b.rot(2, 6, 4)) == {"east", "south"}
+    assert shapes.edges(b.name(2, 6, 9), b.rot(2, 6, 9)) == {"east", "north"}
+    assert shapes.edges(b.name(1, 6, 9), b.rot(1, 6, 9)) == {"north"}
+    for x in (1, 2):                                                       # no rail anywhere between two plates
+        for z in range(4, 10):
+            for side in shapes.edges(b.name(x, 6, z), b.rot(x, 6, z)):
+                dx, dz = f.STEP[side]
+                assert not b.name(x + dx, 6, z + dz).startswith("corrugatedMetalShapes:catwalk")
+    # one wide: both long edges railed with the two-rail piece, the dead end closed with a rail-only block beyond it
+    c = _room(Builder, paint, sx=16, sz=16, sy=12)
+    assert f.platform(c, 6, 6, 4, 8, 6, open_edges=[(6, 4, "south")]) == []
+    assert c.name(6, 6, 6) == f.WALK_RAIL and shapes.edges(c.name(6, 6, 6), c.rot(6, 6, 6)) == {"east", "west"}
+    assert len(shapes.edges(c.name(6, 6, 8), c.rot(6, 6, 8))) == 2
+    beyond = [(dx, dz) for dx, dz in ((1, 0), (-1, 0), (0, 1)) if c.name(6 + dx, 6, 8 + dz) == f.RAIL_ONLY]
+    assert len(beyond) == 1
+    dx, dz = beyond[0]
+    assert shapes.edges(f.RAIL_ONLY, c.rot(6 + dx, 6, 8 + dz)) == {f.OPPOSITE[{(1, 0): "east", (-1, 0): "west", (0, 1): "north"}[beyond[0]]]}
+
+
+def test_walkthrough_mistakes_are_flagged(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint, sx=16, sz=16, sy=12)
+    for z in range(4, 9):                                  # the first library's fire escape: two-rail plates on the outside
+        b.put(1, 6, z, f.WALK)
+        b.put(2, 6, z, f.WALK_RAIL, 3)
+    b.fill(8, 1, 8, 8, 3, 12, "brickShapes:cube")          # a wall with a chunk facing the wrong way at each end
+    for z, turn in ((7, 0), (13, 2)):
+        import shapes
+        good = shapes.rot_toward("brickDestroyed03", "north" if z == 7 else "south", "bottom")
+        for y in (1, 2):
+            b.put(8, y, z, "brickShapes:brickDestroyed03", (good + 2) % 4)
+    f.stair_flight(b, 12, 1, 3, "north", steps=3)
+    b.put(12, 2, 3, "rubbishDecor03", 0)                   # rubbish on the first step
+    b.put(5, 1, 0, "air")
+    b.put(5, 2, 0, "air")
+    b.put(5, 1, 0, "interiorDoorOldBrown", 0)
+    import fronts
+    turn = fronts.rot_back_to("signBulletinBoard01", "south")
+    # a two-wide board with its second half across the door, whichever way that half extends
+    x = next(x for x in (4, 6) if (5, 2, 1) in f.covered_cells(b, x, 2, 1, "signBulletinBoard01", turn))
+    b.put(x, 2, 1, "signBulletinBoard01", turn)
+    found = _findings(cfg, b, tmp_path, "mistakes")
+    assert {"rail-across-walkway", "wreck-facing-away", "debris-on-stairs", "hanging-over-door"} <= set(found)
+    assert len(found["rail-across-walkway"]["cells"]) == 5
+    good = _room(Builder, paint, sx=16, sz=16, sy=12)
+    f.platform(good, 1, 2, 4, 8, 6, open_edges=[(1, z, "west") for z in range(4, 9)])
+    good.fill(8, 1, 8, 8, 3, 12, "brickShapes:cube")
+    for z in (7, 13):
+        for y in (1, 2):
+            f.put_wreck(good, 8, y, z, "brickShapes:brickDestroyed03")
+    clean = _findings(cfg, good, tmp_path, "fixed")
+    assert not {"rail-across-walkway", "wreck-facing-away", "debris-on-stairs", "hanging-over-door"} & set(clean)
+
+
+def test_loot_volume_and_sleeper_triggers(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi.analyze import xml_props
+    from sdtdkit.poi.design import _loot_volume
+    b = _room(Builder, paint)
+    b.sleeper_volume(1, 1, 1, 14, 4, 6, "GroupGenericZombie", 1, 1, trigger="active", label="corridor")
+    b.sleeper_volume(1, 1, 8, 14, 4, 14, "GroupZomBadass", 2, 2, trigger="trigger", triggered_by=(3,), boss=True)
+    b.trigger_volume(6, 1, 8, 8, 3, 8, fires=(3,))
+    base = tmp_path / "volumes"
+    b.save(str(base))
+    props = xml_props(base)
+    assert props["SleeperVolumeFlags"] == "0,3" and props["SleeperVolumeTriggeredBy"].split("#") == [" ", "3"]
+    assert props["TriggerVolumeStart"] == "6, 1, 8" and props["TriggerVolumeSize"] == "3, 3, 1" and props["TriggerVolumeTriggers"] == "3"
+    loot = dict(at=(7, 1, 12), extent=dict(x=(1, 14), z=(8, 14), y=1))
+    tight = _loot_volume(props, loot)
+    assert tight["wakes"] == "trigger" and tight["fired_by_channel"] and tight["outside_room_pct"] == 0
+    wide = Builder(16, 10, 16)
+    wide.sleeper_volume(1, 1, 1, 14, 4, 14, "GroupZomBadass", 2, 2, trigger="attack")
+    wide.save(str(tmp_path / "wide"))
+    spill = _loot_volume(xml_props(tmp_path / "wide"), loot)
+    assert spill["wakes"] == "attack" and spill["outside_room_pct"] == 43          # rows z 1..6 of 14 lie before the room
+    assert _loot_volume(props, dict(loot, at=(7, 8, 12)))["volume"] is None
+
+
+def test_tidy_only_removes_and_turns(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import fronts
+    b = _room(Builder, paint, sx=16, sz=16, sy=12)
+    f.stair_flight(b, 12, 1, 3, "north", steps=3)
+    b.put(12, 2, 3, "rubbishDecor03", 0)                   # on a step
+    b.put(12, 1, 2, "newspaperDecor01", 0)                 # at the foot of the flight
+    b.put(6, 1, 9, "garbage_decor1", 0)                    # in the open: stays
+    b.put(5, 1, 0, "air")
+    b.put(5, 2, 0, "air")
+    b.put(5, 1, 0, "interiorDoorOldBrown", 0)
+    turn = fronts.rot_back_to("signBulletinBoard01", "south")
+    x = next(x for x in (4, 6) if (5, 2, 1) in f.covered_cells(b, x, 2, 1, "signBulletinBoard01", turn))
+    b.put(x, 2, 1, "signBulletinBoard01", turn)            # one half across the door
+    b.put(10, 2, 1, "pictureSmallRandomHelper", fronts.rot_back_to("pictureSmallRandomHelper", "south"))   # on wall: stays
+    b.fill(8, 1, 8, 8, 3, 12, "brickShapes:cube")
+    import shapes
+    wrong = (shapes.rot_toward("brickDestroyed03", "north", "bottom") + 2) % 4
+    b.put(8, 1, 7, "brickShapes:brickDestroyed03", wrong, paint(64))
+    before = int((b.blocks != 0).sum())
+    done = f.tidy(b)
+    assert sorted(done["junk_off_steps"]) == [(12, 1, 2), (12, 2, 3)] and done["hangings_removed"] == [(x, 2, 1)]
+    assert done["wreckage_turned"] == 1 and b.rot(8, 1, 7) != wrong and int(b.textures[7, 1, 8]) == paint(64)
+    assert b.name(6, 1, 9) == "garbage_decor1" and b.name(10, 2, 1) == "pictureSmallRandomHelper"
+    assert int((b.blocks != 0).sum()) == before - 3        # two pieces of junk and the board: nothing else left
+    assert f.tidy(b) == {"junk_off_steps": [], "hangings_removed": [], "hangings_moved": [], "doors_cleared": [],
+                         "wreckage_turned": 0}
+    found = _findings(cfg, b, tmp_path, "tidied")
+    assert not {"wreck-facing-away", "debris-on-stairs", "hanging-over-door"} & set(found)
+
+
+def test_put_is_all_or_nothing(kit):
+    cfg, Builder, paint, f = kit
+    import fronts
+    b = _room(Builder, paint)
+    turn = fronts.rot_back_to("signBulletinBoard01", "south")
+    cells = f.covered_cells(b, 1, 2, 1, "signBulletinBoard01", turn)
+    x = 1 if (0, 2, 1) in cells else 14                    # the corner where its second half lands in the side wall
+    before = b.blocks.copy()
+    with pytest.raises(ValueError):
+        b.put(x, 2, 1, "signBulletinBoard01", turn)
+    assert (b.blocks == before).all() and b.is_air(x, 2, 1) and not b.children_of.get((x, 2, 1))
+    b.put(5, 2, 1, "signBulletinBoard01", turn)             # where it fits: both halves taken
+    assert len(b.children_of[(5, 2, 1)]) == 1 and b.name(*b.children_of[(5, 2, 1)][0]) == "child"
+    b.put(5, 2, 1, "signBulletinBoard02", turn)             # replacing it in place reuses its own second cell
+    assert b.name(5, 2, 1) == "signBulletinBoard02" and len(b.children_of[(5, 2, 1)]) == 1
+    with pytest.raises(ValueError):
+        b.put(5, 9, 1, "interiorDoorOldBrown", 0)           # a two-high door under the prefab's top edge
+    assert b.is_air(5, 9, 1)
+
+
+def test_stair_openings_doors_and_pictures(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import fronts
+    import shapes
+    b = _room(Builder, paint, sx=16, sz=16, sy=12)
+    b.fill(1, 5, 1, 14, 5, 14, "concreteShapes:cube")      # an upper floor
+    f.stair_flight(b, 6, 1, 3, "north", steps=5, width=2)  # climbs to it, cutting a hole in the slab
+    hole = [(x, z) for x in range(1, 15) for z in range(1, 15) if b.is_air(x, 5, z)]
+    assert hole and all(b.is_air(x, 6, z) for x, z in hole)
+    rails = 0
+    for x, z in hole:                                      # every edge of the hole that has floor beyond it is railed
+        for side, (dx, dz) in f.STEP.items():
+            n = (x + dx, z + dz)
+            if n in hole or not f.solid(b, n[0], 5, n[1]):
+                continue
+            if f.is_step(b.name(n[0], 5, n[1])):           # the top step: the one way in
+                assert b.is_air(n[0], 6, n[1])
+                continue
+            assert f.OPPOSITE[side] in shapes.edges(b.name(n[0], 6, n[1]), b.rot(n[0], 6, n[1])), (x, z, side)
+            rails += 1
+    assert rails >= 6
+    assert "stair-opening-part-railed" not in _findings(cfg, b, tmp_path, "railed")
+    edge = next((x + dx, z + dz) for x, z in hole for dx, dz in f.STEP.values() if "RailOnly" in b.name(x + dx, 6, z + dz))
+    b.put(edge[0], 6, edge[1], "air")                      # take one rail away: now it stops part way round
+    assert "stair-opening-part-railed" in _findings(cfg, b, tmp_path, "gap")
+
+    c = _room(Builder, paint)
+    for y in (2, 3):
+        c.put(8, y, 0, "woodShapes:window01", 0)           # a window in the south wall
+    assert not f.hang(c, 7, 2, 1, "pictureSmallRandomHelper", "south")     # hard against its frame
+    assert not f.hang(c, 9, 2, 1, "pictureSmallRandomHelper", "south")
+    assert f.hang(c, 4, 2, 1, "pictureSmallRandomHelper", "south")
+    c.put(9, 2, 1, "pictureSmallRandomHelper", fronts.rot_back_to("pictureSmallRandomHelper", "south"))   # as a script would
+    c.put(12, 1, 0, "air")
+    c.put(12, 2, 0, "air")
+    c.put(12, 1, 0, "interiorDoorOldBrown", 0)
+    c.put(12, 1, 1, "cntFileCabinetTallBrownRandomLootHelper", fronts.rot_back_to("cntFileCabinetTallBrownRandomLootHelper", "south"))
+    assert [d for d, _ in f.blocked_doors(c)] == [(12, 1, 0)]
+    found = _findings(cfg, c, tmp_path, "parked")
+    assert "door-blocked" in found and found["door-blocked"]["cells"] == [(12, 1, 0)]
+    done = f.tidy(c)
+    assert done["doors_cleared"][0][0] == (12, 1, 1) and c.is_air(12, 1, 1) and f.blocked_doors(c) == []
+    assert [old for old, _new in done["hangings_moved"]] == [(9, 2, 1)]
+    new = done["hangings_moved"][0][1]
+    assert c.name(*new) == "pictureSmallRandomHelper" and abs(new[0] - 8) >= 2 and abs(new[0] - 12) >= 2
+    assert "door-blocked" not in _findings(cfg, c, tmp_path, "cleared")

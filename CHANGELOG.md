@@ -9,6 +9,55 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.3.0 (2026-12-11)
+
+- POIs stop being boxes of cubes. Under half of a vanilla POI's structure is a plain cube (median 46%); the first
+  scripted POIs ran 50-90%. The kit now measures every vanilla POI and gives an agent what it found:
+  `7dtd-kit poi palette <theme>` lists the materials, shapes, paints and props vanilla uses in each part of a
+  building (outside walls and their top and bottom courses, inside walls at floor and ceiling, floors, ceilings,
+  roofs, the lot) for residential, commercial, industrial and six other themes.
+- `7dtd-kit poi shape <name>` describes any of the game's ~2,500 block shapes from its mesh (size, where it sits
+  in its cell), how vanilla uses it and the rotation for each usual placement; `poi shapes` lists them by use,
+  category or part of a building; `poi examples <block> --render x.png` shows one in a vanilla POI. Build
+  scripts get `shapes.rot_toward(name, *sides)` / `shapes.rot_facing(name, side)`, which solve a shape's rotation
+  from its geometry instead of leaving it to trial and error.
+- New `details.py` helpers for build scripts: `window_trim`, `trim_windows` (every window at once), `baseboard`, `crown`, `course` (plinths, cornices),
+  `parapet`, `gable_roof`, `put_toward`, `put_facing`. `Builder.stamp(part, x, y, z, turns)` copies in one of the
+  game's ~600 ready-made parts (porches, sheds, rooftop clutter, signs, fences); `7dtd-kit poi parts` lists them.
+- `poi design` grades detail: `mostly-plain-cubes`, `few-shapes`, one `plain-<part>` finding per part of the
+  building plainer than nine in ten vanilla POIs of the tier (each names what vanilla puts there) and
+  `windows-unframed`. Its vanilla band is re-measured once per tier after updating (about half a minute).
+- Fixes from the first in-game walk of a scripted POI, each with a `poi design` check so the next build is told:
+  `furnish.platform` put a rail down the middle of two-wide catwalks (`catwalkV2Rail` has two rails; plates are
+  now chosen by where their rails stand, `rail-across-walkway`); wreckage got random rotations
+  (`furnish.put_wreck` / `settle_wreckage` turn each piece so its faces agree with what it touches: tall end on
+  the standing wall, broken end to the gap, no two pieces in a row repeating an outline; `shapes.fit`,
+  `wreck-facing-away`); floor junk landed on stairs (`debris-on-stairs`); two-wide hangings crossed doors
+  (`furnish.hang`, `hanging-over-door`). `furnish.tidy(b)` applies all of these to a finished build.
+- `Builder.put` is all or nothing. When a two-cell block's second half had no room it raised, but had already
+  written the first half; a script that caught the error kept it, and in game the missing half replaced the
+  block in its cell: one-block holes in walls beside wide pictures and boards. Rebuild POIs made with earlier
+  kits; `poi design` reports `multiblock-overlaps` on them.
+- From the second walk: `furnish.rail_opening` rails a stairwell hole on every side but the top step's and
+  `stair_flight` uses it; `furnish.hang` keeps hangings a cell clear of window and door frames and `tidy` slides
+  the ones that aren't to the middle of their wall; `furnish.blocked_doors` finds furniture parked across a door
+  and `tidy` clears it. New findings: `hanging-beside-opening`, `door-blocked`, `stair-opening-part-railed`.
+- Sleeper volumes: `Builder.sleeper_volume(trigger="attack" | "active" | "passive" | "wander" | "trigger",
+  triggered_by=(channel,))` and `Builder.trigger_volume`. `poi design` flags `loot-volume-wider-than-room`, a loot
+  room whose volume reaches into the corridor and so wakes before the player gets to the door.
+- AgentBridge 0.1.1: `prefab_place` clears the world's trees and rocks from the lot (they grew through the floors
+  of placed buildings) and warns when the lot's chunks already exist, in which case the prefab is not stamped.
+  Reinstall it where you test (`7dtd-kit server start` does for instances; `bridge install --to client`).
+- `poi design` no longer counts window trim, sills, blinds and curtains as windows when it works out the share
+  of broken or boarded ones. Vanilla frames most windows, so its band was too low: tier 3 is a median of 32%
+  broken or boarded (p25 15%), not 20%.
+- Renders no longer show black wedges and tabs along crown moulding, window sills and other trim. The renderer
+  now follows the game's rule for which faces of a shape a neighbour hides (`BlockShapeNew.isRenderFace`), so the
+  end caps between pieces of a run are dropped as they are in game.
+- Prefabs saved in older formats (a third of the game's parts, 16 POIs) and id maps with a stale tail now load.
+- MCP: `poi_palette`, `poi_shape`, `poi_shapes`, `poi_examples`, `poi_parts`. Reinstall the skill
+  (`7dtd-kit install-skill ...`) to get the new POI design reference.
+
 ## 0.2.1 (2026-12-10)
 
 - Vehicles face the right way: `poi facing`, `furnish.face` / `back_to` and `fronts.rot_facing` had every car,
