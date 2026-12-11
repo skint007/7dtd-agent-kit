@@ -1,6 +1,7 @@
 """Building blocks for a POI made with prefab_builder.Builder: furniture placed the way vanilla places it, stairs
-that don't need a jump, fire escapes, smashed walls, knocked-out and boarded windows, doors a key rack or switch
-opens, room dressing, and a route walker that proves the intended path works and the shortcuts don't.
+that don't need a jump, fire escapes with their rails on the outside, smashed walls whose wreckage leans on what
+still stands, knocked-out and boarded windows, doors a key rack or switch opens, room dressing that keeps stairs
+and doors clear, and a route walker that proves the intended path works and the shortcuts don't.
 
 Every convention here was measured on v3.4 vanilla POIs (see the skill's references/poi-design.md). Coordinates
 are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "west".
@@ -14,11 +15,15 @@ are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "we
     f.stair_flight(b, 5, 4, 9, "north", steps=6, width=2, rail="right")
     f.dress_room(b, rng, 5, 13, 8, 15, 4)
     f.gated_door(b, door=(9, 15, 25), source=(13, 16, 11), back="east", index=2)
+    f.tidy(b)                                             # junk off the stairs, hangings off the doors, wreckage turned
     seen = f.walk(b, start, gates={(9, 15, 25): (13, 16, 11)})
 """
 from collections import deque
 
+import numpy as np
+
 import fronts
+import shapes
 from fronts import UnknownFront  # noqa: F401  (re-exported for scripts)
 from prefab_builder import BACK_TO, FACING, paint  # noqa: F401  (BACK_TO / FACING only hold for north-facing props)
 
@@ -26,15 +31,16 @@ STEP = {"north": (0, 1), "east": (1, 0), "south": (0, -1), "west": (-1, 0)}
 OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
 CLIMB_ROT = {"south": 0, "west": 1, "north": 2, "east": 3}      # block stairs: rotation r climbs this way
 DESK_ROT = {"north": 0, "east": 1, "south": 2, "west": 3}       # desk rotation whose open (sitting) side faces that way
-EDGE_ROT = {"south": 0, "west": 1, "north": 2, "east": 3}       # rails: rotation r puts the rail on this edge
-CORNER_ROT = {frozenset(("south", "east")): 0, frozenset(("west", "south")): 1,
-              frozenset(("north", "west")): 2, frozenset(("east", "north")): 3}
 
 STAIR = "concreteShapes:stairsFilledVerticalUV"                 # vanilla's solid stair; sits on a cube without a notch
 STAIR_RAIL = {"right": "concreteShapes:stairsFilledRailingMetalRight", "left": "concreteShapes:stairsFilledRailingMetalLeft"}
-THIN_STAIR = "corrugatedMetalShapes:stairsRailingMetal"        # fire-escape stair, 1x2x1, rail on the right climbing
-WALK, WALK_RAIL, WALK_CORNER = ("corrugatedMetalShapes:catwalkV2", "corrugatedMetalShapes:catwalkV2Rail",
-                                "corrugatedMetalShapes:catwalkV2RailCorner")
+THIN_STAIR = "corrugatedMetalShapes:stairsRailingMetal"        # fire-escape stair, 1x2x1, a rail on both sides
+# Catwalk plates by where their rails stand (shapes.edges): none, one edge, both long edges, two edges that meet.
+# catwalkV2Rail is the two-rail piece, not a one-rail one: used along a platform's outer edge it puts a second
+# rail down the middle of the walkway.
+WALK, WALK_SINGLE, WALK_RAIL, WALK_CORNER = ("corrugatedMetalShapes:catwalkV2", "corrugatedMetalShapes:catwalkV2RailSingle",
+                                             "corrugatedMetalShapes:catwalkV2Rail", "corrugatedMetalShapes:catwalkV2RailCorner")
+RAIL_ONLY = "corrugatedMetalShapes:catwalkV2RailOnly"          # a rail and nothing else, on one edge of its own cell
 HALF_WRECK = ("concreteHalfDestroyed05Left", "concreteHalfDestroyed05Right", "concreteHalfDestroyed06",
               "concreteHalfDestroyed07Left", "concreteHalfDestroyed07Right", "concreteHalfDestroyed08")
 BRICK_WRECK = tuple(f"brickShapes:brickDestroyed0{i}" for i in range(1, 6))
@@ -55,9 +61,156 @@ def solid(b, x, y, z):
     return n not in ("air", "child") and b.game.props(n).get("Shape") != "ModelEntity"
 
 
+def is_step(name):
+    """Stairs, ramps and catwalks: things people walk up or along, where junk underfoot gets in the way."""
+    n = name.lower()
+    if "railonly" in n or "railing" in n and "stairs" not in n:
+        return False                                     # a rail on its own is not something you walk on
+    return "stairs" in n or "ramp" in n or "catwalk" in n or "ladder" in n
+
+
 def free_floor(b, x, y, z):
     """Two empty cells with something solid under them."""
     return b.is_air(x, y, z) and b.is_air(x, y + 1, z) and solid(b, x, y - 1, z)
+
+
+def clear_of_steps(b, x, y, z):
+    """False on a stair, a ramp or a catwalk, and on the floor cell at the head or foot of one: the cells a
+    player has to pass through. Floor junk there catches feet (a player reported being stopped by rubbish on a
+    stair's top step), and vanilla keeps its stairs clear."""
+    if is_step(b.name(x, y - 1, z)):
+        return False
+    return not any(is_step(b.name(x + dx, yy, z + dz)) for dx, dz in STEP.values() for yy in (y - 1, y))
+
+
+def covered_cells(b, x, y, z, name, rot):
+    """Every cell a block takes up at a rotation: its own and those of its other halves."""
+    return [(x, y, z)] + b.other_cells(x, y, z, name, rot)
+
+
+def plain_wall(b, x, y, z):
+    """A wall block with nothing in it: not a window, a door or a gap."""
+    n = b.name(x, y, z)
+    return b.inb(x, y, z) and solid(b, x, y, z) and "window" not in n.lower() and "oor" not in n
+
+
+def hang(b, x, y, z, name, side, tex=0, clear=1):
+    """Hang a picture, poster, board or clock on the wall on `side` of the cell. Refuses (returns False) unless
+    every cell it covers is empty and has plain wall behind it, and the wall stays plain for `clear` cells past
+    each end: a two-wide board with one half across a door, or a painting jammed against a window frame, is the
+    mistake this stops. (A room corner is fine; an opening is not.)"""
+    rot = fronts.rot_back_to(name, side)
+    dx, dz = STEP[side]
+    cells = covered_cells(b, x, y, z, name, rot)
+    for cx, cy, cz in cells:
+        if not b.inb(cx, cy, cz) or not b.is_air(cx, cy, cz) or not plain_wall(b, cx + dx, cy, cz + dz):
+            return False
+    ax, az = abs(dz), abs(dx)                                 # one step along the wall
+    for cx, cy, cz in cells:
+        for k in range(1, clear + 1):
+            for sgn in (1, -1):
+                ex, ez = cx + sgn * k * ax, cz + sgn * k * az
+                if (ex, cy, ez) in cells or solid(b, ex, cy, ez):     # still under the hanging, or the corner wall
+                    continue
+                if not plain_wall(b, ex + dx, cy, ez + dz):
+                    return False
+    b.put(x, y, z, name, rot, tex)
+    return True
+
+
+def _roomy(b, x, y, z, limit=12):
+    """At least `limit` floor cells can be walked from here without passing a door: a room, not a closet."""
+    seen, todo = {(x, z)}, [(x, z)]
+    while todo and len(seen) < limit:
+        cx, cz = todo.pop()
+        for dx, dz in STEP.values():
+            c = (cx + dx, cz + dz)
+            if c not in seen and b.inb(c[0], y, c[1]) and b.is_air(c[0], y, c[1]) and b.is_air(c[0], y + 1, c[1]):
+                seen.add(c)
+                todo.append(c)
+    return len(seen) >= limit
+
+
+def blocked_doors(b):
+    """[(door cell, [cells of furniture in its way])] for doors with furniture standing in the cell right in front
+    of or behind them, on a side that opens into a room. Rubble and wreckage don't count (a choked doorway is a
+    set piece), nor does a shelf in a closet behind its door."""
+    out = []
+    for z, y, x in (tuple(int(v) for v in c) for c in np.argwhere(b.blocks != 0)):
+        n = b.name(x, y, z)
+        if b.game.props(n).get("BlockTag") != "Door" or n.startswith("cnt") or (b.game.multidim(n) or (1, 1, 1))[1] != 2:
+            continue                                       # two-high blocks the game tags Door; armoires are too, hence cnt
+        floor = [c for c in [(x, y, z)] + b.children_of.get((x, y, z), []) if c[1] == y]
+        xs, zs = [c[0] for c in floor], [c[2] for c in floor]
+
+        def wall(cx, cz):                                  # wall or frame, not a cabinet standing in the way
+            return solid(b, cx, y, cz) and not b.name(cx, y, cz).startswith("cnt")
+        in_x = wall(min(xs) - 1, z) and wall(max(xs) + 1, z)
+        in_z = wall(x, min(zs) - 1) and wall(x, max(zs) + 1)
+        along_x = len(set(xs)) > 1 or len(set(zs)) == 1 and (in_x or not in_z and b.rot(x, y, z) % 2 == 0)
+        in_way = []
+        for dx, dz in ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0)):
+            for cx, cy, cz in floor:
+                c = (cx + dx, cy, cz + dz)
+                if not b.inb(*c):
+                    continue
+                c = b.reserved.get(c, c)
+                m = b.name(*c)
+                furniture = b.game.props(m).get("Shape") == "ModelEntity" or m.startswith("cnt")
+                collide = b.game.props(m).get("Collide")   # a flat tyre or a rug is walked over
+                mounted = m.startswith(HANGINGS + KEY_RACKS + SWITCHES + ("pushButton", "light", "recessedLight", "sign"))
+                if (furniture and m != "air" and (collide is None or "movement" in collide) and not m.startswith(FLOOR_DECOR + ("sleeper", "infestedSleeper", "rubble"))
+                        and b.game.props(m).get("Class") not in ("Sleeper", "Light") and c not in in_way
+                        and ("oor" not in m or m.startswith("cnt") and b.game.props(m).get("BlockTag") == "Door")   # an armoire
+                        and not mounted and c not in b.triggers and _roomy(b, *c)):
+                    in_way.append(c)
+        if in_way:
+            out.append(((x, y, z), in_way))
+    return out
+
+
+RAIL_PIECES = (RAIL_ONLY, "corrugatedMetalShapes:catwalkV2RailOnlyCorner", "corrugatedMetalShapes:catwalkV2RailOnlyDouble")
+
+
+def rail_opening(b, x0, x1, z0, z1, y):
+    """Rail off a hole in a floor (a stairwell): within the box, at walking level y, every edge between a cell
+    with no floor and a cell with floor gets a rail, standing on the floor cell's edge. The one edge left open is
+    where the top step meets the floor. Rails already standing out over the hole are taken away. Walls need
+    none. Returns the floor cells that got a rail."""
+    def is_rail(n):
+        return "RailOnly" in n
+    def no_floor(x, z):                                    # nothing there, or the rail half of a railed stair below
+        under = b.name(x, y - 1, z)
+        return under == "air" or under == "child" and is_step(b.name(*b.reserved[(x, y - 1, z)]))
+    hole = {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
+            if no_floor(x, z) and (b.is_air(x, y, z) or is_rail(b.name(x, y, z)))}
+    for x, z in hole:
+        if is_rail(b.name(x, y, z)):
+            b.put(x, y, z, "air")
+    want = {}
+    for x, z in hole:
+        for side, (dx, dz) in STEP.items():
+            n = (x + dx, z + dz)
+            below = b.name(n[0], y - 1, n[1])
+            if n in hole or not solid(b, n[0], y - 1, n[1]) or is_step(below):
+                continue                                   # more hole, no floor, or the top step: the way in
+            want.setdefault(n, set()).add(OPPOSITE[side])
+    done = []
+    for (x, z), edges in sorted(want.items()):
+        cur = b.name(x, y, z)
+        if is_rail(cur) and shapes.known(cur) and b.rot(x, y, z) < 4:
+            edges |= shapes.edges(cur, b.rot(x, y, z))
+        elif cur != "air" and not cur.startswith(FLOOR_DECOR):
+            continue                                       # a wall, furniture: nothing to rail (litter gives way)
+        for name in RAIL_PIECES:
+            try:
+                rot = shapes.rot_edges(name, edges)
+            except shapes.UnknownShape:
+                continue
+            b.put(x, y, z, name, rot)
+            done.append((x, y, z))
+            break
+    return done
 
 
 def put_if_free(b, x, y, z, name, rot=0):
@@ -148,20 +301,24 @@ def gated_door(b, door, source, back, index, source_name="keyRackWood01"):
 
 # ---- stairs and fire escapes ---------------------------------------------------------------------
 
-def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill="concreteShapes:cube", tex=0, headroom=3):
+def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill="concreteShapes:cube", tex=0, headroom=3,
+                 guard=True):
     """Solid stairs: the first step at (x, y, z), `width` columns to the right of the climbing direction, filled under
     with `fill`. Clears headroom (through the slab it ends in). rail: "left"/"right" railed stairs (1x2x1) on that
-    outer column; the top step stays plain so its rail doesn't poke through the floor. Returns the landing cell:
-    the floor block there must be at the top step's height (a stair at y leads onto a block at y)."""
+    outer column; the top step stays plain so its rail doesn't poke through the floor. guard: rail off the hole it
+    cut in the floor above on every side but the top step's (rail_opening); build the upper floor first. Returns
+    the landing cell: the floor block there must be at the top step's height (a stair at y leads onto a block at y)."""
     dx, dz = STEP[climb]
     rx, rz = dz, -dx                                  # to the right when climbing
     rot = CLIMB_ROT[climb]
+    cut = []
     for i in range(steps):
         for w in range(width):
             cx, cy, cz = x + dx * i + rx * w, y + i, z + dz * i + rz * w
             for h in range(1, headroom + 1):
                 if cy + h <= y + steps - 1 and b.name(cx, cy + h, cz) != "air":
                     b.put(cx, cy + h, cz, "air")
+                    cut.append((cx, cy + h, cz))
             side = "left" if w == 0 else "right" if w == width - 1 else None
             if width == 1:
                 side = rail
@@ -170,13 +327,17 @@ def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill=
             for fy in range(y, cy):
                 if b.is_air(cx, fy, cz):
                     b.put(cx, fy, cz, fill, 0, tex)
+    top = [c for c in cut if c[1] == y + steps - 1]       # the slab cells it opened: the hole in the floor above
+    if guard and top and y + steps < b.sy:                 # a flight up to the prefab's top layer has no room for rails
+        rail_opening(b, min(c[0] for c in top) - 1, max(c[0] for c in top) + 1, min(c[2] for c in top) - 1,
+                     max(c[2] for c in top) + 1, y + steps)
     return (x + dx * steps, y + steps - 1, z + dz * steps)
 
 
 def thin_flight(b, x, y, z, climb, steps, broken=()):
-    """Fire-escape stairs (rail on the right climbing, so climb with the open side on your right). Indices in
-    `broken` are left out: a snapped-off foot makes a flight you can drop down but not climb. Returns the landing
-    cell: a catwalk one above the top step's height."""
+    """Fire-escape stairs (a rail on both sides). Indices in `broken` are left out: a snapped-off foot makes a
+    flight you can drop down but not climb. Returns the landing cell: a catwalk one above the top step's
+    height."""
     dx, dz = STEP[climb]
     for i in range(steps):
         if i not in broken:
@@ -184,28 +345,202 @@ def thin_flight(b, x, y, z, climb, steps, broken=()):
     return (x + dx * steps, y + steps, z + dz * steps)
 
 
+def walk_piece(edges):
+    """(block, rotation) of the catwalk plate whose rails stand on exactly these edges of its cell, or None when
+    no single piece does (three or four edges)."""
+    for name in (WALK, WALK_SINGLE, WALK_RAIL, WALK_CORNER):
+        try:
+            return name, shapes.rot_edges(name, edges)
+        except shapes.UnknownShape:
+            continue
+    return None
+
+
 def platform(b, x0, x1, z0, z1, y, open_edges=()):
     """Catwalk (plate at the bottom of its cell: you walk in the cell itself), railed on every outer edge except
-    those listed in open_edges as (x, z, side) - where stairs arrive or leave, or the wall is. Uses the combined
-    catwalk+rail pieces so no rail floats."""
+    those listed in open_edges as (x, z, side) - where stairs arrive or leave, or the wall is. Each cell gets the
+    plate whose rails stand on exactly its outer edges (shapes.edges), so no rail lands between two cells of the
+    walkway. A cell with three or more outer edges (the end of a one-wide platform) takes the corner piece and a
+    rail-only block in the empty cell beyond its third edge. Returns the edges it could not rail."""
     skip = set(open_edges)
+    missing = []
     for x in range(x0, x1 + 1):
         for z in range(z0, z1 + 1):
-            edges = [s for s, on in (("west", x == x0), ("east", x == x1), ("south", z == z0), ("north", z == z1))
+            edges = [s for s, on in (("south", z == z0), ("west", x == x0), ("north", z == z1), ("east", x == x1))
                      if on and (x, z, s) not in skip]
-            if not edges:
-                b.put(x, y, z, WALK)
-            elif len(edges) == 1:
-                b.put(x, y, z, WALK_RAIL, EDGE_ROT[edges[0]])
-            else:
-                pair = frozenset(edges[:2])
-                b.put(x, y, z, WALK_CORNER, CORNER_ROT.get(pair, EDGE_ROT[edges[0]]))
+            extra = []
+            piece = walk_piece(edges)
+            if piece is None:                              # three or four outer edges: a corner, rail-only for the rest
+                keep = next([s, t] for s in edges for t in edges if t not in (s, OPPOSITE[s]))
+                extra = [s for s in edges if s not in keep]
+                piece = walk_piece(keep)
+            b.put(x, y, z, *piece)
+            for side in extra:
+                dx, dz = STEP[side]
+                if b.inb(x + dx, y, z + dz) and b.is_air(x + dx, y, z + dz):
+                    b.put(x + dx, y, z + dz, RAIL_ONLY, shapes.rot_edges(RAIL_ONLY, {OPPOSITE[side]}))
+                else:
+                    missing.append((x, z, side))
+    return missing
 
 
 # ---- damage set pieces ---------------------------------------------------------------------------
 
+def shows(b, x, y, z, side):
+    """(squares, weight) for shapes.fit: what the block in a cell shows on its `side` face, and how much a
+    mismatch with it costs. Air and props show nothing; a block the shapes table doesn't know counts as a cube."""
+    if not b.inb(x, y, z) or not solid(b, x, y, z):
+        return frozenset(), 1
+    name, rot = b.name(x, y, z), b.rot(x, y, z)
+    if not shapes.known(name) or rot >= 24:
+        return shapes.FULL_FACE, 2
+    return shapes.faces(name, rot)[side], 2
+
+
+def put_wreck(b, x, y, z, name, tex=0, toward=None):
+    """Put a destroyed shape (brickDestroyed03, concreteHalfDestroyed06...) turned so each of its faces agrees with
+    what it touches: its tall end against the wall that still stands, its broken end toward the gap or toward a
+    lower piece, its base on what carries it (shapes.fit). A random turn leaves chunks facing into the hole they
+    were broken out of, or two pieces in a row repeating the same outline like saw teeth. A Left / Right piece is
+    swapped for its mirror twin when that one fits better. toward: a side to keep a thin piece flat against (the
+    outer face of a thin wall or parapet). Returns the rotation.
+
+    Choose the pieces so the break steps down away from the standing wall: in vanilla the second piece of a run is
+    bigger than the first in only 8% of pairs, and never the same piece at the same turn."""
+    rot = 0
+    if shapes.known(name):
+        around = {side: shows(b, x + v[0], y + v[1], z + v[2], _OPPOSITE6[side]) for side, v in shapes.VEC.items()}
+        cost, rot = shapes.fit_cost(name, around, toward)
+        twin = name.replace("Left", "Right") if "Left" in name else name.replace("Right", "Left")
+        if twin != name and b.game.exists(twin) and shapes.known(twin):
+            # the pieces come in mirrored pairs (concreteHalfDestroyed05Left / Right): at the other end of a gap
+            # the mirror image is the one that fits upright
+            other, turn = shapes.fit_cost(twin, around, toward)
+            if other < cost:
+                name, rot = twin, turn
+    b.put(x, y, z, name, rot, tex)
+    return rot
+
+
+_OPPOSITE6 = {"top": "bottom", "bottom": "top", **OPPOSITE}
+WRECKAGE = ("Destroyed",)                 # brickDestroyed01, concreteDestroyed05, concreteHalfDestroyed06, plateDestroyed...
+
+
+def settle_wreckage(b, toward=None):
+    """Turn every destroyed piece already in the prefab so its faces agree with what stands round it (put_wreck),
+    keeping its paint. Pieces next to standing wall are settled first and the rest outward from them, twice over,
+    so a run of pieces lines up end to end. Run it once the damage is in. Full cubes with a damaged face
+    (cubeTrimDestroyed), windows, multi-block pieces and props that aren't shapes (a broken street light) are left
+    alone. toward:
+    {cell: side} for pieces that must keep their bulk on one side. Returns how many pieces it turned."""
+    toward = toward or {}
+    cells = {}
+    for z, y, x in (tuple(int(v) for v in c) for c in np.argwhere(b.blocks != 0)):
+        n = b.name(x, y, z)
+        if (any(w in n for w in WRECKAGE) and "window" not in n.lower() and "cubeTrim" not in n and shapes.known(n)
+                and not b.game.multidim(n)):               # a wide piece turned on the spot would land in its neighbours
+            cells[(x, y, z)] = n
+
+    def standing(c):                                       # intact blocks beside or under it
+        return sum(1 for v in shapes.VEC.values() if v[1] <= 0 and (c[0] + v[0], c[1] + v[1], c[2] + v[2]) not in cells
+                   and solid(b, c[0] + v[0], c[1] + v[1], c[2] + v[2]) and v != (0, -1, 0))
+    order, seen = [], set()
+    ring = sorted((c for c in cells if standing(c)), key=lambda c: (-standing(c), c))
+    while ring:
+        order += ring
+        seen.update(ring)
+        ring = sorted({(c[0] + dx, c[1], c[2] + dz) for c in ring for dx, dz in STEP.values()} & set(cells) - seen)
+    order += sorted(set(cells) - seen)
+    start = {c: (b.name(*c), b.rot(*c)) for c in cells}
+    for _ in range(2):
+        for c in order:
+            x, y, z = c
+            tex, damage = int(b.textures[z, y, x]), int(b.damage[z, y, x])
+            put_wreck(b, x, y, z, b.name(x, y, z), tex, toward.get(c))
+            b.damage[z, y, x] = damage
+    return sum(1 for c in cells if (b.name(*c), b.rot(*c)) != start[c])
+
+
+FLOOR_DECOR = ("garbage_decor", "newspaperDecor", "rubbishDecor", "bloodDecor", "glassBroken", "rubblePile", "paperDecor")
+# what tidy takes off doors and windows; not exit signs, which belong on a door frame
+HANGINGS = ("picture", "painting", "poster", "signPoster", "signBulletin", "wallClock", "wallMirror")
+
+
+def _recentre(b, x, y, z):
+    """Move a hanging that sits against a window or door frame to the middle of its stretch of plain wall, or as
+    near it as it fits. Returns the new cell, or None when it stays."""
+    n, rot, tex, damage = b.name(x, y, z), b.rot(x, y, z), int(b.textures[z, y, x]), int(b.damage[z, y, x])
+    meta = np.uint32(int(b.blocks[z, y, x]) & 0xBFE00000)   # a lit sign's bit and the like stay with it
+    back = fronts.back_at(n, rot)
+    dx, dz = STEP[back]
+    ax, az = abs(dz), abs(dx)
+
+    def kept(cx, cz):
+        b.damage[cz, y, cx] = damage
+        b.blocks[cz, y, cx] |= meta
+    b.put(x, y, z, "air")
+    if hang(b, x, y, z, n, back, tex):                     # already clear of every opening
+        kept(x, z)
+        return None
+    run = [(x, z)]
+    for sgn in (1, -1):
+        k = 1
+        while b.is_air(x + sgn * k * ax, y, z + sgn * k * az) and plain_wall(b, x + sgn * k * ax + dx, y, z + sgn * k * az + dz):
+            run.append((x + sgn * k * ax, z + sgn * k * az))
+            k += 1
+    mid = (sum(c[0] for c in run) / len(run), sum(c[1] for c in run) / len(run))
+    def hung(cx, cz):                                      # another hanging, or the second half of one
+        c = b.reserved.get((cx, y, cz), (cx, y, cz))
+        return b.inb(*c) and b.name(*c).startswith(HANGINGS)
+    for cx, cz in sorted(run, key=lambda c: (abs(c[0] - mid[0]) + abs(c[1] - mid[1]), c)):
+        near = any(hung(cx + i * ax, cz + i * az) for i in (-2, -1, 1, 2))
+        if not near and hang(b, cx, y, cz, n, back, tex):
+            kept(cx, cz)
+            return (cx, y, cz)
+    b.put(x, y, z, n, rot, tex)                            # nowhere better: leave it where it was
+    kept(x, z)
+    return None
+
+
+def tidy(b, toward=None, barricaded=()):
+    """A last pass over a finished build, for the mistakes players noticed walking scripted POIs: takes floor
+    junk off stairs, ramps and catwalks and the cells at their head and foot; takes down hangings that have a
+    door, a window or nothing behind any of their cells, and moves those jammed against a window or door frame to
+    the middle of their stretch of wall; removes furniture standing right in front of or behind a door (list the
+    door cells you barricaded on purpose in `barricaded`); turns every destroyed piece so its faces agree with what
+    it touches (settle_wreckage; toward: {cell: side} is passed on). It removes, turns and slides along a wall,
+    nothing else, so the rest of a seeded build stays as it was. Returns what it did; `7dtd-kit poi design` reports the same things on a prefab."""
+    junk, hangings, keep = [], [], []
+    for z, y, x in sorted(tuple(int(v) for v in c) for c in np.argwhere(b.blocks != 0)):
+        n = b.name(x, y, z)
+        if n in ("air", "child"):
+            continue
+        if n.startswith(FLOOR_DECOR) and not clear_of_steps(b, x, y, z):
+            junk.append((x, y, z))
+        elif n.startswith(HANGINGS) and b.rot(x, y, z) < 4:
+            back = fronts.back_at(n, b.rot(x, y, z))
+            if not back:
+                continue
+            dx, dz = STEP[back]
+            if all(plain_wall(b, cx + dx, cy, cz + dz) for cx, cy, cz in covered_cells(b, x, y, z, n, b.rot(x, y, z))):
+                keep.append((x, y, z))
+            else:
+                hangings.append((x, y, z))
+    for c in junk + hangings:
+        b.put(*c, "air")
+    cleared = []
+    for door, in_way in blocked_doors(b):
+        for c in () if door in barricaded else in_way:
+            if b.name(*c) not in ("air", "child"):
+                cleared.append((c, b.name(*c)))
+                b.put(*c, "air")
+    moved = [(c, to) for c in keep for to in [_recentre(b, *c)] if to]
+    return {"junk_off_steps": junk, "hangings_removed": hangings, "hangings_moved": moved, "doors_cleared": cleared,
+            "wreckage_turned": settle_wreckage(b, toward)}
+
+
 def scatter(b, rng, cells, y, n, names=FLOOR_RUBBLE):
-    cells = [c for c in cells if free_floor(b, c[0], y, c[1])]
+    cells = [c for c in cells if free_floor(b, c[0], y, c[1]) and clear_of_steps(b, c[0], y, c[1])]
     rng.shuffle(cells)
     for x, z in cells[:n]:
         b.put(x, y, z, rng.choice(names), rng.randrange(4))
@@ -219,13 +554,17 @@ def broken_wall(b, rng, along, fixed, a0, a1, y0, h=2, wreck=HALF_WRECK, wall_su
     for a in range(a0, a1 + 1):
         for y in range(y0, y0 + h):
             b.put(*cell(a, y), "air")
+    ragged = []
     for a in range(a0 - 1, a1 + 2):
         for y in range(y0, y0 + h + 1):
             if a0 <= a <= a1 and y < y0 + h:
                 continue
             c = cell(a, y)
             if b.name(*c).endswith(wall_suffix) and rng.random() < 0.8:
-                b.put(*c, rng.choice(wreck), rng.randrange(4))
+                ragged.append((c, rng.choice(wreck)))
+                b.put(*c, "air")
+    for c, name in ragged:                                 # once the whole edge is cut, so each piece leans on wall
+        put_wreck(b, *c, name)
     side = [(a, d) for a in range(a0 - 1, a1 + 2) for d in (-2, -1, 1, 2)]
     scatter(b, rng, [(a, fixed + d) if along == "x" else (fixed + d, a) for a, d in side], y0, 5)
 
@@ -239,7 +578,7 @@ def open_window(b, rng, x, y, z, outward, wall="brickShapes:cube", wall_tex=0, h
     for yy in range(y, y + height):
         for dx, dz in lateral:
             if b.name(x + dx, yy, z + dz) == wall and rng.random() < 0.7:
-                b.put(x + dx, yy, z + dz, rng.choice(BRICK_WRECK), rng.randrange(4), wall_tex)
+                put_wreck(b, x + dx, yy, z + dz, rng.choice(BRICK_WRECK), wall_tex)
     ox, oz = STEP[outward]
     if free_floor(b, x - ox, y, z - oz):
         b.put(x - ox, y, z - oz, rng.choice(("glassBroken_01", "glassBroken_02")), rng.randrange(4))
@@ -258,7 +597,8 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_s
     """Junk on the floor (garbage, papers, rubbish decals, blood, small rubble) and hangings at eye height on bare
     wall. Defaults land near vanilla tier 2-4 medians (4.6 debris and 5.6 wall decor per 100 floor cells) once
     set-piece rubble is counted; check with `7dtd-kit poi design`."""
-    cells = [(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1) if free_floor(b, x, y, z) and not by_door(b, x, y, z)]
+    cells = [(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
+             if free_floor(b, x, y, z) and not by_door(b, x, y, z) and clear_of_steps(b, x, y, z)]
     rng.shuffle(cells)
     for x, z in cells[:max(2, round(len(cells) * floor_rate))]:
         b.put(x, y, z, rng.choice(FLOOR_JUNK), rng.randrange(4))
@@ -275,12 +615,9 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_s
     for x, z, side in spots[:max(1, len(spots) // wall_every)]:
         if any(abs(x - ux) + abs(z - uz) < 3 for ux, uz in used):
             continue
-        try:
-            n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
-            b.put(x, hy, z, n, fronts.rot_back_to(n, side))
+        n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
+        if hang(b, x, hy, z, n, side):                    # False: a two-wide one that would cross a door or window
             used.add((x, z))
-        except ValueError:
-            pass                                          # a 2-wide hanging that doesn't fit here
 
 
 # ---- route walker --------------------------------------------------------------------------------

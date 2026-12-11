@@ -11,7 +11,9 @@ What it follows from the game (Assembly-CSharp v3.4):
                        (T B N W S E M); a vertex ends up at rot * (v - 0.5) + cell + 0.5
   BlockShapeModelEntity  prefab models sit at cell + (0.5, 0, 0.5) + rot * offset
   TextureAtlasBlocks   texture id -> slice of the ta_opaque texture array, tiled over blockw x blockh cells
-Not followed: face culling beyond solid-cube neighbours, terrain smoothing (terrain is drawn as cubes),
+  BlockShapeNew.isRenderFace  a face's letter (F P A C Y O H) says which neighbours hide it: the end caps of crown
+                       moulding (Y) go next to anything, a window sill's (P) next to another sill turned the same way
+Not followed: terrain smoothing (terrain is drawn as cubes),
 light sources, damage, and the tint on colour variants of model blocks.
 """
 import json
@@ -430,6 +432,45 @@ def main():
     def is_solid(x, y, z):
         return 0 <= x < p.sx and 0 <= y < top and 0 <= z < p.sz and solid[int(types[z, y, x])]
 
+    face_kind = {}      # block id -> {face index: its occlusion letter} (BlockShapeNew: the last letter of the mesh name)
+
+    def face_info(nb, face):
+        if nb not in face_kind:
+            faces = shape_model(props[nb]["Model"], model_offset(props[nb]))[1] if kind[nb] == "new" else []
+            face_kind[nb] = {f: next((c for c in reversed(occ) if c in "FPACYOHT"), "") for f, occ, *_ in faces if f < 6}
+        return face_kind[nb].get(face, "")
+
+    def hidden(bid, rot, letter, d, x, y, z):
+        """BlockShapeNew.isRenderFace: a shape's face is dropped next to certain neighbours, so a run of crown
+        moulding or window sills shows no end caps between its pieces. d: the face's direction in the world."""
+        nx, ny, nz = x + d[0], y + d[1], z + d[2]
+        if not (0 <= nx < p.sx and 0 <= ny < top and 0 <= nz < p.sz):
+            return False
+        raw = int(p.blocks[nz, ny, nx])
+        nb = int(types[nz, ny, nx])
+        if nb == 0 or raw & (1 << 30):                  # air, or the other half of a multi-block
+            return False
+        if letter == "Y":                               # RemoveIfAny
+            return True
+        nrot = (raw >> 16) & 0x1F
+        if letter == "O":                               # OwnFaces
+            return nb == bid
+        if letter == "H":                               # HideIfSame
+            return nb == bid and nrot == rot
+        if kind[nb] != "new" or nrot >= len(ROT):
+            return False
+        back = np.rint(ROT[nrot].T @ (-np.asarray(d, float))).astype(int)      # the neighbour's own face that looks back
+        theirs = face_info(nb, int(np.argmax((FACE_DIR == back).all(1))))
+        if letter == "A":                               # Remove
+            return theirs == "A"
+        if props[nb].get("Mesh", "opaque") != props[bid].get("Mesh", "opaque"):
+            return False
+        if letter == "P":                               # Part
+            return theirs == "F" or (theirs == "P" and nrot == rot and props[nb]["Model"] == props[bid]["Model"])
+        if letter == "C":                               # Continuous
+            return theirs == "F"
+        return False
+
     scene = Scene()
     tiles = {}
     drawn = 0
@@ -460,9 +501,11 @@ def main():
                 tex_ids = [int(t) if t.strip().isdigit() else tex_ids[0] for t in pr["ShapeAltTexture"].split(",")]
             paint = int(p.textures[z, y, x])
             for face, occ, v, uv, tris in faces:
-                if face < 6 and ("F" in occ or "P" in occ):
+                if face < 6:
                     d = np.rint(R @ FACE_DIR[face]).astype(int)
-                    if is_solid(x + d[0], y + d[1], z + d[2]):
+                    if ("F" in occ or "P" in occ) and is_solid(x + d[0], y + d[1], z + d[2]):
+                        continue
+                    if hidden(bid, rot, face_info(bid, face), d, x, y, z):
                         continue
                 w = (v - 0.5) @ R.T + cell + 0.5
                 tid = paints.get((paint >> (8 * face)) & 0xFF, 0) if face < 6 and mesh_name == "opaque" else 0

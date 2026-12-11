@@ -6,22 +6,27 @@ turns clockwise seen from above. Props do NOT share a front: most face north at 
 hold for those: rotation r puts the back on 0 south, 1 west, 2 north, 3 east), but toilets, ATMs, oldChair1, wall
 clocks and beds face south, booth benches east, corner couches have two backs. Use fronts.rot_facing /
 fronts.rot_back_to (or furnish.face / furnish.back_to), which look up each prop's own front. furnish.py holds the furniture, stair, fire-escape, damage and dressing helpers built on this;
-the skill's references/poi-design.md says how to use them.
+details.py the trim, mouldings, parapets and roofs (shape rotations come from shapes.py, never from a table here);
+Builder.stamp copies in one of the game's ready-made parts. The skill's references/poi-design.md says how to use them.
 """
+import os
 import struct
 from collections import defaultdict
 
 import numpy as np
 
-from tts import Prefab, write_nim, ROT_SHIFT, CHILD_MASK
-from gamedata import GameData
-from poi_edit import rotate
+from tts import Prefab, read_nim, write_nim, ROT_SHIFT, CHILD_MASK
+from gamedata import GAME, GameData
+from poi_edit import child_offset
 
 FACES = ("top", "bottom", "north", "west", "south", "east")   # paint byte order in the texture word
 DIRS = {"north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0), "top": (0, 1, 0), "bottom": (0, -1, 0)}
 # rotation that turns a NORTH-FACING block's back to the given side (sleepers, most shelves); props: see fronts.py
 BACK_TO = {"south": 0, "west": 1, "north": 2, "east": 3}
 FACING = {"north": 0, "east": 1, "south": 2, "west": 3}         # rotation that makes a block face that way
+
+
+SLEEPER_TRIGGER = {"active": 0, "passive": 1, "attack": 2, "trigger": 3, "wander": 4}   # the low bits of a volume's flags
 
 
 def paint(all=None, **faces):
@@ -48,6 +53,7 @@ class Builder:
         self.reserved = {}           # child cell -> parent cell
         self.children_of = {}        # parent cell -> [child cells]
         self.volumes = []
+        self.trigger_volumes = []    # (start, size, channels): a box that fires its channels when a player walks in
         self.triggers = {}           # cell -> (indices it fires, indices that fire it)
         self.props = []              # (name, value) top-level XML properties, in order
 
@@ -77,10 +83,25 @@ class Builder:
         return self.name(x, y, z) == "air"
 
     def put(self, x, y, z, name, rot=0, tex=0, damage=0):
+        """Put a block. A multi-block (a two-wide board, a door, a desk) also takes the cells of its other halves;
+        when one of those is taken or outside the prefab this raises ValueError and changes nothing. (It used to
+        write the parent first: a script that caught the error kept half a block, and in game the missing half
+        replaced whatever stood in its cell - a picture hung beside a corner knocked a hole in the wall.)"""
         assert self.inb(x, y, z), (x, y, z, name)
         cell = (x, y, z)
         if cell in self.reserved:
             raise ValueError(f"{name} at {cell} lands in the other half of {self.name(*self.reserved[cell])} at {self.reserved[cell]}")
+        kids = []
+        bid = 0
+        if name != "air":
+            bid = self._id(name)
+            freed = set(self.children_of.get(cell, ()))        # cells the block being replaced gives back
+            for c in self.other_cells(x, y, z, name, rot):
+                if not self.inb(*c):
+                    raise ValueError(f"{name} at {cell} rot {rot} reaches outside the prefab at {c}")
+                if not self.is_air(*c) and c not in freed:
+                    raise ValueError(f"{name} at {cell} rot {rot} needs {c} empty, holds {self.name(*c)}")
+                kids.append(c)
         if cell in self.children_of:          # replacing a multi-block parent frees its children
             for c in self.children_of.pop(cell):
                 del self.reserved[c]
@@ -90,28 +111,30 @@ class Builder:
             self.textures[z, y, x] = 0
             self.damage[z, y, x] = 0
             return
-        bid = self._id(name)
         self.blocks[z, y, x] = bid | (rot << ROT_SHIFT)
         self.density[z, y, x] = -128 if name.startswith("terr") else 127
         self.textures[z, y, x] = tex
         self.damage[z, y, x] = damage
-        dim = self.game.multidim(name)
-        if dim:
-            kids = []
-            for ox in range(-(dim[0] // 2), round(dim[0] / 2 + 0.1)):
-                for oy in range(dim[1]):
-                    for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
-                        if (ox, oy, oz) == (0, 0, 0):
-                            continue
-                        dx, dy, dz = rotate((ox, oy, oz), rot)
-                        c = (x + dx, y + dy, z + dz)
-                        assert self.inb(*c), f"{name} at {cell} rot {rot} reaches outside the prefab at {c}"
-                        if not self.is_air(*c):
-                            raise ValueError(f"{name} at {cell} rot {rot} needs {c} empty, holds {self.name(*c)}")
-                        kids.append(c)
+        if self.game.multidim(name):
             for c in kids:
                 self.reserved[c] = cell
             self.children_of[cell] = kids
+
+    def other_cells(self, x, y, z, name, rot):
+        """The cells a multi-block's other halves take when its parent is at (x, y, z): MultiBlockArray.Get, the
+        block's rotation applied to each offset and rounded (poi_edit.child_offset)."""
+        dim = self.game.multidim(name)
+        out = []
+        for ox in range(-(dim[0] // 2), round(dim[0] / 2 + 0.1)) if dim else ():
+            for oy in range(dim[1]):
+                for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
+                    if (ox, oy, oz) == (0, 0, 0):
+                        continue
+                    dx, dy, dz = child_offset((ox, oy, oz), rot)
+                    c = (x + dx, y + dy, z + dz)
+                    if (dx, dy, dz) != (0, 0, 0) and c not in out:      # two offsets can round onto one diagonal cell
+                        out.append(c)
+        return out
 
     def fill(self, x0, y0, z0, x1, y1, z1, name, rot=0, tex=0, only_air=False):
         for x in range(min(x0, x1), max(x0, x1) + 1):
@@ -123,6 +146,67 @@ class Builder:
 
     def clear(self, x0, y0, z0, x1, y1, z1):
         self.fill(x0, y0, z0, x1, y1, z1, "air")
+
+    def stamp(self, part, x, y, z, turns=0, replace=False):
+        """Copy a ready-made prefab into this one: a vanilla part ("part_porch_01", "part_greeble_rooftop_03";
+        list them with `7dtd-kit poi parts`) or any prefab base path. Its low corner lands on (x, y, z) after it
+        is turned clockwise (seen from above) by `turns` quarter turns; block rotations, paint, damage and
+        multi-block pieces turn with it. Cells that are already taken are kept unless replace=True.
+
+        Copies blocks only: a part's sleeper volumes and trigger wiring stay behind. Returns the size it took up
+        and what was placed and skipped, so the caller can check it fitted."""
+        import shapes
+        base = part
+        if not os.path.isfile(base + ".tts"):
+            for folder in ("Parts", "POIs"):
+                if os.path.isfile(f"{GAME}/Data/Prefabs/{folder}/{part}.tts"):
+                    base = f"{GAME}/Data/Prefabs/{folder}/{part}"
+        assert os.path.isfile(base + ".tts"), f"no prefab {part} (looked in the game's Parts and POIs folders)"
+        _, nim = read_nim(base + ".blocks.nim")
+        src = Prefab(base + ".tts")
+        k = turns % 4
+        corners = [shapes.turn_offset((cx, 0, cz), k) for cx in (0, src.sx - 1) for cz in (0, src.sz - 1)]
+        shift = (-min(c[0] for c in corners), -min(c[2] for c in corners))
+        size = (src.sz if k % 2 else src.sx, src.sy, src.sx if k % 2 else src.sz)
+        meta = np.uint32(0xBFE00000)                        # meta bits (locked, open, variants) and the decal flag ride along
+        placed, skipped, unknown = 0, [], set()
+        mine = set()                                       # cells this stamp has filled: replace never clears those
+        cells = np.argwhere(((src.blocks & 0xFFFF) != 0) & ((src.blocks & CHILD_MASK) == 0))
+        for sz_, sy_, sx_ in cells:
+            raw = int(src.blocks[sz_, sy_, sx_])
+            name = nim.get(raw & 0xFFFF, "")
+            if not name or name == "air":
+                continue
+            if not self.game.exists(name):
+                unknown.add(name)
+                continue
+            dx, _dy, dz = shapes.turn_offset((int(sx_), 0, int(sz_)), k)
+            c = (x + dx + shift[0], y + int(sy_), z + dz + shift[1])
+            rot = shapes.turn((raw >> ROT_SHIFT) & 0x1F, k)
+            if not self.inb(*c) or (not replace and not self.is_air(*c)):
+                skipped.append(c)
+                continue
+            if replace:                                    # make room for it and its other halves, once all of it fits
+                need = [c] + self.other_cells(*c, name, rot)
+                if not all(self.inb(*o) for o in need) or mine & set(need):      # two of the part's blocks overlap
+                    skipped.append(c)
+                    continue
+                for o in need:
+                    if self.name(*o) != "air":
+                        gone = self.reserved.get(o, o)
+                        self.put(*gone, "air")
+                        self.triggers.pop(gone, None)      # its wiring goes with it
+            try:
+                self.put(*c, name, rot, int(src.textures[sz_, sy_, sx_]), int(src.damage[sz_, sy_, sx_]))
+            except (ValueError, AssertionError):
+                skipped.append(c)
+                continue
+            self.blocks[c[2], c[1], c[0]] |= np.uint32(raw) & meta
+            self.density[c[2], c[1], c[0]] = src.density[sz_, sy_, sx_]
+            mine.update([c] + self.children_of.get(c, []))
+            placed += 1
+        return {"size": size, "placed": placed, "skipped": len(skipped), "skipped_cells": skipped[:12],
+                "unknown_blocks": sorted(unknown)}
 
     def set_paint(self, x, y, z, **faces):
         """Repaint some faces (world directions; blocks here are only painted at rotation 0)."""
@@ -159,11 +243,30 @@ class Builder:
         return bytes(out)
 
     # ---- volumes ----
-    def sleeper_volume(self, x0, y0, z0, x1, y1, z1, group, smin, smax, flags=0, priority=True, boss=False, label=""):
+    def sleeper_volume(self, x0, y0, z0, x1, y1, z1, group, smin, smax, flags=0, priority=True, boss=False, label="",
+                       trigger=None, triggered_by=()):
+        """A box of sleepers. The box is also what wakes them, so fit it to the room: a player stepping into it,
+        or a noise made inside it (a gunshot, a broken block), wakes the volume, wherever its sleepers lie. A box
+        that takes in the corridor outside a loot room wakes the loot room from the corridor.
+
+        trigger (SleeperVolume.ETriggerType): "active" they wake as players come close or make noise (the
+        default); "attack" they wake and go for the player the moment one steps into the box (vanilla's usual
+        loot room: 45% of them, 37% active); "passive" noise never wakes them; "wander" they wake and roam;
+        "trigger" with triggered_by=(channel,): they only appear when that channel fires - a trigger_volume the
+        player walks into, or a key rack / switch (13% of vanilla loot rooms)."""
         lo = (min(x0, x1), min(y0, y1), min(z0, z1))
         hi = (max(x0, x1), max(y0, y1), max(z0, z1))
+        if trigger is not None:
+            flags = (flags & ~7) | SLEEPER_TRIGGER[trigger]
         self.volumes.append(dict(start=lo, size=tuple(h - l + 1 for l, h in zip(lo, hi)), group=group, smin=smin, smax=smax,
-                                 flags=flags, priority=priority, boss=boss, label=label))
+                                 flags=flags, priority=priority, boss=boss, label=label, triggered_by=tuple(triggered_by)))
+
+    def trigger_volume(self, x0, y0, z0, x1, y1, z1, fires):
+        """A box that fires trigger channels (1-255) when a player walks into it: wakes sleeper volumes made with
+        triggered_by=(channel,), and anything else wired to the channel with Builder.trigger."""
+        lo = (min(x0, x1), min(y0, y1), min(z0, z1))
+        hi = (max(x0, x1), max(y0, y1), max(z0, z1))
+        self.trigger_volumes.append((lo, tuple(h - l + 1 for l, h in zip(lo, hi)), tuple(fires)))
 
     def sleepers_in(self, v):
         (x0, y0, z0), (sx, sy, sz) = v["start"], v["size"]
@@ -200,6 +303,13 @@ class Builder:
             L.append(f'  <property name="SleeperIsQuestExclude" value="{",".join("False" for _ in vs)}" />')
             L.append(f'  <property name="SleeperIsBossVolume" value="{",".join(str(v["boss"]) for v in vs)}" />')
             L.append(f'  <property name="SleeperVolumeFlags" value="{",".join("%x" % v["flags"] for v in vs)}" />')
+            fired = "#".join(",".join(str(c) for c in v.get("triggered_by", ())) or " " for v in vs)
+            L.append(f'  <property name="SleeperVolumeTriggeredBy" value="{fired}" />')
+        if self.trigger_volumes:
+            tv = self.trigger_volumes
+            L.append(f'  <property name="TriggerVolumeSize" value="{"#".join("%d, %d, %d" % size for _, size, _ in tv)}" />')
+            L.append(f'  <property name="TriggerVolumeStart" value="{"#".join("%d, %d, %d" % start for start, _, _ in tv)}" />')
+            L.append(f'  <property name="TriggerVolumeTriggers" value="{"#".join(",".join(str(c) for c in ch) for _, _, ch in tv)}" />')
         idx = self.indexed_blocks()
         if idx:
             L.append('  <property class="IndexedBlockOffsets">')

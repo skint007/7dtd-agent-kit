@@ -1,0 +1,262 @@
+"""Shapes, detail helpers, part stamping and the detail figures `poi design` grades, on tiny prefabs built in a
+temp folder. Needs a configured game install (block definitions); skipped without one."""
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from sdtdkit import config
+
+
+def _cfg():
+    try:
+        cfg = config.load()
+        from sdtdkit.poi.analyze import _game, _gamedata
+        _game(cfg)
+        _gamedata(cfg)            # sets SEVEN_DAYS_TO_DIE for the scripts
+        return cfg
+    except Exception as e:        # no install on this machine
+        pytest.skip(f"no game install configured: {e}")
+
+
+@pytest.fixture(scope="module")
+def kit():
+    cfg = _cfg()
+    from sdtdkit.poi import scripts
+    sys.path.insert(0, str(Path(scripts.__file__).parent))
+    import details
+    import shapes
+    from prefab_builder import Builder, paint
+    return cfg, Builder, paint, details, shapes
+
+
+def _box(Builder, paint, sx=14, sz=12, sy=12, wall="woodShapes:cube"):
+    """A one-room building on a slab: walls x 1..sx-2, z 1..sz-2, floor y 1, room y 2-4, ceiling y 5."""
+    b = Builder(sx, sy, sz)
+    b.props = [("PrefabSize", f"{sx}, {sy}, {sz}"), ("YOffset", "0"), ("DifficultyTier", "1"), ("Tags", "residential")]
+    b.fill(0, 0, 0, sx - 1, 0, sz - 1, "terrDirt")
+    b.fill(1, 1, 1, sx - 2, 1, sz - 2, wall, 0, paint(75))
+    for y in range(2, 5):
+        for x in range(1, sx - 1):
+            for z in range(1, sz - 1):
+                if x in (1, sx - 2) or z in (1, sz - 2):
+                    b.put(x, y, z, wall, 0, paint(48))
+    b.fill(1, 5, 1, sx - 2, 5, sz - 2, wall, 0, paint(62))
+    return b
+
+
+def _detail(cfg, b, tmp_path, name):
+    from sdtdkit.poi import catalog
+    base = tmp_path / name
+    b.save(str(base))
+    return catalog.detail(cfg, base)
+
+
+# --- shapes: rotations solved from geometry, checked against the ones vanilla uses ---------------------
+
+def test_rotation_tables_match_the_builder(kit):
+    import numpy as np
+    from poi_edit import rotate
+    shapes = kit[4]
+    assert len({m.tobytes() for m in shapes.ROT}) == 24
+    for r in range(24):
+        for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+            assert tuple(int(c) for c in shapes.ROT[r] @ np.array(v)) == tuple(rotate(v, r))
+
+
+def test_rot_toward_matches_vanilla(kit):
+    s = kit[4]
+    # abandoned_house_01's window, wall to the north: sill 2, lintel 6, strip west of it 6, east of it 2
+    assert s.rot_toward("windowTrimBottom", "north", "top") == 2
+    assert s.rot_toward("windowTrimBottom", "north", "bottom") == 6
+    assert s.rot_toward("windowTrim", "north", "east") == 6
+    assert s.rot_toward("woodShapes:windowTrim", "north", "west") == 2
+    # crown: rotation r has its wall on south, west, north, east (15,000 vanilla placements); corners likewise
+    assert [s.rot_toward("crown", side, "top") for side in ("south", "west", "north", "east")] == [0, 1, 2, 3]
+    assert s.rot_toward("crownInsideCorner", "south", "west", "top") == 0
+    assert s.rot_toward("crownInsideCorner", "north", "east", "top") == 2
+    # flat pieces: upright on the floor, upside down under the ceiling, lying against a wall
+    assert s.rot_toward("plate", "bottom") == 0 and s.rot_toward("plate", "top") in range(4, 8)
+    assert s.rot_toward("plate", "north") >= 8 and s.rot_toward("cubeHalf", "east") >= 8
+    for side in ("north", "east", "south", "west"):
+        assert s.lean("plate", s.rot_toward("plate", side)) @ __import__("numpy").array(s.VEC[side]) > 0.4
+
+
+def test_turn_composes(kit):
+    s = kit[4]
+    for r in range(28):
+        assert s.turn(r, 0) == r and s.turn(s.turn(s.turn(s.turn(r, 1), 1), 1), 1) == r
+        assert s.turn(s.turn(r, 1), 2) == s.turn(r, 3)
+    assert [s.turn(r, 1) for r in range(4)] == [1, 2, 3, 0]
+    assert s.turn_offset((1, 0, 0), 1) == (0, 0, -1)          # east -> south, clockwise from above
+
+
+# --- details ----------------------------------------------------------------------------------------
+
+def test_baseboard_and_crown(kit):
+    cfg, Builder, paint, d, s = kit
+    b = _box(Builder, paint)
+    b.put(4, 2, 1, "woodShapes:cube", 0, paint(48, north=50))           # drywall on the room side
+    base = d.baseboard(b, 2, 11, 2, 9, 2)
+    assert len(base) == 2 * 10 + 2 * 8
+    assert b.name(4, 2, 1) == "woodShapes:cubeBaseboard" and b.rot(4, 2, 1) == 0         # south wall faces north
+    assert b.rot(4, 2, 10) == 2 and b.rot(1, 2, 5) == 1 and b.rot(12, 2, 5) == 3
+    tex = int(b.textures[1, 2, 4])
+    assert (tex >> 16) & 0xFF == 50 and (tex >> 8) & 0xFF == 0          # room side kept, the board's slot cleared
+    # the east wall block is turned to rotation 3, so its own "north" slot now looks west, into the room
+    b2 = _box(Builder, paint)
+    b2.put(12, 2, 5, "woodShapes:cube", 0, paint(48, west=50))
+    d.baseboard(b2, 2, 11, 2, 9, 2)
+    assert (int(b2.textures[5, 2, 12]) >> 16) & 0xFF == 50
+    top = d.crown(b, 2, 11, 2, 9, 4)
+    assert len(top) == 2 * 10 + 2 * 8 - 4
+    assert b.name(2, 4, 2) == "woodShapes:crownInsideCorner" and b.rot(2, 4, 2) == 0     # walls south and west
+    assert b.name(5, 4, 2) == "woodShapes:crown" and b.rot(5, 4, 2) == 0
+    assert b.rot(5, 4, 9) == 2 and b.rot(11, 4, 9) == 2
+    assert d.crown(b, 2, 11, 2, 9, 3) == []                             # no ceiling right above: nothing to hang on
+
+
+def test_stamp_copies_a_part_turned(kit):
+    cfg, Builder, paint, d, s = kit
+    import os
+    from tts import Prefab, read_nim
+    from gamedata import GAME
+    src = f"{GAME}/Data/Prefabs/Parts/part_porch_01"
+    if not os.path.isfile(src + ".tts"):
+        pytest.skip("this game build has no part_porch_01")
+    p = Prefab(src + ".tts")
+    _, nim = read_nim(src + ".blocks.nim")
+    b = Builder(12, 8, 12)
+    res = b.stamp("part_porch_01", 2, 1, 3)
+    assert res["size"] == (p.sx, p.sy, p.sz) and res["skipped"] == 0 and res["placed"] > 10
+    for z in range(p.sz):
+        for y in range(p.sy):
+            for x in range(p.sx):
+                raw = int(p.blocks[z, y, x])
+                if raw & 0xFFFF and not raw & (1 << 30):
+                    assert b.name(2 + x, 1 + y, 3 + z) == nim[raw & 0xFFFF]
+                    assert b.rot(2 + x, 1 + y, 3 + z) == (raw >> 16) & 0x1F
+    t = Builder(12, 8, 12)
+    turned = t.stamp("part_porch_01", 2, 1, 3, turns=1)
+    assert turned["size"] == (p.sz, p.sy, p.sx) and turned["placed"] == res["placed"]
+    x, y, z = next((x, y, z) for z in range(p.sz) for y in range(p.sy) for x in range(p.sx)
+                   if int(p.blocks[z, y, x]) & 0xFFFF and not int(p.blocks[z, y, x]) & (1 << 30))
+    raw = int(p.blocks[z, y, x])
+    # a quarter turn clockwise: (x, z) -> (z, sx - 1 - x), and the block's own rotation turns with it
+    assert t.name(2 + z, 1 + y, 3 + p.sx - 1 - x) == nim[raw & 0xFFFF]
+    assert t.rot(2 + z, 1 + y, 3 + p.sx - 1 - x) == s.turn((raw >> 16) & 0x1F, 1)
+    again = b.stamp("part_porch_01", 2, 1, 3)
+    assert again["placed"] == 0 and again["skipped"] == res["placed"]                    # taken cells are kept
+
+
+# --- the figures poi design grades ------------------------------------------------------------------
+
+def test_detail_reads_the_parts_of_a_building(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    b = _box(Builder, paint)
+    for x in (5, 6):
+        for y in (3, 4):
+            b.put(x, y, 1, "woodShapes:window01", 0)
+    plain = _detail(cfg, b, tmp_path, "plain")
+    assert plain["plain_cube_pct"] > 95 and plain["distinct_shapes"] == 2
+    assert plain["roof_cells"] == 10 * 8                      # the slab over the room, not the wall tops
+    assert plain["floor_cells"] == 10 * 8 and plain["ceiling_cells"] == 10 * 8
+    assert plain["wall_in_base_shaped_pct"] == 0 and plain["wall_in_top_shaped_pct"] < 10     # two window cells
+    assert plain["wall_out_top_shaped_pct"] == 0 and plain["roof_shaped_pct"] == 0
+    assert plain["windows"] == 4 and plain["windows_framed_pct"] == 0 and len(plain["_bare"]["windows"]) == 4
+    d.window_trim(b, (5, 3, 1), (6, 4, 1), "south")
+    d.baseboard(b, 2, 11, 2, 9, 2)
+    d.crown(b, 2, 11, 2, 9, 4)
+    d.gable_roof(b, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes")
+    done = _detail(cfg, b, tmp_path, "detailed")
+    assert done["windows_framed_pct"] == 100 and done["_bare"]["windows"] == []
+    assert done["wall_in_base_shaped_pct"] > 60 and done["wall_in_top_shaped_pct"] > 45
+    assert done["roof_shaped_pct"] > 60 and done["wall_out_top_shaped_pct"] == 100
+    assert done["plain_cube_pct"] < plain["plain_cube_pct"] - 20 and done["distinct_shapes"] >= 10
+
+
+def test_indoors_survives_a_doorway_but_not_an_open_front(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog
+    from sdtdkit.poi.analyze import _gamedata
+
+    def indoors(b, name):
+        base = tmp_path / name
+        b.save(str(base))
+        return int(catalog.Scan(base, catalog.Names(_gamedata(cfg), catalog.load_shapes())).zones()["in_air"].sum())
+    closed = _box(Builder, paint)
+    room = 10 * 8 * 3
+    assert indoors(closed, "closed") == room
+    door = _box(Builder, paint)
+    door.put(6, 2, 1, "air")
+    door.put(6, 3, 1, "air")
+    assert indoors(door, "door") == room + 2                  # the doorway itself is indoors, the room stays so
+    front = _box(Builder, paint)
+    front.fill(2, 2, 1, 11, 4, 1, "air")                      # the whole south wall gone: a shed open to the weather
+    assert indoors(front, "front") < room / 2
+
+
+def test_design_names_the_plain_parts(kit):
+    cfg = kit[0]
+    from sdtdkit.poi.design import DETAIL, _detail_findings
+    band = {k: {"p10": 40, "p25": 50, "median": 60, "p75": 70, "p90": 80} for k in DETAIL}
+    band["plain_cube_pct"] = {"p10": 24, "p25": 37, "median": 47, "p75": 53, "p90": 57}
+    band["distinct_shapes"] = {"p10": 114, "p25": 130, "median": 162, "p75": 194, "p90": 240}
+    boxy = dict(structure_cells=5000, plain_cube_pct=90.0, distinct_shapes=49, windows_to_outside=40, windows_framed_pct=10.0,
+                roof_cells=800, roof_shaped_pct=1.0, wall_in_top_cells=600, wall_in_top_shaped_pct=8.0,
+                wall_out_cells=900, wall_out_shaped_pct=45.0, floor_cells=10)
+    found = {f["check"]: f for f in _detail_findings(cfg, boxy, band, 3, {"Tags": "residential"}, {"windows": [(1, 2, 3)]})}
+    assert set(found) == {"mostly-plain-cubes", "few-shapes", "plain-roof", "plain-wall-in-top", "windows-unframed"}
+    assert "wedge60Tip" in found["plain-roof"]["message"] and "gable_roof" in found["plain-roof"]["message"]
+    assert "crown" in found["plain-wall-in-top"]["message"] and "poi palette residential" in found["mostly-plain-cubes"]["message"]
+    assert found["windows-unframed"]["cells"] == [(1, 2, 3)]
+    fine = dict(boxy, plain_cube_pct=45.0, distinct_shapes=150, windows_framed_pct=80.0, roof_shaped_pct=90.0,
+                wall_in_top_shaped_pct=60.0)
+    assert _detail_findings(cfg, fine, band, 3, {"Tags": "residential"}, {}) == []
+    tiny = dict(boxy, structure_cells=120)                    # a shed is too small to grade by share
+    assert "mostly-plain-cubes" not in {f["check"] for f in _detail_findings(cfg, tiny, band, 3, {}, {})}
+
+
+def test_window_trim_is_not_counted_as_a_window(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi.design import measure
+    b = _box(Builder, paint)
+    for x in (5, 6):
+        for y in (3, 4):
+            b.put(x, y, 1, "woodShapes:window01Broken" if x == 5 else "woodShapes:window01", 0)
+
+    def share(name):
+        base = tmp_path / name
+        b.save(str(base))
+        st = measure(cfg, base)["stats"]
+        return st["windows"], st["windows_broken_or_boarded_pct"]
+    before = share("bare")
+    d.window_trim(b, (5, 3, 1), (6, 4, 1), "south")
+    assert share("trimmed") == before == (4, 50.0)
+
+
+def test_wreckage_fits_what_it_touches(kit):
+    cfg, Builder, paint, d, s = kit
+    import furnish as f
+    assert s.faces("cube")["east"] == s.FULL_FACE and s.faces("plate")["top"] == frozenset()
+    stand = s.rot_toward("cubeHalf", "south")                 # a half-thick wall flush with the south face
+    assert s.faces("cubeHalf", stand)["east"] == frozenset((y, z) for y in (1, 3, 5, 7) for z in (1, 3))
+    tall, low = "concreteHalfDestroyed05Right", "concreteHalfDestroyed06"
+    b = Builder(12, 6, 6)
+    b.fill(0, 0, 0, 11, 0, 5, "concreteShapes:cube")
+    for x in (0, 1, 2, 9, 10, 11):                            # a thin parapet along the south edge with a gap in it
+        b.put(x, 1, 0, "concreteShapes:cubeHalf", stand)
+    for x, name in ((3, tall), (4, low), (8, tall)):          # a random turn each, as the first library had them
+        b.put(x, 1, 0, name, 1)
+    assert f.settle_wreckage(b, toward={(x, 1, 0): "south" for x in (3, 4, 8)}) >= 2
+
+    def end(x, side):                                         # how much of that end face the piece closes
+        return len(s.faces(b.name(x, 1, 0), b.rot(x, 1, 0))[side])
+    assert end(3, "west") >= 6 and end(3, "east") <= 1        # tall end on the standing parapet, broken end to the gap
+    assert end(8, "east") >= 6 and end(8, "west") <= 1        # and mirrored at the other end of the gap
+    assert end(4, "west") <= 1                                # the next piece doesn't rise again behind the first one
+    for x in (3, 4, 8):                                       # all still flush with the parapet's outer face
+        lo, hi = s.box(b.name(x, 1, 0), b.rot(x, 1, 0))
+        assert lo[2] < 0.01 and hi[2] <= 0.51 and lo[1] < 0.01
+    assert f.settle_wreckage(b, toward={(x, 1, 0): "south" for x in (3, 4, 8)}) == 0

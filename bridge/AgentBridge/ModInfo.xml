@@ -2,7 +2,7 @@
 <xml>
   <Name value="AgentBridge" />
   <DisplayName value="Agent Bridge (7dtd-agent-kit)" />
-  <Version value="0.1.0" />
+  <Version value="0.1.1" />
   <Description value="Test tool: a localhost-only, token-protected JSON API so coding agents can inspect and drive a game or dedicated server (console, entities, blocks, prefabs, AI activity anchors, screenshots). Install only on test setups." />
   <Author value="7dtd-agent-kit" />
   <Website value="https://github.com/skint007/7dtd-agent-kit" />

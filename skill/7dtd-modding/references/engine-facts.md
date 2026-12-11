@@ -88,6 +88,9 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
 
 Yaw 0-3 are quarter turns clockwise seen from above. Rail-only shapes (`catwalkV2RailOnly`, `railing`): 0 = rail
 on the cell's south (-z) edge, 1 west, 2 north, 3 east; a corner piece at rotation r covers edges r-1 and r.
+The catwalk plates with rails built in are different pieces, not turns of one: `catwalkV2RailSingle` (one edge,
+north at 0), `catwalkV2Rail` (both long edges), `catwalkV2RailCorner` (north and east at 0); `shapes.edges` /
+`shapes.rot_edges` read this from the mesh.
 `steelShapes:pole` sits in a cell corner: 0 = south-west, then clockwise. Stairs: 0 climbs south, 1 west, 2 north,
 3 east. When unsure, render it (`poi render`) or count what vanilla POIs do; don't guess.
 
