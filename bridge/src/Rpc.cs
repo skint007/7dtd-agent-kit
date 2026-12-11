@@ -594,29 +594,31 @@ namespace AgentBridge
             var pos = new Vector3i(x, ground + prefab.yOffset, z);
             DynamicPrefabDecorator deco = GameManager.Instance.GetDynamicPrefabDecorator();
             var inst = new PrefabInstance(deco.GetNextId(), loc, pos, rot, prefab, 0);
-            // The world's own trees and rocks are kept apart from the chunks (DecoManager) and are put back into
-            // each chunk as it is made, over whatever a prefab put there: without this a tree grows through the
-            // floor of a placed building. A world made with the POI in it never has decorations on its lot.
-            if (DecoManager.Instance != null)
-            {
-                // by where each is rooted: on a slope a tree rooted below the prefab's bottom still stands in it
-                DecoManager.Instance.ClearDecoObjectsInArea(new Vector3i(inst.boundingBoxPosition.x, 0, inst.boundingBoxPosition.z),
-                    new Vector3i(inst.boundingBoxSize.x, 256, inst.boundingBoxSize.z));
-            }
             // The decorator stamps a prefab into a chunk when the chunk is generated. Chunks that already exist,
             // in memory or saved in the region files (someone looked at the spot, an anchor loaded it, an earlier
             // placement), keep what they have.
-            int existing = 0;
+            int existing = 0, chunks = 0;
             RegionFileManager saved = (w.ChunkCache.ChunkProvider as ChunkProviderGenerateWorld)?.m_RegionFileManager;
             for (int cx = World.toChunkXZ(pos.x); cx <= World.toChunkXZ(pos.x + prefab.size.x - 1); cx++)
             {
                 for (int cz = World.toChunkXZ(pos.z); cz <= World.toChunkXZ(pos.z + prefab.size.z - 1); cz++)
                 {
+                    chunks++;
                     if (w.GetChunkSync(cx, cz) != null || (saved != null && saved.ContainsChunkSync(WorldChunkCache.MakeChunkKey(cx, cz))))
                     {
                         existing++;
                     }
                 }
+            }
+            // The world's own trees and rocks are kept apart from the chunks (DecoManager) and are put back into
+            // each chunk as it is made, over whatever a prefab put there: without this a tree grows through the
+            // floor of a placed building. A world made with the POI in it never has decorations on its lot.
+            // Not when every chunk exists: nothing is stamped then, and the lot would only lose its trees.
+            if (DecoManager.Instance != null && existing < chunks)
+            {
+                // by where each is rooted: on a slope a tree rooted below the prefab's bottom still stands in it
+                DecoManager.Instance.ClearDecoObjectsInArea(new Vector3i(inst.boundingBoxPosition.x, 0, inst.boundingBoxPosition.z),
+                    new Vector3i(inst.boundingBoxSize.x, 256, inst.boundingBoxSize.z));
             }
             deco.AddWorldPrefab(inst, true);
             var center = new Vector3(x + prefab.size.x / 2f, ground, z + prefab.size.z / 2f);
@@ -633,7 +635,7 @@ namespace AgentBridge
                 ["anchor"] = anchor.Id,
                 ["existing_chunks"] = existing,
                 ["warning"] = existing > 0 ? "Some of the lot's chunks already exist, so the prefab will be missing there: restart the instance with --fresh and place it before reading heights or blocks near the spot." : null,
-                ["note"] = "Chunks load over the next seconds; read blocks once blocks_get stops reporting unloaded cells. Trees and rocks on the lot are cleared first. Placing over an earlier placement leaves the old blocks: use a fresh save or a new spot.",
+                ["note"] = "Chunks load over the next seconds; read blocks once blocks_get stops reporting unloaded cells. Trees and rocks on the lot are cleared first, unless all its chunks already exist. Placing over an earlier placement leaves the old blocks: use a fresh save or a new spot.",
             };
         }
 

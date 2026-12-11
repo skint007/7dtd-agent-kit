@@ -679,11 +679,14 @@ def _render_shape(cfg: Config, key: str, g: dict, png: str) -> dict:
     gd = _gamedata(cfg)                                    # sets SEVEN_DAYS_TO_DIE, which the scripts read on import
     _scripts_on_path()
     from prefab_builder import Builder, paint
-    b = Builder(13, 5, 5)
-    b.fill(0, 0, 0, 12, 0, 4, "concreteShapes:cube", 0, paint(2))
-    b.fill(0, 1, 4, 12, 3, 4, "concreteShapes:cube", 0, paint(2))
+    name = ("woodShapes:" + key) if key in gd.shapes else key
+    dim = gd.multidim(name) or (1, 1, 1)                   # a multi-block gets the room it takes at any turn
+    m = max(dim[0], dim[2])
+    b = Builder(4 * (m + 2) + 1, max(5, dim[1] + 2), m + 4)
+    b.fill(0, 0, 0, b.sx - 1, 0, b.sz - 1, "concreteShapes:cube", 0, paint(2))
+    b.fill(0, 1, b.sz - 1, b.sx - 1, max(3, dim[1]), b.sz - 1, "concreteShapes:cube", 0, paint(2))
     for r in range(4):
-        b.put(2 + 3 * r, 1, 3, ("woodShapes:" + key) if key in gd.shapes else key, r)
+        b.put(1 + (m + 1) // 2 + (m + 2) * r, 1, b.sz - 2 - m // 2, name, r)
     with tempfile.TemporaryDirectory(prefix="shape-") as d:
         base = Path(d) / "shape"
         b.save(str(base))

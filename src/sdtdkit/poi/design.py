@@ -1011,6 +1011,8 @@ def measure(cfg: Config, base: Path) -> dict:
     from . import catalog
     det = catalog.detail(cfg, base)
     bare = det.pop("_bare")
+    det["floor_slab_cells"] = det.pop("floor_cells")       # not the walked floor and the wall windows counted above,
+    det["windows_to_outside"] = det.pop("windows")         # which the rates above are of; windows_framed_pct is of these
     stats.update(det)
     return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find + o_find + w_find, _grid=g,
                 _bare=bare)
