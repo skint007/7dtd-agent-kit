@@ -27,7 +27,7 @@ class Builder:
         self.specs = {}  # material key -> spec dict (see mats.py)
         self.slots = []  # material keys in slot order
         self.stack = [Matrix.Identity(4)]
-        self.colliders = []  # (lo, hi) boxes; the first is the block's bounds
+        self.colliders = []  # (lo, hi) boxes; a single box also gives the block its bounds
         self.block = {}  # dim, title, wear, texture (colour map size), icon (az, el)
 
     # ---- materials -------------------------------------------------------------------
@@ -252,15 +252,15 @@ class Builder:
                 f.smooth = True
                 f[self.texel] = texel
         if caps and not closed:
-            for ring_pts, rev in ((0, True), (n - 1, False)):
-                c = pts[ring_pts]
-                t = tangents[ring_pts]
-                uu = t.orthogonal().normalized()
-                vv = t.cross(uu)
-                loop = [tuple(c + (uu * math.cos(2 * math.pi * k / segs) + vv * math.sin(2 * math.pi * k / segs)) * r) for k in range(segs)]
-                if rev:
-                    loop.reverse()
-                self.face(loop, mat, texel=texel * 0.5)
+            # close each end with the end ring itself, so the cap meets the tube with no gap
+            for i, rev in ((0, True), (n - 1, False)):
+                vs = list(rings[i])
+                if rev != flip:
+                    vs.reverse()
+                f = self.bm.faces.new(vs)
+                f.material_index = slot
+                f.smooth = False
+                f[self.texel] = texel * 0.5
 
     def rbox(self, lo, hi, radius, mat, segs=2, texel=1.0, skip_bottom=False):
         """Box with rounded edges, smooth shaded (cushions, moulded plastic)."""

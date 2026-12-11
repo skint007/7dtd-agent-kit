@@ -88,7 +88,7 @@ Model rules (`propkit/build.py` has the primitives: box, extrude, lathe, cyl, tu
   clamped reels smeared their edge symbol into a band.
 - Colliders: one box per solid part, so shots don't stop in open air (a whack-a-mole with one tall box blocked
   shots across its deck). Covering a small open space (under a table, a claw machine's prize bay) is an
-  accepted approximation. The first box is the block's bounds.
+  accepted approximation.
 - `b.block`: `dim` (MultiBlockDim), `title`, `wear`, `texture` (colour map size), `icon` (azimuth, elevation;
   raise elevation to ~38 for tables). Module-level `VIEWS` sets the preview angles.
 
@@ -142,6 +142,9 @@ a creative-menu search finds the whole set ("Casino Slot Machine (...)"), then `
 </block>
 ```
 
+Put `Model` on the block element itself: `props bundle` and `props icons` only read a `Model` written directly
+in a `<block>` in the mod's blocks.xml, not one set by a `<set>` patch or inherited through `Extends`.
+
 Wooden things fall into `terrDestroyedWoodDebris`, metal ones into `scrapMetalPile`; a `Fall` drop of an item
 (wood) drops nothing.
 
@@ -194,4 +197,5 @@ normal BC5, roughness/metallic/occlusion packed in one BC7 map.
 
 On Linux with Unity Hub as a Flatpak, the licence lives inside its sandbox, so the kit starts the editor there
 (work folders under /tmp are invisible to it) and stops waiting once the log says the editor exited; the
-`unity` CLI's own sign-in fails on KWallet. Set `tools.unity` to override how the editor starts.
+`unity` CLI's own sign-in fails on KWallet. `tools.unity` replaces all of that and is run as given: an editor
+path, or a whole command (`flatpak run --command=<editor> com.unity.UnityHub`).

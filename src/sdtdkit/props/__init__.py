@@ -5,6 +5,7 @@ modules and its panel artwork; `new` writes one. See the skill's references/prop
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -65,8 +66,10 @@ def _work(cfg: Config, proj: dict, work: str | None) -> Path:
     elif proj["work"]:
         w = proj["work"]
     else:
+        # the path hash keeps two checkouts of one mod (worktrees) from sharing, and shipping, each other's bakes
+        tag = hashlib.sha1(str(proj["root"]).encode()).hexdigest()[:8]
         slug = re.sub(r"[^A-Za-z0-9]+", "-", f"{proj['mod'].name}-{proj['root'].name}").strip("-")
-        w = cfg.work_dir / "props" / slug
+        w = cfg.work_dir / "props" / f"{slug}-{tag}"
     w.mkdir(parents=True, exist_ok=True)
     return w
 
@@ -84,7 +87,8 @@ def models(proj: dict) -> list[dict]:
             continue
         variants = None
         for n in tree.body:
-            if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "VARIANTS" for t in n.targets):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else []
+            if getattr(n, "value", None) is not None and any(isinstance(t, ast.Name) and t.id == "VARIANTS" for t in targets):
                 try:
                     # a list of names, or a dict whose keys are the names (its values can be anything)
                     variants = ([ast.literal_eval(k) for k in n.value.keys] if isinstance(n.value, ast.Dict)
@@ -126,7 +130,8 @@ def _blender(cfg: Config) -> str:
 
 def _run_blender(cfg: Config, script: str, args: list[str], log: Path | None = None, timeout: float = 3600) -> tuple[int, str]:
     cmd = [_blender(cfg), "-b", "--factory-startup", "--python-exit-code", "1", "-P", str(SCRIPTS / script), "--", *args]
-    p = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
+    p = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+                       timeout=timeout)
     text = p.stdout + p.stderr
     if log:
         log.write_text(text, encoding="utf-8")
@@ -226,6 +231,8 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     for b in blocks(proj):
         uses.setdefault(b["model"], []).append(b)
     todo = names or sorted(uses)
+    if out and len(todo) != 1:
+        raise PropsError("out= writes one icon: name exactly one model with it.")
     atlas = proj["mod"] / "UIAtlases" / "ItemIconAtlas"
     written, failed = [], []
     for model in todo:
@@ -233,7 +240,8 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
         if not (bake_dir / f"{model}.cgm").is_file():
             failed.append({"model": model, "error": f"no finished bake in {bake_dir}"})
             continue
-        targets = [Path(out).expanduser().resolve()] if out else [atlas / f"{b['icon']}.png" for b in uses.get(model, [])]
+        targets = ([Path(out).expanduser().resolve()] if out else
+                   list(dict.fromkeys(atlas / f"{b['icon']}.png" for b in uses.get(model, []))))
         if not targets:
             failed.append({"model": model, "error": "no block in Config/blocks.xml uses this model; pass out="})
             continue
@@ -260,7 +268,7 @@ def unity_version(cfg: Config) -> str | None:
         d = cfg.paths.get(key)
         if not d:
             continue
-        for data in sorted(Path(d).glob("*_Data")):
+        for data in sorted([*Path(d).glob("*_Data"), *Path(d).glob("*.app/Contents/Resources/Data")]):
             for name in ("data.unity3d", "globalgamemanagers", "level0"):
                 f = data / name
                 if f.is_file():
@@ -275,10 +283,10 @@ def _unity_cmd(cfg: Config, version: str) -> tuple[list[str], bool, str]:
     """How to start the editor: (command, runs in the Unity Hub Flatpak, editor path)."""
     configured = cfg.tool("unity") or os.environ.get("UNITY")
     if configured:
+        # used exactly as given: a path, or a whole command ("flatpak run --command=<editor> com.unity.UnityHub")
         if Path(configured).expanduser().is_file():
-            exe = str(Path(configured).expanduser())
-        else:
-            return shlex.split(configured), False, configured
+            return [str(Path(configured).expanduser())], False, configured
+        return shlex.split(configured), "flatpak" in configured, configured
     else:
         home = Path.home()
         candidates = [home / "Unity/Hub/Editor" / version / "Editor/Unity",
@@ -290,7 +298,7 @@ def _unity_cmd(cfg: Config, version: str) -> tuple[list[str], bool, str]:
                              f"the Windows/macOS Hub folders). Ask the user to install Unity {version} with Windows Build "
                              f"Support (Mono) through Unity Hub and sign in there, or set tools.unity.")
     if sys.platform.startswith("linux") and shutil.which("flatpak"):
-        if subprocess.run(["flatpak", "info", FLATPAK_HUB], capture_output=True).returncode == 0:
+        if subprocess.run(["flatpak", "info", FLATPAK_HUB], stdin=subprocess.DEVNULL, capture_output=True).returncode == 0:
             # the Hub's sign-in and licence live inside its sandbox, so the editor must start there too
             return ["flatpak", "run", f"--command={exe}", FLATPAK_HUB], True, exe
     return [exe], False, exe
@@ -353,7 +361,7 @@ def bundle(cfg: Config, path: str, name: str, work: str | None = None, timeout: 
             "-propBundle", f"{name.lower()}.unity3d", "-propShader", proj["shader"],
             "-propModels", ",".join(wanted), "-logFile", str(log)]
     start = time.time()
-    proc = subprocess.Popen(full, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(full, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     finished = False
     try:
         while proc.poll() is None:
@@ -406,6 +414,8 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
         parts = line.split("\t")
         if len(parts) != 3:
             raise PropsError(f"Bad job line (want name<TAB>aspect<TAB>description): {line[:80]}")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", parts[0]):
+            raise PropsError(f"Bad image name {parts[0]!r}: letters, digits, '_', '.', '-' only (it becomes a file name).")
         if not only or parts[0] in only:
             rows.append(parts)
     o = Path(out).expanduser().resolve()
@@ -416,22 +426,35 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
         target = o / f"{name}.png"
         if target.is_file() and target.stat().st_size and not force:
             return {"name": name, "status": "kept"}
-        target.unlink(missing_ok=True)
+        # keep the old image aside until a new one is made, so a failed --force leaves it in place
+        old = o / f"{name}.previous.png"
+        if target.is_file():
+            target.replace(old)
         prompt = ART_PROMPT.format(name=name, aspect=aspect, desc=desc)
-        text = ""
+        text, made = "", False
         for attempt in (1, 2):
+            code = 1
             try:
                 p = subprocess.run([codex, "exec", "--skip-git-repo-check", "-s", "workspace-write", "-c",
-                                    "model_reasoning_effort=low", prompt], cwd=o, capture_output=True,
-                                   encoding="utf-8", errors="replace", timeout=600)
-                text = p.stdout + p.stderr
+                                    "model_reasoning_effort=low", prompt], cwd=o, stdin=subprocess.DEVNULL,
+                                   capture_output=True, encoding="utf-8", errors="replace", timeout=600)
+                text, code = p.stdout + p.stderr, p.returncode
             except subprocess.TimeoutExpired:
                 text = "timed out after 600 s"
             (o / "logs" / f"{name}.{attempt}.log").write_text(text, encoding="utf-8")
-            if target.is_file() and target.stat().st_size:
-                return {"name": name, "status": "made", "file": str(target)}
+            if code == 0 and target.is_file() and target.stat().st_size:
+                made = True
+                break
+            target.unlink(missing_ok=True)  # a partial file from a failed run is not an image
             if "could not be refreshed" in text or "Not logged in" in text:
-                return {"name": name, "status": "failed", "error": "Codex is signed out: the user runs `codex login`."}
+                break
+        if made:
+            old.unlink(missing_ok=True)
+            return {"name": name, "status": "made", "file": str(target)}
+        if old.is_file():
+            old.replace(target)
+        if "could not be refreshed" in text or "Not logged in" in text:
+            return {"name": name, "status": "failed", "error": "Codex is signed out: the user runs `codex login`."}
         return {"name": name, "status": "failed", "error": text.strip().splitlines()[-3:] if text.strip() else "no image"}
 
     with ThreadPoolExecutor(max(1, parallel)) as pool:
@@ -498,9 +521,9 @@ def _register():
 
     @tool
     def props_icons(project_dir: str, models: list[str] | None = None, az: float | None = None,
-                    el: float | None = None) -> dict:
+                    el: float | None = None, work: str | None = None) -> dict:
         """Render 160 px block icons from full bakes into the mod's UIAtlases/ItemIconAtlas (named per block)."""
-        return icons(_cfg(), project_dir, models, az=az, el=el)
+        return icons(_cfg(), project_dir, models, work=work, az=az, el=el)
 
     @tool
     def props_bundle(project_dir: str, bundle_name: str, work: str | None = None) -> dict:
