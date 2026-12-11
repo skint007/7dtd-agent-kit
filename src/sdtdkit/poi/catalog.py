@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 3            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 4            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -279,7 +279,7 @@ class Scan:
             out[f"{role}_cells"] = cells
             if cells >= 20:
                 out[f"{role}_shaped_pct"] = round(100 * float((mask & ~self.plain).sum()) / cells, 1)
-        trim = a["trim"][self.gid] & self.struct
+        trim = a["trim"][self.gid] & (self.kind == PART)   # not a wall block with a band on it: a plinth is no frame
         near_trim = trim.copy()
         for dz in (-1, 0, 1):
             for dy in (-1, 0, 1):
