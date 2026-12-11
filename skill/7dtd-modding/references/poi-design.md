@@ -88,14 +88,17 @@ quarter of them backwards. At rotation 0 (measured over all 1105 vanilla POIs, c
 
 | Front at rotation 0 | Examples |
 |---|---|
-| North | sinks, TVs, vending machines, water coolers, couches, fridges, cabinets, lockers, shelves, desks, key racks, switches, pictures, posters, `chairWood01`, office chairs, restaurant booths, `parkBenchA` |
+| North | sinks, TVs, vending machines, water coolers, couches, fridges, cabinets, lockers, shelves, desks, key racks, switches, pictures, posters, `chairWood01`, office chairs, restaurant booths, `parkBenchA`, vehicles (cars, vans, pickups, trucks, buses, forklifts, tractors, semi cabs, the traders' display 4x4/gyrocopter/bikes: nose north) |
 | South | toilets, ATMs, `oldChair1*`, wall clocks, beds, `parkBenchB`, picture frames (`pictureFrame*`) |
-| East / west | fast-food booth benches (east), `cntBookShelfSingleCapBottom*` (west) |
+| East / west | fast-food booth benches (east), `cntBookShelfSingleCapBottom*` (west), the backhoe's loader bucket and the excavators' booms (west), flatbed trailer pieces (`semiFlatbed*`, west), the wild west wagon's tongue (east) |
 | Two backs | corner couch pieces (`couchModernCorner*`, `sectionalLeather*Corner`): back south and east |
 | None | bar stools and other round seats |
 
 blocks.xml's `Place` property implies a front for some blocks (TowardsPlacerInverted = north, TowardsPlacer =
-south, TowardsPlacer90 = east), but many props have none and only TowardsPlacerInverted is reliable.
+south, TowardsPlacer90 = east), but many props have none and only TowardsPlacerInverted is reliable. Vehicles
+are TowardsPlacer yet face north, and the kerb or wall vanilla parks them beside is at their side, so their
+fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no clear front and raise
+`UnknownFront`.
 
 - Never pick a prop's rotation from a shared table. Use `furnish.back_to(b, x, y, z, name, "east")` (back to a
   wall; refuses open air; takes a pair of sides for corner pieces) and `furnish.face(b, x, y, z, name, "north")`

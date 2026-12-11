@@ -29,6 +29,46 @@ def test_known_fronts(name, front):
     assert fronts.front(name) == front
 
 
+@pytest.mark.parametrize("name,front", [
+    ("cntSedan01Red", "north"),             # the wall rule said west: parked cars have a kerb at their side
+    ("cntMinivan01Orange", "north"),
+    ("cntPickupTruck01Grey", "north"),
+    ("cntCar03SedanDamage0v01", "north"),
+    ("cntPoliceCar01", "north"),            # blocks.xml TowardsPlacer said south
+    ("cntBusSchool", "north"),
+    ("cntSedan01Black", "north"),
+    ("backhoeWhite", "west"),               # the loader bucket
+    ("cntSemiTruck01ModularFrontBlue", "north"),        # Entities/Industrial, not Vehicles
+    ("cntSemiTruck01ModularRearEndOnly", "north"),      # was Place south
+    ("cntSemiTruck01ModularRearEndFlatbedStraight", "north"),
+    ("semiFlatbedBack", "west"),            # trailer pieces lie rot 1 behind a rot 0 cab in part_semi_truck
+    ("semiFlatbedFrontTraderOnly", "west"),
+    ("4x4Static", "north"),                 # trader display vehicles
+    ("gyrocopterStatic", "north"),
+    ("motorcycleStatic", "north"),
+    ("decoWildWestWagon", "east"),
+    ("excavatorWhite", "west"),             # the boom; the counterweight is at the back
+    ("excavatorClawWhite", "west"),
+])
+def test_vehicle_fronts_from_renders(name, front):
+    assert fronts.front(name) == front
+    assert fronts.info(name)["basis"] == "render"
+
+
+def test_vehicles_without_a_clear_front_refuse():
+    for name in ("crushedCars01White", "crushedCars02White"):
+        with pytest.raises(fronts.UnknownFront):
+            fronts.front(name)
+
+
+def test_rendered_table_only_matches_vehicles():
+    from sdtdkit.poi import facing
+    assert facing.rendered_front("@:Entities/Vehicles/Sedan/sedanPrefab.prefab") == (True, "north")
+    assert facing.rendered_front("@:Entities/Vehicles/Car/car_parts_rampPrefab.prefab") == (False, None)
+    assert facing.rendered_front("@:Entities/OutdoorDecor/wildWestWagonWheelFrontPrefab.prefab") == (False, None)
+    assert facing.rendered_front(None) == (False, None)
+
+
 def test_rotation_math():
     assert fronts.rot_back_to("cntToilet03", "east") == 1       # back north at 0 -> east after a quarter turn
     assert fronts.rot_back_to("sinkKitchen", "east") == 3

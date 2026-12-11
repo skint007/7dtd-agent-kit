@@ -40,7 +40,7 @@ _GAME = None
 
 
 def info(name):
-    """The table entry: front (side faced at rotation 0), basis (seat / wall / place / corner / symmetric / unsure),
+    """The table entry: front (side faced at rotation 0), basis (seat / wall / render / place / corner / symmetric / unsure),
     vanilla count n and share. Props missing from the table fall back to their blocks.xml Place."""
     v = table().get(name)
     if v is None and os.environ.get("SEVEN_DAYS_TO_DIE"):
