@@ -27,6 +27,7 @@ TEMPLATE = HERE / "template"
 PROJECT_FILE = "props.toml"
 MODEL_RE = re.compile(r"^#@modfolder:Resources/([^/?]+)\.unity3d\?(.+)$")
 FLATPAK_HUB = "com.unity.UnityHub"
+UNITY_VERSION = r"(\d{4}\.\d+\.\d+[abfp]\d+)"  # 2022.3.62f2, 6000.7.0f1
 ART_PROMPT = (
     "$imagegen Create one image and save it as ./{name}.png in the current directory (copy it there from wherever "
     "the tool writes it). Aspect ratio: {aspect}. {desc} Flat, front-on, print-ready 2D artwork only: no cabinet, "
@@ -109,13 +110,16 @@ def blocks(proj: dict) -> list[dict]:
     xml = proj["mod"] / "Config" / "blocks.xml"
     if not xml.is_file():
         return []
-    found = {}
+    found, excluded = {}, {}
     for b in etree.parse(str(xml)).iter("block"):
         found[b.get("name")] = {p.get("name"): p.get("value") for p in b.findall("property") if p.get("name")}
+        ext = next((p for p in b.findall("property") if p.get("name") == "Extends"), None)
+        excluded[b.get("name")] = {x.strip() for x in (ext.get("param1") or "").split(",")} if ext is not None else set()
 
     def inherited(name, key, seen=()):
+        # Extends copies a parent's properties except those listed in its param1
         props = found.get(name) or {}
-        if key in props or "Extends" not in props or name in seen:
+        if key in props or "Extends" not in props or name in seen or key in excluded.get(name, ()):
             return props.get(key)
         return inherited(props["Extends"], key, (*seen, name))
 
@@ -167,6 +171,8 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     w = _work(cfg, proj, work)
     known = {m["id"]: m for m in models(proj)}
     want = names or list(known)
+    if not want:
+        raise PropsError(f"No models in {proj['models']}: add a module with a build() function.")
     # a module with VARIANTS takes only its listed ids; one without may still take module:<anything> if its build()
     # accepts a variant (the kit can't see which names it knows)
     modules = {m["module"] for m in known.values()}
@@ -297,7 +303,7 @@ def unity_version(cfg: Config) -> str | None:
                 f = data / name
                 if f.is_file():
                     with open(f, "rb") as fh:
-                        m = re.search(rb"(20\d\d\.\d+\.\d+[abfp]\d+)", fh.read(4096))
+                        m = re.search(UNITY_VERSION.encode(), fh.read(4096))
                     if m:
                         return m.group(1).decode()
     return None
@@ -375,7 +381,9 @@ def bundle(cfg: Config, path: str, name: str, work: str | None = None, timeout: 
     proj_dir = w / "unity"
     _sync_unity_project(proj_dir, version, proj["shader"])
     out = proj["mod"] / "Resources" / f"{name}.unity3d"
-    built = w / f"{name}.unity3d"  # Unity writes here; it replaces the mod's copy only after the checks below
+    built = w / "bundles" / f"{name}.unity3d"  # Unity writes here; it replaces the mod's copy only after the checks
+    if built.resolve() == out.resolve():
+        raise PropsError(f"The work folder {w} would build over the mod's own bundle; use a work folder outside the mod.")
     built.unlink(missing_ok=True)
     log = w / f"unity-build-{name}.log"
     log.unlink(missing_ok=True)
@@ -406,11 +414,12 @@ def bundle(cfg: Config, path: str, name: str, work: str | None = None, timeout: 
                 proc.kill()
     text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
     ok_line = re.search(r"^PROP_BUILD_OK (.*)$", text, re.M)
-    ran = re.search(r"^Unity Editor version:\s*(20\d\d\.\d+\.\d+[abfp]\d+)", text, re.M)
-    if ok_line and ran and ran.group(1) != version:
-        return {"ok": False, "log": str(log), "errors": [f"Unity {ran.group(1)} built the bundle; the game uses {version}. "
-                                                        f"Point tools.unity at a {version} editor and build again. "
-                                                        f"The mod's bundle was left as it was."]}
+    ran = re.search(r"^Unity Editor version:\s*" + UNITY_VERSION, text, re.M)
+    if ok_line and (not ran or ran.group(1) != version):
+        who = f"Unity {ran.group(1)}" if ran else "An editor whose version the log doesn't show"
+        return {"ok": False, "log": str(log), "errors": [f"{who} built the bundle; the game uses {version}. Point "
+                                                        f"tools.unity at a {version} editor and build again. The mod's "
+                                                        f"bundle was left as it was."]}
     if not ok_line:
         errs = [l for l in text.splitlines() if re.search(r"PROP_BUILD_FAILED|error CS|Shader error|licen[cs]e", l, re.I)]
         return {"ok": False, "log": str(log), "errors": errs[:20] or text.splitlines()[-20:],
@@ -425,7 +434,7 @@ def bundle(cfg: Config, path: str, name: str, work: str | None = None, timeout: 
     if no_icon:
         warnings.append(f"No icon in UIAtlases/ItemIconAtlas for {no_icon}: run `props icons`.")
     return {"ok": True, "bundle": str(out), "size_mb": round(out.stat().st_size / 2**20, 1), "models": wanted,
-            "blocks": [b["block"] for b in used], "unity": ran.group(1) if ran else f"{version} (not confirmed in the log)", "seconds": round(time.time() - start),
+            "blocks": [b["block"] for b in used], "unity": ran.group(1), "seconds": round(time.time() - start),
             "result": ok_line.group(1).replace(str(built), str(out)), "log": str(log), "warnings": warnings,
             "next": "xml-check, mod load-check, then look at every block in the agent client (references/props.md)."}
 
@@ -460,7 +469,7 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
     def one(row):
         name, aspect, desc = row
         target = o / f"{name}.png"
-        if target.is_file() and target.stat().st_size and not force:
+        if _whole_png(target) and not force:
             return {"name": name, "status": "kept"}
         # keep the old image aside until a new one is made, so a failed --force leaves it in place
         old = o / "logs" / f"{name}.previous.png"
@@ -481,7 +490,7 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
                 text = f"could not run {codex}: {e}"
                 break
             (o / "logs" / f"{name}.{attempt}.log").write_text(text, encoding="utf-8")
-            if code == 0 and target.is_file() and target.stat().st_size:
+            if code == 0 and _whole_png(target):
                 made = True
                 break
             target.unlink(missing_ok=True)  # a partial file from a failed run is not an image
@@ -502,6 +511,17 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
     return {"ok": not failed, "out": str(o), "results": res,
             "next": "Look at every image before using it: text spelled right, the window/band where the model "
                     "needs it, and nothing that resembles an existing game, brand or character (regenerate those)."}
+
+
+def _whole_png(path: Path) -> bool:
+    """A complete PNG file: the signature at the start and the IEND chunk at the end."""
+    if not path.is_file() or path.stat().st_size < 57:
+        return False
+    with open(path, "rb") as f:
+        head = f.read(8)
+        f.seek(-12, os.SEEK_END)
+        tail = f.read(12)
+    return head == b"\x89PNG\r\n\x1a\n" and tail[4:8] == b"IEND"
 
 
 # --- new project ----------------------------------------------------------------------------------
@@ -532,7 +552,7 @@ def new(path: str, mod: str, shader: str | None = None) -> dict:
         target.write_text(text, encoding="utf-8")
         written.append(str(target.relative_to(dest)))
     return {"project": str(dest), "mod": str(mod_dir), "shader": shader, "written": written,
-            "next": "Read the skill's references/props.md, then `7dtd-kit props build <project> example --quick`."}
+            "next": "Read the skill's references/props.md, then `7dtd-kit props build <project> example:blue --quick`."}
 
 
 # --- MCP registration (imported by sdtdkit.extras when the MCP server starts) ---------------------------
