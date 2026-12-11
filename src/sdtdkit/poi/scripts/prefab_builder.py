@@ -9,12 +9,12 @@ fronts.rot_back_to (or furnish.face / furnish.back_to), which look up each prop'
 details.py the trim, mouldings, parapets and roofs (shape rotations come from shapes.py, never from a table here);
 Builder.stamp copies in one of the game's ready-made parts. The skill's references/poi-design.md says how to use them.
 """
+import math
+import os
 import struct
 from collections import defaultdict
 
 import numpy as np
-
-import os
 
 from tts import Prefab, read_nim, write_nim, ROT_SHIFT, CHILD_MASK
 from gamedata import GAME, GameData
@@ -96,20 +96,13 @@ class Builder:
         bid = 0
         if name != "air":
             bid = self._id(name)
-            dim = self.game.multidim(name)
             freed = set(self.children_of.get(cell, ()))        # cells the block being replaced gives back
-            for ox in range(-(dim[0] // 2), round(dim[0] / 2 + 0.1)) if dim else ():
-                for oy in range(dim[1]):
-                    for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
-                        if (ox, oy, oz) == (0, 0, 0):
-                            continue
-                        dx, dy, dz = rotate((ox, oy, oz), rot)
-                        c = (x + dx, y + dy, z + dz)
-                        if not self.inb(*c):
-                            raise ValueError(f"{name} at {cell} rot {rot} reaches outside the prefab at {c}")
-                        if not self.is_air(*c) and c not in freed:
-                            raise ValueError(f"{name} at {cell} rot {rot} needs {c} empty, holds {self.name(*c)}")
-                        kids.append(c)
+            for c in self.other_cells(x, y, z, name, rot):
+                if not self.inb(*c):
+                    raise ValueError(f"{name} at {cell} rot {rot} reaches outside the prefab at {c}")
+                if not self.is_air(*c) and c not in freed:
+                    raise ValueError(f"{name} at {cell} rot {rot} needs {c} empty, holds {self.name(*c)}")
+                kids.append(c)
         if cell in self.children_of:          # replacing a multi-block parent frees its children
             for c in self.children_of.pop(cell):
                 del self.reserved[c]
@@ -127,6 +120,25 @@ class Builder:
             for c in kids:
                 self.reserved[c] = cell
             self.children_of[cell] = kids
+
+    def other_cells(self, x, y, z, name, rot):
+        """The cells a multi-block's other halves take when its parent is at (x, y, z): MultiBlockArray.Get, the
+        block's rotation applied to each offset and rounded. Rotations 24-27 are the 45-degree turns."""
+        dim = self.game.multidim(name)
+        out = []
+        for ox in range(-(dim[0] // 2), round(dim[0] / 2 + 0.1)) if dim else ():
+            for oy in range(dim[1]):
+                for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
+                    if (ox, oy, oz) == (0, 0, 0):
+                        continue
+                    if rot < 24:
+                        dx, dy, dz = rotate((ox, oy, oz), rot)
+                    else:                                  # clockwise from above by 45, 135, 225, 315 degrees
+                        a = math.radians(45 + 90 * (rot - 24))
+                        dx, dy, dz = round(ox * math.cos(a) + oz * math.sin(a)), oy, round(-ox * math.sin(a) + oz * math.cos(a))
+                    if (dx, dy, dz) != (0, 0, 0):
+                        out.append((x + dx, y + dy, z + dz))
+        return out
 
     def fill(self, x0, y0, z0, x1, y1, z1, name, rot=0, tex=0, only_air=False):
         for x in range(min(x0, x1), max(x0, x1) + 1):
@@ -177,6 +189,10 @@ class Builder:
             if not self.inb(*c) or (not replace and not self.is_air(*c)):
                 skipped.append(c)
                 continue
+            if replace:                                    # make room for it and for its other halves
+                for o in [c] + self.other_cells(*c, name, rot):
+                    if self.inb(*o) and self.name(*o) not in ("air",):
+                        self.put(*self.reserved.get(o, o), "air")
             try:
                 self.put(*c, name, rot, int(src.textures[sz_, sy_, sx_]), int(src.damage[sz_, sy_, sx_]))
             except (ValueError, AssertionError):

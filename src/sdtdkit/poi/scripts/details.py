@@ -43,13 +43,14 @@ def put_facing(b, x, y, z, name, side, tex=0):
     b.put(x, y, z, name, shapes.rot_facing(name, side), tex)
 
 
-def turn_paint(tex, rot):
-    """A paint word made for rotation 0, for the same world faces on a block turned to rotation 0-3."""
+def turn_paint(tex, rot, was=0):
+    """The paint word that keeps each world face's paint when a block at rotation `was` (0-3) is replaced by one
+    at rotation `rot` (0-3). Paint slots belong to the block's own faces, so they turn with it."""
     faces = [(tex >> (8 * i)) & 0xFF for i in range(6)]
-    side = {s: faces[FACES.index(s)] for s in SIDE_FACE}
+    world = {SIDE_FACE[(i + was) % 4]: faces[FACES.index(s)] for i, s in enumerate(SIDE_FACE)}
     out = list(faces)
     for i, s in enumerate(SIDE_FACE):                    # local side i ends up on world side (i + rot) % 4
-        out[FACES.index(s)] = side[SIDE_FACE[(i + rot) % 4]]
+        out[FACES.index(s)] = world[SIDE_FACE[(i + rot) % 4]]
     return sum(v << (8 * i) for i, v in enumerate(out))
 
 
@@ -166,7 +167,8 @@ def _room_walls(x0, x1, z0, z1):
 def baseboard(b, x0, x1, z0, z1, y, strip=0):
     """Give a room baseboards: the bottom course of its walls (the plain cubes at height y round the room's floor
     cells x0..x1, z0..z1) becomes cubeBaseboard, face to the room, material and paint kept. A wall cell that
-    already shows a baseboard to the room behind it becomes two-sided. Vanilla: 61% of the bottom course of
+    already shows a baseboard to the room behind it takes cubeBaseboard4Sided (the two-sided shape has its boards
+    on faces that meet at a corner, not on opposite ones). Vanilla: 61% of the bottom course of
     inside walls is something other than a plain cube. strip: paint for the baseboard itself (0 keeps the
     shape's own white board; 118 oak and 51 are vanilla's usual). Returns the cells changed."""
     done = []
@@ -176,14 +178,14 @@ def baseboard(b, x0, x1, z0, z1, y, strip=0):
         name = b.name(x, y, z)
         mat = _material(name)
         face = OPPOSITE[side]                              # the wall is on `side` of the room: it faces back in
-        if mat and name.endswith(":cube"):
+        if mat and name.endswith(":cube") and b.rot(x, y, z) < 4:
             rot = shapes.rot_facing("cubeBaseboard", face)
-            tex = turn_paint(_tex(b, x, y, z), rot)
+            tex = turn_paint(_tex(b, x, y, z), rot, b.rot(x, y, z))
             tex = (tex & ~(0xFF << 8)) | ((strip & 0xFF) << 8)        # the board is drawn from the bottom slot
             b.put(x, y, z, f"{mat}:cubeBaseboard", rot, tex)
             done.append((x, y, z))
         elif mat and name.endswith(":cubeBaseboard") and b.rot(x, y, z) == shapes.rot_facing("cubeBaseboard", side):
-            b.put(x, y, z, f"{mat}:cubeBaseboard2Sided", b.rot(x, y, z), _tex(b, x, y, z))
+            b.put(x, y, z, f"{mat}:cubeBaseboard4Sided", b.rot(x, y, z), _tex(b, x, y, z))
             done.append((x, y, z))
     return done
 
@@ -200,10 +202,10 @@ def course(b, x0, x1, z0, z1, y, shape="cubeTrimHalfSplit", strip=None):
             side = "south" if z == z0 else "north" if z == z1 else "west" if x == x0 else "east" if x == x1 else None
             name = b.name(x, y, z) if side and b.inb(x, y, z) else ""
             mat = _material(name)
-            if not mat or not name.endswith(":cube"):
+            if not mat or not name.endswith(":cube") or b.rot(x, y, z) >= 4:
                 continue
             rot = shapes.rot_facing(shape, side)
-            tex = turn_paint(_tex(b, x, y, z), rot)
+            tex = turn_paint(_tex(b, x, y, z), rot, b.rot(x, y, z))
             if strip is not None:
                 tex = (tex & ~(0xFF << 8)) | ((strip & 0xFF) << 8)
             b.put(x, y, z, f"{mat}:{shape}", rot, tex)

@@ -55,7 +55,7 @@ the chunks load), then `blocks_get` / `stability` over the bounds it returns, an
 Place on flat, empty ground (check with `prefabs_near` and `GetHeightAt`) and include a control group of the
 author's own blocks when judging stability. The game stamps a prefab into a chunk when the chunk is generated,
 so reading heights or blocks at the spot first means it never appears there: pick the spot, restart the instance
-`--fresh`, then place before anything else (`prefab_place` returns `chunks_already_loaded` and a warning). It
+`--fresh`, then place before anything else (`prefab_place` returns `existing_chunks` and a warning). It
 removes the world's own trees and rocks from the lot first (bridge 0.1.1+); pass `y` to set the walking level on
 a slope. A client can only join a server of the same game version: after a game update run
 `7dtd-kit server install --dir <server>` before testing.

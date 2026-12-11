@@ -487,7 +487,7 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     """Floor cells inside the building, debris on them, wall decor, and per-room counts (rooms = floor areas split by
     walls and doors at one height)."""
     np = g.np
-    names = np.array([g.name_id(i) for i in range(max(g.nim) + 1)] if g.nim else [""], dtype=object)
+    names = np.array([g.name_id(i) for i in range(min(max(g.nim), 0xFFFF) + 1)] if g.nim else [""], dtype=object)
     n_arr = names[g.type]
     for c, par in g.parent.items():
         x, y, z = c
@@ -756,6 +756,7 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
 
 
 SLEEPER_TRIGGER = ("active", "passive", "attack", "trigger", "wander")
+SPILL_LAYERS = 4       # a loot room's sleeper box reaching this many layers past its storey covers the floor above or below
 
 
 def _loot_volume(props: dict, loot: dict) -> dict | None:
@@ -773,13 +774,16 @@ def _loot_volume(props: dict, loot: dict) -> dict | None:
     if not inside:
         return dict(volume=None)
     i = min(inside, key=lambda i: sizes[i][0] * sizes[i][1] * sizes[i][2])
-    (x0, _y, z0), (sx, _sy, sz) = starts[i], sizes[i]
-    ex, ez = loot["extent"]["x"], loot["extent"]["z"]
+    (x0, y0, z0), (sx, sy, sz) = starts[i], sizes[i]
+    ex, ez, ey = loot["extent"]["x"], loot["extent"]["z"], loot["extent"]["y"]
     room = lambda x, z: ex[0] - 1 <= x <= ex[1] + 1 and ez[0] - 1 <= z <= ez[1] + 1       # the room and its walls
     outside = sum(1 for x in range(x0, x0 + sx) for z in range(z0, z0 + sz) if not room(x, z))
+    # layers of the box below the room's floor slab or above its ceiling: another storey
+    layers = sum(1 for y in range(y0, y0 + sy) if not ey - 1 <= y <= ey + 4)
     f = flags[i] if i < len(flags) else 0
     return dict(volume=i, box=dict(start=list(starts[i]), size=list(sizes[i])), wakes=SLEEPER_TRIGGER[min(f & 7, 4)],
-                fired_by_channel=bool(i < len(fired) and fired[i]), outside_room_pct=round(100 * outside / max(1, sx * sz)))
+                fired_by_channel=bool(i < len(fired) and fired[i]), outside_room_pct=round(100 * outside / max(1, sx * sz)),
+                layers_outside_storey=layers)
 
 
 WRECK = re.compile(r"Destroyed|brickDestroyed|cubeTrimDestroyed")
@@ -796,6 +800,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
     np = g.np
     rails, wrecks, away, on_stairs, over_door = [], 0, [], [], []
     overlap, beside, blocked, unrailed, hangings, doors, edges_open = [], [], [], [], 0, 0, 0
+    holes = {}                                             # stairwell hole cell -> [(floor cell beside it, unrailed?)]
 
     def opening(x, y, z):                                  # a window, a door, or nothing where a wall should be
         m = g.name(x, y, z)
@@ -850,7 +855,9 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
             doors += 1
             floor = [(x, y, z)] + [c for c, par in g.parent.items() if par == (x, y, z) and c[1] == y]
             # the wall runs along the axis where the door has something either side (wall, frame, stall post)
-            shut = lambda dx, dz: not g.passable(x + dx, y, z + dz, doors=False) or g.traits(g.name(x + dx, y, z + dz))["door"]
+            def shut(dx, dz):
+                m = g.name(x + dx, y, z + dz)
+                return (not g.passable(x + dx, y, z + dz, doors=False) or g.traits(m)["door"]) and not furniture(m)
             along_x = len({c[0] for c in floor}) > 1 or (shut(1, 0) and shut(-1, 0)) or not (shut(0, 1) and shut(0, -1)) and r % 2 == 0
             sides = ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0))
             if any(furniture(g.name(cx + dx, cy, cz + dz)) and roomy(cx + dx, cy, cz + dz)
@@ -859,7 +866,8 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
         if tr["stair"] and g.passable(x, y + 1, z):
             # the hole in a floor above this step: every side of it that has floor is somewhere to fall from
             for fy in (y + 2, y + 3, y + 4):
-                if not all(thin(g.name(x, yy, z)) for yy in range(y + 1, fy + 2)):
+                # open above the step: air, a rail, or this stair's own rail half (which stops at the floor above)
+                if not all(thin(g.name(x, yy, z)) or g.parent.get((x, yy, z)) == (x, y, z) for yy in range(y + 1, fy + 2)):
                     break
                 for side, (dx, dz) in STEP.items():
                     fx, fz = x + dx, z + dz
@@ -867,7 +875,9 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                     if (g.solid(fx, fy - 1, fz) and not g.traits(under)["stair"] and g.passable(fx, fy, fz)
                             and g.passable(fx, fy + 1, fz)):
                         edges_open += 1
-                        if not rail_between((fx, fy, fz), (x, fy, z), OPPOSITE4[side]):
+                        open_edge = not rail_between((fx, fy, fz), (x, fy, z), OPPOSITE4[side])
+                        holes.setdefault((x, fy, z), []).append(((fx, fy, fz), open_edge))
+                        if open_edge:
                             unrailed.append((fx, fy, fz))
         if "catwalk" in key.lower() and "RailOnly" not in key and r < 4 and shapes.known(n):
             for side in shapes.edges(n, r):
@@ -937,14 +947,30 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                                      "(a barricade); check each of these is meant, because a row of cabinets run along a "
                                      "wall straight across a door is not. furnish.blocked_doors(b) lists them in a build "
                                      "script and furnish.tidy clears them unless told to keep them.", cells=blocked[:20]))
-    if 0 < len(unrailed) < edges_open:
+    part, seen = [], set()                                 # per stairwell: hole cells that touch, on one level
+    for start in holes:
+        if start in seen:
+            continue
+        group, todo = [], [start]
+        seen.add(start)
+        while todo:
+            c = todo.pop()
+            group += holes[c]
+            for dx, dz in STEP.values():
+                nb = (c[0] + dx, c[1], c[2] + dz)
+                if nb in holes and nb not in seen:
+                    seen.add(nb)
+                    todo.append(nb)
+        if 0 < sum(1 for _c, bare in group if bare) < len(group):
+            part += [c for c, bare in group if bare]
+    if part:
         findings.append(dict(check="stair-opening-part-railed", severity="info",
-                             message=f"{len(unrailed)} of {edges_open} floor edges round the holes stairs come up through have "
-                                     "no rail while the others do: a rail that stops part way round a stairwell reads as "
+                             message=f"{len(part)} floor edges round a hole stairs come up through have "
+                                     "no rail while that hole's other edges do: a rail that stops part way round a stairwell reads as "
                                      "a mistake to a player. Open all round is normal (vanilla tier 3 leaves 287 of 302 such "
                                      "edges open) and so is railed all round. furnish.rail_opening rails "
                                      "every edge of the hole except the top step's; furnish.stair_flight does it for the "
-                                     "hole it cuts.", cells=unrailed[:20]))
+                                     "hole it cuts.", cells=part[:20]))
     if len(beside) > max(1, 0.33 * hangings):
         findings.append(dict(check="hanging-beside-opening", severity="warn",
                              message=f"{len(beside)} of {hangings} pictures, posters and boards hang hard against a window, a "
@@ -1122,14 +1148,15 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     volume = _loot_volume(props, loot) if loot else None
     if loot:
         loot["sleeper_volume"] = volume
-    if volume and volume.get("volume") is not None and volume["outside_room_pct"] > 30 and volume["wakes"] != "passive":
+    if (volume and volume.get("volume") is not None and volume["wakes"] != "passive"
+            and (volume["outside_room_pct"] > 30 or volume["layers_outside_storey"] >= SPILL_LAYERS)):
         findings.append(dict(check="loot-volume-wider-than-room", severity="warn",
                              message=f"The sleeper volume round the loot room (start {volume['box']['start']}, size "
                                      f"{volume['box']['size']}) has {volume['outside_room_pct']}% of its floor area outside "
-                                     "the room. A volume wakes when a player steps into its box or makes a noise inside it, "
+                                     f"the room and {volume['layers_outside_storey']} of its layers on another storey. A volume wakes when a player steps into its box or makes a noise inside it, "
                                      "so the loot room's sleepers wake from the corridor or antechamber, before the door. "
-                                     "Vanilla fits the box to the room (three in four loot rooms: nothing outside; nine in "
-                                     "ten: under 30%). Give the space outside its own volume, and make the loot room's "
+                                     "Vanilla fits the box to the room (three in four loot rooms have none of it outside; one in "
+                                     "eight has over 30%). Give the space outside its own volume, and make the loot room's "
                                      "trigger=\"attack\" (they go for whoever steps in; 45% of vanilla loot rooms) or fire it "
                                      "from a trigger_volume just inside the door (13%).",
                              cells=[tuple(loot["at"])]))

@@ -85,15 +85,7 @@ def clear_of_steps(b, x, y, z):
 
 def covered_cells(b, x, y, z, name, rot):
     """Every cell a block takes up at a rotation: its own and those of its other halves."""
-    from poi_edit import rotate
-    dim = b.game.multidim(name) or (1, 1, 1)
-    out = []
-    for ox in range(-(dim[0] // 2), round(dim[0] / 2 + 0.1)):
-        for oy in range(dim[1]):
-            for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
-                dx, dy, dz = rotate((ox, oy, oz), rot)
-                out.append((x + dx, y + dy, z + dz))
-    return out
+    return [(x, y, z)] + b.other_cells(x, y, z, name, rot)
 
 
 def plain_wall(b, x, y, z):
@@ -150,7 +142,12 @@ def blocked_doors(b):
             continue                                       # two-high blocks named ...door / ...Door: real doors
         floor = [c for c in [(x, y, z)] + b.children_of.get((x, y, z), []) if c[1] == y]
         xs, zs = [c[0] for c in floor], [c[2] for c in floor]
-        along_x = solid(b, min(xs) - 1, y, z) or solid(b, max(xs) + 1, y, z) or len(set(xs)) > 1
+
+        def wall(cx, cz):                                  # wall or frame, not a cabinet standing in the way
+            return solid(b, cx, y, cz) and not b.name(cx, y, cz).startswith("cnt")
+        in_x = wall(min(xs) - 1, z) and wall(max(xs) + 1, z)
+        in_z = wall(x, min(zs) - 1) and wall(x, max(zs) + 1)
+        along_x = len(set(xs)) > 1 or in_x or not in_z and (len(set(zs)) == 1 and b.rot(x, y, z) % 2 == 0)
         in_way = []
         for dx, dz in ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0)):
             for cx, cy, cz in floor:
@@ -179,8 +176,11 @@ def rail_opening(b, x0, x1, z0, z1, y):
     none. Returns the floor cells that got a rail."""
     def is_rail(n):
         return "RailOnly" in n
+    def no_floor(x, z):                                    # nothing there, or the rail half of a railed stair below
+        under = b.name(x, y - 1, z)
+        return under == "air" or under == "child" and is_step(b.name(*b.reserved[(x, y - 1, z)]))
     hole = {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
-            if b.is_air(x, y - 1, z) and (b.is_air(x, y, z) or is_rail(b.name(x, y, z)))}
+            if no_floor(x, z) and (b.is_air(x, y, z) or is_rail(b.name(x, y, z)))}
     for x, z in hole:
         if is_rail(b.name(x, y, z)):
             b.put(x, y, z, "air")

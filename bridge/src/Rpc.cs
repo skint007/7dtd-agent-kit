@@ -601,14 +601,16 @@ namespace AgentBridge
             {
                 DecoManager.Instance.ClearDecoObjectsInArea(inst.boundingBoxPosition, inst.boundingBoxSize);
             }
-            // The decorator stamps a prefab into a chunk when the chunk is generated. Chunks that already exist
-            // (someone looked at the spot, an anchor loaded it, an earlier placement) keep what they have.
+            // The decorator stamps a prefab into a chunk when the chunk is generated. Chunks that already exist,
+            // in memory or saved in the region files (someone looked at the spot, an anchor loaded it, an earlier
+            // placement), keep what they have.
             int existing = 0;
+            RegionFileManager saved = (w.ChunkCache.ChunkProvider as ChunkProviderGenerateWorld)?.m_RegionFileManager;
             for (int cx = World.toChunkXZ(pos.x); cx <= World.toChunkXZ(pos.x + prefab.size.x - 1); cx++)
             {
                 for (int cz = World.toChunkXZ(pos.z); cz <= World.toChunkXZ(pos.z + prefab.size.z - 1); cz++)
                 {
-                    if (w.GetChunkSync(cx, cz) != null)
+                    if (w.GetChunkSync(cx, cz) != null || (saved != null && saved.ContainsChunkSync(WorldChunkCache.MakeChunkKey(cx, cz))))
                     {
                         existing++;
                     }
@@ -627,7 +629,7 @@ namespace AgentBridge
                 ["ground"] = ground,
                 ["y_offset"] = prefab.yOffset,
                 ["anchor"] = anchor.Id,
-                ["chunks_already_loaded"] = existing,
+                ["existing_chunks"] = existing,
                 ["warning"] = existing > 0 ? "Some of the lot's chunks already exist, so the prefab will be missing there: restart the instance with --fresh and place it before reading heights or blocks near the spot." : null,
                 ["note"] = "Chunks load over the next seconds; read blocks once blocks_get stops reporting unloaded cells. Trees and rocks on the lot are cleared first. Placing over an earlier placement leaves the old blocks: use a fresh save or a new spot.",
             };

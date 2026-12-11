@@ -158,7 +158,8 @@ class Scan:
         _, nim = read_nim(str(base.with_name(base.name + ".blocks.nim")))
         p = Prefab(str(base.with_name(base.name + ".tts")))
         self.sx, self.sy, self.sz = p.sx, p.sy, p.sz
-        lut = np.array([names.gid(nim.get(i, "")) for i in range(max(nim) + 1)] if nim else [0])
+        top = min(max(nim), 0xFFFF) if nim else 0          # block ids are 16 bits: a corrupt map must not size the table
+        lut = np.array([names.gid(nim.get(i, "")) for i in range(top + 1)])
         ids = (p.blocks & 0xFFFF).astype(np.int64)
         ids[(p.blocks & CHILD_MASK) != 0] = 0
         ids[ids >= len(lut)] = 0
@@ -376,12 +377,23 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
             if not mask.any():
                 continue
             g, c = np.unique(sc.gid[mask], return_counts=True)
-            tex = sc.textures[mask]
-            faces = (0,) if role in ("floor", "roof", "lot") else (1,) if role == "ceiling" else (2, 3, 4, 5)
             pc = Counter()
-            for f in faces:
-                v, n = np.unique((tex >> (8 * f)) & 0xFF, return_counts=True)
+
+            def count(cells, slot):
+                v, n = np.unique((sc.textures[cells] >> (8 * slot)) & 0xFF, return_counts=True)
                 pc.update({int(a): int(b) for a, b in zip(v, n) if a})
+            if role in ("floor", "roof", "lot"):
+                count(mask, 0)
+            elif role == "ceiling":
+                count(mask, 1)
+            else:
+                # a wall's paint: only the faces that look at this side's air, and paint slots turn with the block,
+                # so a one-thick wall's inside paint stays out of the outside palette and buried faces don't count
+                air = zones["out_air"] if role.startswith("wall_out") else zones["in_air"]
+                for i, (dz, dx) in enumerate(((-1, 0), (0, -1), (1, 0), (0, 1))):         # world south, west, north, east
+                    facing = mask & _shift(air, dz=dz, dx=dx)
+                    for r in range(4):
+                        count(facing & (sc.rot == r), (4, 3, 2, 5)[(i - r) % 4])             # that side's own slot
             for t in themes:
                 d = pal[t][role]
                 d["cells"] += int(mask.sum())
@@ -697,18 +709,20 @@ def examples(cfg: Config, block: str, render_png: str | None = None, limit: int 
     import numpy as np
     _scripts_on_path()
     from tts import CHILD_MASK, Prefab, read_nim
-    want = block.split(":", 1)[1] if ":" in block else block
     hits = []
     for base in _vanilla(cfg):
         try:
             _, nim = read_nim(str(base.with_name(base.name + ".blocks.nim")))
         except Exception:
             continue
-        ids = [i for i, n in nim.items() if n == block or (":" in n and n.split(":", 1)[1] == want) or n == want]
+        # a full block name is matched as written; a bare shape name in any material
+        ids = [i for i, n in nim.items() if n == block or (":" not in block and ":" in n and n.split(":", 1)[1] == block)]
         if ids:
             hits.append((base, ids, nim))
     if not hits:
-        raise PrefabError(f"No vanilla POI uses {block!r}.")
+        shape = block.split(":", 1)[1] if ":" in block else None
+        raise PrefabError(f"No vanilla POI uses {block!r}." + (f" Ask for the shape alone to see it in any material: "
+                          f"poi examples {shape}" if shape else ""))
     rows = []
     for base, ids, nim in hits:
         p = Prefab(str(base.with_name(base.name + ".tts")))
