@@ -272,14 +272,17 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     for b in blocks(proj):
         uses.setdefault(b["model"], []).append(b)
     todo = names or sorted(uses)
+    # only the blocks of the models asked for: an unrelated block's problem doesn't stop these
+    chosen = [b for b in blocks(proj) if b["model"] in todo]
     owners = {}
     for b in blocks(proj):
-        owners.setdefault(b["icon"], set()).add(b["model"])
+        if b["icon"] in {c["icon"] for c in chosen}:
+            owners.setdefault(b["icon"], set()).add(b["model"])
     shared = {i: sorted(m) for i, m in owners.items() if len(m) > 1}
     if shared and not out:
         raise PropsError(f"Blocks with different models share an icon name: {shared}. Give each block its own "
                          f"CustomIcon (it is inherited through Extends).")
-    unknown_icon = sorted(b["block"] for b in blocks(proj) if not b["icon_known"])
+    unknown_icon = sorted(b["block"] for b in chosen if not b["icon_known"])
     if unknown_icon and not out:
         raise PropsError(f"{unknown_icon} inherit through a block outside this mod's blocks.xml, so the icon the game "
                          f"shows may come from it. Set CustomIcon on each of these blocks.")

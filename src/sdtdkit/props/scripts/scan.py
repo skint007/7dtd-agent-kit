@@ -6,7 +6,7 @@ is a hole: a screen recess wall wound the wrong way, a plate facing down, a slit
 For each triangle it casts rays from its centre over a sphere of directions and counts the ones that
 escape the model (and the floor it stands on) on its front side and on its back side. A triangle seen
 from behind more than from the front is flagged. Faces below a crouching player's eye are only ever
-seen from above. Prints one `PROPKIT_SCAN {json}` line per bake: flagged area and the largest clusters.
+seen from above. Faces seen about as much from both sides (free-standing panels) are listed apart as open_panels. Prints one `PROPKIT_SCAN {json}` line per bake: flagged area and the largest clusters.
 """
 import json
 import math
@@ -72,7 +72,9 @@ def scan(folder):
                     front += 1
                 else:
                     back += 1
-        if back > front and back >= 2:
+        # A face seen clearly more from behind is wound backwards (or sits by a gap). Roughly even counts mean a
+        # free-standing panel, open to both sides; sampling noise must not tip a correct one into a failure.
+        if back >= 2 and back > 1.5 * front:
             flagged.append((area, cen, n))
         elif back >= 8:
             # seen clearly from both sides: a free-standing single panel. One side of it is invisible in game, and

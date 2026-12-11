@@ -293,7 +293,9 @@ def process(builder, out_dir, art_dir, size=2048, samples=24, wear=1.0, gpu=Fals
     made = assign_materials(obj, builder, wear, art_dir)
     unwrap(obj)
     paths = bake(obj, made, out_dir, size=size, samples=samples)
-    nv, nt = export_mesh(obj, builder, mesh_path)
+    # written under a temporary name and renamed last, after the previews, so it only exists for a finished bake
+    partial = mesh_path + ".partial"
+    nv, nt = export_mesh(obj, builder, partial)
     lo = [min(c[i] for c in obj.bound_box) for i in range(3)]
     hi = [max(c[i] for c in obj.bound_box) for i in range(3)]
     info = dict(name=builder.name, verts=nv, tris=nt, size=[round(h - l, 3) for l, h in zip(lo, hi)],
@@ -305,4 +307,5 @@ def process(builder, out_dir, art_dir, size=2048, samples=24, wear=1.0, gpu=Fals
     if do_preview:
         kw = {"views": views} if views else {}
         preview(obj, paths, os.path.join(out_dir, f"{builder.name}_preview.png"), **kw)
+    os.replace(partial, mesh_path)
     return info

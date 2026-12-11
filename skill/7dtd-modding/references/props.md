@@ -109,7 +109,7 @@ a creative-menu search finds the whole set ("Casino Slot Machine (...)"), then `
 `7dtd-kit xml-check <mod>`. Done when the check is clean and every block has an icon you have seen.
 
 ```xml
-<!-- hidden base: shared properties, no drops (children inherit every drop they don't list) -->
+<!-- hidden base: shared properties, no drops (children inherit each parent drop whose event and item they don't list) -->
 <block name="myPropBase">
   <property name="CreativeMode" value="None"/>          <!-- never inherited: repeat it on every master -->
   <property name="DisplayType" value="blockMulti"/>

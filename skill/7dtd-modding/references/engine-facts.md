@@ -16,8 +16,9 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
 - Items and blocks: `<property name="Extends" value="parent" param1="excluded,props"/>` copies the parent's
   properties (never `CreativeMode`); effect groups (stats, triggered effects) are NOT inherited. Entity classes
   `extends="parent"` (with `ignore="..."`) copy properties and effect groups.
-- Drops with `Extends`: the child keeps its own drops and also gets every parent drop whose item name it doesn't
-  list (`Block.CopyDroppedFrom`; `<dropextendsoff/>` stops it). Give masters a drop-free base and full lists of
+- Drops with `Extends`: per event, the child keeps its own drops and also gets every parent drop of that event
+  whose item it doesn't list (`Block.CopyDroppedFrom`; `<dropextendsoff/>` stops it). A child's Harvest drop of
+  `resourceScrapIron` doesn't stop the parent's Destroy drop of it. Give masters a drop-free base and full lists of
   their own. A `Fall` drop must be a block (`scrapMetalPile`, `terrDestroyedWoodDebris`); an item drops nothing.
 - `StabilitySupport false` (vanilla vending machines too) holds nothing above: a block set on top vanishes unless
   a wall beside it gives support. Stability is stored at placement, so re-place the blocks underneath after
