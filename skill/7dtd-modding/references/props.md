@@ -76,6 +76,8 @@ full bakes once more.
 
 Model rules (`propkit/build.py` has the primitives: box, extrude, lathe, cyl, tube, rbox, bulge, surface):
 
+- Name models (the Builder name) with the mod's own prefix: the game pools block models by prefab name across
+  every loaded mod, so two mods with an `exampleBox` would both get whichever loaded first.
 - Metres; origin at the centre of the footprint on the floor; front faces -Y; +Z up. For an even-width
   multi-block keep the origin centred; the game centres the model (checked in game for 2- and 3-wide pieces).
 - Faces are counter-clockwise seen from outside. The walls of an opening (screen recess, coin slot, chute)

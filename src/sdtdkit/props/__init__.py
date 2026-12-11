@@ -110,28 +110,35 @@ def blocks(proj: dict) -> list[dict]:
     xml = proj["mod"] / "Config" / "blocks.xml"
     if not xml.is_file():
         return []
+    defs = []  # every <block> element: a name can be defined twice (conditional patches), both count
     found, excluded = {}, {}
     for b in etree.parse(str(xml)).iter("block"):
-        found[b.get("name")] = {p.get("name"): p.get("value") for p in b.findall("property") if p.get("name")}
+        props = {p.get("name"): p.get("value") for p in b.findall("property") if p.get("name")}
+        defs.append((b.get("name"), props))
+        found[b.get("name")] = props
         ext = next((p for p in b.findall("property") if p.get("name") == "Extends"), None)
         excluded[b.get("name")] = {x.strip() for x in (ext.get("param1") or "").split(",")} if ext is not None else set()
 
-    def inherited(name, key, seen=()):
-        # Extends copies a parent's properties except those listed in its param1
-        props = found.get(name) or {}
+    def inherited(name, key, props=None, seen=()):
+        """(value, resolved): Extends copies a parent's properties except those in its param1. resolved is False
+        when the chain reaches a parent outside this file (a vanilla block), whose value the kit can't see."""
+        props = props if props is not None else found.get(name)
+        if props is None:
+            return None, False
         if key in props or "Extends" not in props or name in seen or key in excluded.get(name, ()):
-            return props.get(key)
-        return inherited(props["Extends"], key, (*seen, name))
+            return props.get(key), True
+        return inherited(props["Extends"], key, None, (*seen, name))
 
     out = []
-    for name, props in found.items():
+    for name, props in defs:
         m = MODEL_RE.match(props.get("Model") or "")
         if m:
-            icon = inherited(name, "CustomIcon") or name
+            icon, sure = inherited(name, "CustomIcon", props)
+            icon = icon or name
             if not re.fullmatch(r"[A-Za-z0-9_.-]+", icon):
                 raise PropsError(f"Block {name}: CustomIcon {icon!r} is not a plain icon name.")
-            out.append({"block": name, "bundle": m.group(1), "model": m.group(2), "icon": icon,
-                        "dim": inherited(name, "MultiBlockDim")})
+            out.append({"block": name, "bundle": m.group(1), "model": m.group(2), "icon": icon, "icon_known": sure,
+                        "dim": inherited(name, "MultiBlockDim", props)[0]})
     return out
 
 
@@ -258,6 +265,17 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     for b in blocks(proj):
         uses.setdefault(b["model"], []).append(b)
     todo = names or sorted(uses)
+    owners = {}
+    for b in blocks(proj):
+        owners.setdefault(b["icon"], set()).add(b["model"])
+    shared = {i: sorted(m) for i, m in owners.items() if len(m) > 1}
+    if shared and not out:
+        raise PropsError(f"Blocks with different models share an icon name: {shared}. Give each block its own "
+                         f"CustomIcon (it is inherited through Extends).")
+    unknown_icon = sorted(b["block"] for b in blocks(proj) if not b["icon_known"])
+    if unknown_icon and not out:
+        raise PropsError(f"{unknown_icon} inherit through a block outside this mod's blocks.xml, so the icon the game "
+                         f"shows may come from it. Set CustomIcon on each of these blocks.")
     if out and len(todo) != 1:
         raise PropsError("out= writes one icon: name exactly one model with it.")
     atlas = proj["mod"] / "UIAtlases" / "ItemIconAtlas"
@@ -448,7 +466,7 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
     if not codex:
         raise PropsError("Codex CLI not found. Artwork needs `codex` signed in with ChatGPT (image generation), or "
                          "draw the panels another way.")
-    rows = []
+    rows, seen = [], set()
     for line in Path(jobs).expanduser().read_text(encoding="utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
             continue
@@ -457,6 +475,9 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
             raise PropsError(f"Bad job line (want name<TAB>aspect<TAB>description): {line[:80]}")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", parts[0]):
             raise PropsError(f"Bad image name {parts[0]!r}: letters, digits, '_', '.', '-' only (it becomes a file name).")
+        if parts[0] in seen:
+            raise PropsError(f"Job {parts[0]!r} is listed twice in {jobs}.")
+        seen.add(parts[0])
         if not only or parts[0] in only:
             rows.append(parts)
     if only:
@@ -536,10 +557,16 @@ def new(path: str, mod: str, shader: str | None = None) -> dict:
     if (dest / PROJECT_FILE).exists():
         raise PropsError(f"{dest / PROJECT_FILE} already exists.")
     dest.mkdir(parents=True, exist_ok=True)
+    base = "".join(p[:1].upper() + p[1:] for p in re.split(r"[^A-Za-z0-9]+", mod_dir.name)) or "Mod"
+    if not base[0].isalpha():
+        base = "Mod" + base
+    prefix = base[0].lower() + base[1:]  # model and block names start with it: the game pools models by name
     if shader is None:
-        base = "".join(p[:1].upper() + p[1:] for p in re.split(r"[^A-Za-z0-9]+", mod_dir.name)) or "Mod"
         shader = f"{base}/Prop"
-    rel = os.path.relpath(mod_dir, dest).replace(os.sep, "/")
+    try:
+        rel = os.path.relpath(mod_dir, dest).replace(os.sep, "/")
+    except ValueError:  # Windows: the project and the mod are on different drives
+        rel = str(mod_dir).replace(os.sep, "/")
     written = []
     for f in sorted(TEMPLATE.rglob("*")):
         if f.is_dir() or "__pycache__" in f.parts:
@@ -548,7 +575,8 @@ def new(path: str, mod: str, shader: str | None = None) -> dict:
         if target.exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = f.read_text(encoding="utf-8").replace("__MOD__", rel).replace("__SHADER__", shader)
+        text = (f.read_text(encoding="utf-8").replace("__MOD__", rel).replace("__SHADER__", shader)
+                .replace("__PREFIX__", prefix))
         target.write_text(text, encoding="utf-8")
         written.append(str(target.relative_to(dest)))
     return {"project": str(dest), "mod": str(mod_dir), "shader": shader, "written": written,

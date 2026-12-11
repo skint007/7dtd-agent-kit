@@ -14,7 +14,9 @@ COLOURS = {"blue": (0.05, 0.12, 0.30), "green": (0.06, 0.20, 0.10)}
 
 
 def build(variant="blue"):
-    b = Builder(f"exampleDropBox{variant.title()}")  # the bake folder and the model name in blocks.xml
+    # the bake folder and the model name in blocks.xml. The game pools block models by this name across every
+    # loaded mod, so start it with the mod's own prefix.
+    b = Builder(f"__PREFIX__DropBox{variant.title()}")
     # dim: blocks.xml MultiBlockDim; wear scales every wear layer (0.9 tidy .. 1.4 wrecked; vary it per model);
     # texture: colour map size; icon: (azimuth, elevation) of the icon camera
     b.block = dict(dim=(1, 1, 1), title="Parcel Drop Box", wear=1.15 if variant == "blue" else 1.3,
