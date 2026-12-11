@@ -1,5 +1,6 @@
 """Shared pieces for scripted prefab edits: placing blocks, growing the prefab upward, and the
 checks that keep an edit from breaking what is already there."""
+import math
 import re
 import struct
 
@@ -54,6 +55,16 @@ def rotate(v, rot):
     if rot < 24:
         return about_z(about_y(v, rot - 20), 3)
     return None                     # 45-degree turns: not on the grid
+
+
+def child_offset(v, rot):
+    """A multi-block offset turned by any block rotation 0-27, as MultiBlockArray.Get does it: the rotation
+    applied, then rounded. The 45-degree turns (24-27) round a sideways step onto a diagonal cell."""
+    if rot < 24:
+        return rotate(v, rot)
+    a = math.radians(45 + 90 * (rot - 24))                  # clockwise seen from above
+    x, y, z = v
+    return round(x * math.cos(a) + z * math.sin(a)), y, round(-x * math.sin(a) + z * math.cos(a))
 
 
 def turn(dx, dz, k):

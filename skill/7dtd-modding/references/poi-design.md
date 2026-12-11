@@ -147,7 +147,7 @@ building's own walls and is hidden by how you get to it:
 **The loot room's sleepers wake when you walk in, not before.** A sleeper volume wakes when a player steps into
 its box or makes a noise inside it (a shot, a broken block), wherever its sleepers lie. So the box is the room:
 three in four vanilla loot rooms have none of their volume's floor area outside the room and one in eight has
-over 30%; only 2 of 91 reach onto another storey. A box that
+over 30%; only 4 of 91 reach into the room above or below. A box that
 also takes in the corridor or antechamber wakes the boss group from out there (a tester shot once outside the
 door and the room came alive). Give the space before the door its own volume and make the loot room
 `b.sleeper_volume(..., trigger="attack")`: they go for whoever steps in. Of 145 vanilla tier 3-5 loot rooms

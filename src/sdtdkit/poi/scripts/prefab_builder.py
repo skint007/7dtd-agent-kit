@@ -9,7 +9,6 @@ fronts.rot_back_to (or furnish.face / furnish.back_to), which look up each prop'
 details.py the trim, mouldings, parapets and roofs (shape rotations come from shapes.py, never from a table here);
 Builder.stamp copies in one of the game's ready-made parts. The skill's references/poi-design.md says how to use them.
 """
-import math
 import os
 import struct
 from collections import defaultdict
@@ -18,7 +17,7 @@ import numpy as np
 
 from tts import Prefab, read_nim, write_nim, ROT_SHIFT, CHILD_MASK
 from gamedata import GAME, GameData
-from poi_edit import rotate
+from poi_edit import child_offset
 
 FACES = ("top", "bottom", "north", "west", "south", "east")   # paint byte order in the texture word
 DIRS = {"north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0), "top": (0, 1, 0), "bottom": (0, -1, 0)}
@@ -123,7 +122,7 @@ class Builder:
 
     def other_cells(self, x, y, z, name, rot):
         """The cells a multi-block's other halves take when its parent is at (x, y, z): MultiBlockArray.Get, the
-        block's rotation applied to each offset and rounded. Rotations 24-27 are the 45-degree turns."""
+        block's rotation applied to each offset and rounded (poi_edit.child_offset)."""
         dim = self.game.multidim(name)
         out = []
         for ox in range(-(dim[0] // 2), round(dim[0] / 2 + 0.1)) if dim else ():
@@ -131,13 +130,10 @@ class Builder:
                 for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
                     if (ox, oy, oz) == (0, 0, 0):
                         continue
-                    if rot < 24:
-                        dx, dy, dz = rotate((ox, oy, oz), rot)
-                    else:                                  # clockwise from above by 45, 135, 225, 315 degrees
-                        a = math.radians(45 + 90 * (rot - 24))
-                        dx, dy, dz = round(ox * math.cos(a) + oz * math.sin(a)), oy, round(-ox * math.sin(a) + oz * math.cos(a))
-                    if (dx, dy, dz) != (0, 0, 0):
-                        out.append((x + dx, y + dy, z + dz))
+                    dx, dy, dz = child_offset((ox, oy, oz), rot)
+                    c = (x + dx, y + dy, z + dz)
+                    if (dx, dy, dz) != (0, 0, 0) and c not in out:      # two offsets can round onto one diagonal cell
+                        out.append(c)
         return out
 
     def fill(self, x0, y0, z0, x1, y1, z1, name, rot=0, tex=0, only_air=False):
@@ -172,7 +168,7 @@ class Builder:
         corners = [shapes.turn_offset((cx, 0, cz), k) for cx in (0, src.sx - 1) for cz in (0, src.sz - 1)]
         shift = (-min(c[0] for c in corners), -min(c[2] for c in corners))
         size = (src.sz if k % 2 else src.sx, src.sy, src.sx if k % 2 else src.sz)
-        meta = np.uint32(0x3FE00000)                        # meta bits (locked, open, variants) ride along
+        meta = np.uint32(0xBFE00000)                        # meta bits (locked, open, variants) and the decal flag ride along
         placed, skipped, unknown = 0, [], set()
         cells = np.argwhere(((src.blocks & 0xFFFF) != 0) & ((src.blocks & CHILD_MASK) == 0))
         for sz_, sy_, sx_ in cells:
@@ -189,9 +185,13 @@ class Builder:
             if not self.inb(*c) or (not replace and not self.is_air(*c)):
                 skipped.append(c)
                 continue
-            if replace:                                    # make room for it and for its other halves
-                for o in [c] + self.other_cells(*c, name, rot):
-                    if self.inb(*o) and self.name(*o) not in ("air",):
+            if replace:                                    # make room for it and its other halves, once all of it fits
+                need = [c] + self.other_cells(*c, name, rot)
+                if not all(self.inb(*o) for o in need):
+                    skipped.append(c)
+                    continue
+                for o in need:
+                    if self.name(*o) != "air":
                         self.put(*self.reserved.get(o, o), "air")
             try:
                 self.put(*c, name, rot, int(src.textures[sz_, sy_, sx_]), int(src.damage[sz_, sy_, sx_]))

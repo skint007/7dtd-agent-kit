@@ -20,6 +20,7 @@ parts.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import struct
@@ -358,6 +359,8 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
     themed = Counter()
     bases = _vanilla(cfg)
     offsets = {r: {s: tuple(int(c) for c in shapes_mod.ROT[r] @ np.array(VEC[s])) for s in SIX} for r in range(24)}
+    # rotation -> world side -> the paint slot (index into SIX) of the block's own face that ends up there
+    slots = {r: {world: SIX.index(own) for own in SIX for world in SIX if offsets[r][own] == VEC[world]} for r in range(24)}
     for i, base in enumerate(bases):
         if progress and i % 100 == 0:
             progress(f"{i}/{len(bases)} prefabs")
@@ -379,21 +382,24 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
             g, c = np.unique(sc.gid[mask], return_counts=True)
             pc = Counter()
 
-            def count(cells, slot):
-                v, n = np.unique((sc.textures[cells] >> (8 * slot)) & 0xFF, return_counts=True)
-                pc.update({int(a): int(b) for a, b in zip(v, n) if a})
+            def count(cells, side):
+                """Paint on the face each of these cells turns to a world side. Slots belong to the block's own
+                faces, so which slot that is depends on its rotation (45-degree turns are left out)."""
+                for r in np.unique(sc.rot[cells]):
+                    if r < 24:
+                        v, n = np.unique((sc.textures[cells & (sc.rot == r)] >> (8 * slots[int(r)][side])) & 0xFF, return_counts=True)
+                        pc.update({int(a): int(b) for a, b in zip(v, n) if a})
             if role in ("floor", "roof", "lot"):
-                count(mask, 0)
+                count(mask, "top")
             elif role == "ceiling":
-                count(mask, 1)
+                count(mask, "bottom")
             else:
-                # a wall's paint: only the faces that look at this side's air, and paint slots turn with the block,
-                # so a one-thick wall's inside paint stays out of the outside palette and buried faces don't count
-                air = zones["out_air"] if role.startswith("wall_out") else zones["in_air"]
-                for i, (dz, dx) in enumerate(((-1, 0), (0, -1), (1, 0), (0, 1))):         # world south, west, north, east
-                    facing = mask & _shift(air, dz=dz, dx=dx)
-                    for r in range(4):
-                        count(facing & (sc.rot == r), (4, 3, 2, 5)[(i - r) % 4])             # that side's own slot
+                # a wall's paint: only the faces that look at this side's air, so a one-thick wall's inside paint
+                # stays out of the outside palette and buried faces don't count. Past the prefab's edge is outdoors.
+                out = role.startswith("wall_out")
+                air = zones["out_air"] if out else zones["in_air"]
+                for side, (dz, dx) in (("south", (-1, 0)), ("west", (0, -1)), ("north", (1, 0)), ("east", (0, 1))):
+                    count(mask & _shift(air, dz=dz, dx=dx, fill=out), side)
             for t in themes:
                 d = pal[t][role]
                 d["cells"] += int(mask.sum())
@@ -533,6 +539,14 @@ def _cache(cfg: Config) -> Path:
     return cfg.cache_dir / "poi" / f"vanilla-build-{MEASURE}-{stamp}.json"
 
 
+def _write_whole(path: Path, text: str) -> None:
+    """Write beside the file and swap it in, so another kit command never reads half a cache."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def vanilla(cfg: Config, refresh: bool = False) -> dict:
     """Where vanilla puts every shape and what it builds each part of a building from: measured from the
     installed game on first use (about 15 s), then cached per game build."""
@@ -541,8 +555,7 @@ def vanilla(cfg: Config, refresh: bool = False) -> dict:
         return json.loads(cache.read_text())
     geo = load_shapes()
     data = _tables(survey(cfg, geo), geo)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(data, separators=(",", ":")))
+    _write_whole(cache, json.dumps(data, separators=(",", ":")))
     return data
 
 
@@ -581,9 +594,7 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
     body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in shapes.items())
     head = json.dumps({"about": about, "game": _game(cfg).name, "prefabs": s["prefabs"]}, separators=(",", ":"))[:-1]
     out.write_text(head + ',"shapes":{\n' + body + "\n}}\n")
-    cache = _cache(cfg)
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(data, separators=(",", ":")))
+    _write_whole(_cache(cfg), json.dumps(data, separators=(",", ":")))
     return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "shapes": len(shapes),
             "shapes_vanilla_places": sum(1 for v in shapes.values() if "n" in v),
             "with_a_front": sum(1 for v in shapes.values() if "front" in v),

@@ -236,7 +236,7 @@ def test_loot_volume_and_sleeper_triggers(kit, tmp_path):
     props = xml_props(base)
     assert props["SleeperVolumeFlags"] == "0,3" and props["SleeperVolumeTriggeredBy"].split("#") == [" ", "3"]
     assert props["TriggerVolumeStart"] == "6, 1, 8" and props["TriggerVolumeSize"] == "3, 3, 1" and props["TriggerVolumeTriggers"] == "3"
-    loot = dict(at=(7, 1, 12), extent=dict(x=(1, 14), z=(8, 14), y=1))
+    loot = dict(at=(7, 1, 12), extent=dict(x=(1, 14), z=(8, 14), y=(1, 3)))
     tight = _loot_volume(props, loot)
     assert tight["wakes"] == "trigger" and tight["fired_by_channel"] and tight["outside_room_pct"] == 0
     wide = Builder(16, 10, 16)

@@ -74,7 +74,7 @@ class _Grid:
         from . import scripts
         if str(Path(scripts.__file__).parent) not in sys.path:     # the scripts import each other as top-level modules
             sys.path.insert(0, str(Path(scripts.__file__).parent))
-        from .scripts.poi_edit import rotate
+        from .scripts.poi_edit import child_offset
         from .scripts.tts import Prefab, read_nim
         self.np = np
         self.base = base
@@ -102,9 +102,7 @@ class _Grid:
                     for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
                         if (ox, oy, oz) == (0, 0, 0):
                             continue
-                        d = rotate((ox, oy, oz), r)
-                        if d is None:
-                            continue
+                        d = child_offset((ox, oy, oz), r)
                         c = (int(x) + d[0], int(y) + d[1], int(z) + d[2])
                         if self.inb(*c):
                             self.parent[c] = (int(x), int(y), int(z))
@@ -750,13 +748,15 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
                 walls[g.gd.props(nm).get("Material", "?")] += 1
     steel = sum(v for k, v in walls.items() if re.search(r"steel|metal", k, re.I))
     xs, zs = [c[0] for c in seen] or [best[0][0]], [c[2] for c in seen] or [best[0][2]]
+    ys = [c[1] for c in seen] or [y0]
     return dict(containers=len(best), at=best[0], room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
-                extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=y0))
+                extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=(min(ys), max(ys))))
 
 
 SLEEPER_TRIGGER = ("active", "passive", "attack", "trigger", "wander")
-SPILL_LAYERS = 4       # a loot room's sleeper box reaching this many layers past its storey covers the floor above or below
+SPILL_LAYERS = 3       # a loot room's sleeper box reaching this many layers past its own floor and ceiling slabs
+                       # covers the room above or below (vanilla tier 3-5: 4 of 91 loot rooms)
 
 
 def _loot_volume(props: dict, loot: dict) -> dict | None:
@@ -778,8 +778,8 @@ def _loot_volume(props: dict, loot: dict) -> dict | None:
     ex, ez, ey = loot["extent"]["x"], loot["extent"]["z"], loot["extent"]["y"]
     room = lambda x, z: ex[0] - 1 <= x <= ex[1] + 1 and ez[0] - 1 <= z <= ez[1] + 1       # the room and its walls
     outside = sum(1 for x in range(x0, x0 + sx) for z in range(z0, z0 + sz) if not room(x, z))
-    # layers of the box below the room's floor slab or above its ceiling: another storey
-    layers = sum(1 for y in range(y0, y0 + sy) if not ey - 1 <= y <= ey + 4)
+    # layers of the box below the room's floor slab or above its ceiling slab: another storey
+    layers = sum(1 for y in range(y0, y0 + sy) if not ey[0] - 1 <= y <= ey[1] + 1)
     f = flags[i] if i < len(flags) else 0
     return dict(volume=i, box=dict(start=list(starts[i]), size=list(sizes[i])), wakes=SLEEPER_TRIGGER[min(f & 7, 4)],
                 fired_by_channel=bool(i < len(fired) and fired[i]), outside_room_pct=round(100 * outside / max(1, sx * sz)),
@@ -858,12 +858,13 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
             def shut(dx, dz):
                 m = g.name(x + dx, y, z + dz)
                 return (not g.passable(x + dx, y, z + dz, doors=False) or g.traits(m)["door"]) and not furniture(m)
-            along_x = len({c[0] for c in floor}) > 1 or (shut(1, 0) and shut(-1, 0)) or not (shut(0, 1) and shut(0, -1)) and r % 2 == 0
+            wide_x, wide_z = len({c[0] for c in floor}) > 1, len({c[2] for c in floor}) > 1
+            along_x = wide_x or not wide_z and ((shut(1, 0) and shut(-1, 0)) or not (shut(0, 1) and shut(0, -1)) and r % 2 == 0)
             sides = ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0))
             if any(furniture(g.name(cx + dx, cy, cz + dz)) and roomy(cx + dx, cy, cz + dz)
                    for dx, dz in sides for cx, cy, cz in floor):
                 blocked.append((x, y, z))
-        if tr["stair"] and g.passable(x, y + 1, z):
+        if tr["stair"] and (g.passable(x, y + 1, z) or g.parent.get((x, y + 1, z)) == (x, y, z)):
             # the hole in a floor above this step: every side of it that has floor is somewhere to fall from
             for fy in (y + 2, y + 3, y + 4):
                 # open above the step: air, a rail, or this stair's own rail half (which stops at the floor above)

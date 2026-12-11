@@ -147,7 +147,7 @@ def blocked_doors(b):
             return solid(b, cx, y, cz) and not b.name(cx, y, cz).startswith("cnt")
         in_x = wall(min(xs) - 1, z) and wall(max(xs) + 1, z)
         in_z = wall(x, min(zs) - 1) and wall(x, max(zs) + 1)
-        along_x = len(set(xs)) > 1 or in_x or not in_z and (len(set(zs)) == 1 and b.rot(x, y, z) % 2 == 0)
+        along_x = len(set(xs)) > 1 or len(set(zs)) == 1 and (in_x or not in_z and b.rot(x, y, z) % 2 == 0)
         in_way = []
         for dx, dz in ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0)):
             for cx, cy, cz in floor:
@@ -157,9 +157,10 @@ def blocked_doors(b):
                 c = b.reserved.get(c, c)
                 m = b.name(*c)
                 furniture = b.game.props(m).get("Shape") == "ModelEntity" or m.startswith("cnt")
+                mounted = m.startswith(HANGINGS + KEY_RACKS + SWITCHES + ("pushButton", "light", "recessedLight", "sign"))
                 if (furniture and m != "air" and not m.startswith(FLOOR_DECOR + ("sleeper", "infestedSleeper", "rubble"))
-                        and b.game.props(m).get("Class") != "Sleeper" and "oor" not in m and c not in in_way
-                        and _roomy(b, *c)):
+                        and b.game.props(m).get("Class") not in ("Sleeper", "Light") and "oor" not in m and c not in in_way
+                        and not mounted and c not in b.triggers and _roomy(b, *c)):
                     in_way.append(c)
         if in_way:
             out.append(((x, y, z), in_way))
@@ -463,12 +464,13 @@ HANGINGS = ("picture", "painting", "poster", "signPoster", "signBulletin", "wall
 def _recentre(b, x, y, z):
     """Move a hanging that sits against a window or door frame to the middle of its stretch of plain wall, or as
     near it as it fits. Returns the new cell, or None when it stays."""
-    n, rot, tex = b.name(x, y, z), b.rot(x, y, z), int(b.textures[z, y, x])
+    n, rot, tex, damage = b.name(x, y, z), b.rot(x, y, z), int(b.textures[z, y, x]), int(b.damage[z, y, x])
     back = fronts.back_at(n, rot)
     dx, dz = STEP[back]
     ax, az = abs(dz), abs(dx)
     b.put(x, y, z, "air")
     if hang(b, x, y, z, n, back, tex):                     # already clear of every opening
+        b.damage[z, y, x] = damage
         return None
     run = [(x, z)]
     for sgn in (1, -1):
@@ -483,8 +485,9 @@ def _recentre(b, x, y, z):
     for cx, cz in sorted(run, key=lambda c: (abs(c[0] - mid[0]) + abs(c[1] - mid[1]), c)):
         near = any(hung(cx + i * ax, cz + i * az) for i in (-2, -1, 1, 2))
         if not near and hang(b, cx, y, cz, n, back, tex):
+            b.damage[cz, y, cx] = damage
             return (cx, y, cz)
-    b.put(x, y, z, n, rot, tex)                            # nowhere better: leave it where it was
+    b.put(x, y, z, n, rot, tex, damage)                    # nowhere better: leave it where it was
     return None
 
 
