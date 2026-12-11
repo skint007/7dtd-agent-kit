@@ -430,13 +430,15 @@ def settle_wreckage(b, toward=None):
     """Turn every destroyed piece already in the prefab so its faces agree with what stands round it (put_wreck),
     keeping its paint. Pieces next to standing wall are settled first and the rest outward from them, twice over,
     so a run of pieces lines up end to end. Run it once the damage is in. Full cubes with a damaged face
-    (cubeTrimDestroyed), windows and props that aren't shapes (a broken street light) are left alone. toward:
+    (cubeTrimDestroyed), windows, multi-block pieces and props that aren't shapes (a broken street light) are left
+    alone. toward:
     {cell: side} for pieces that must keep their bulk on one side. Returns how many pieces it turned."""
     toward = toward or {}
     cells = {}
     for z, y, x in (tuple(int(v) for v in c) for c in np.argwhere(b.blocks != 0)):
         n = b.name(x, y, z)
-        if any(w in n for w in WRECKAGE) and "window" not in n.lower() and "cubeTrim" not in n and shapes.known(n):
+        if (any(w in n for w in WRECKAGE) and "window" not in n.lower() and "cubeTrim" not in n and shapes.known(n)
+                and not b.game.multidim(n)):               # a wide piece turned on the spot would land in its neighbours
             cells[(x, y, z)] = n
 
     def standing(c):                                       # intact blocks beside or under it
@@ -460,19 +462,25 @@ def settle_wreckage(b, toward=None):
 
 
 FLOOR_DECOR = ("garbage_decor", "newspaperDecor", "rubbishDecor", "bloodDecor", "glassBroken", "rubblePile", "paperDecor")
-HANGINGS = ("picture", "painting", "poster", "signPoster", "signBulletin", "wallClock", "signExit", "wallMirror")
+# what tidy takes off doors and windows; not exit signs, which belong on a door frame
+HANGINGS = ("picture", "painting", "poster", "signPoster", "signBulletin", "wallClock", "wallMirror")
 
 
 def _recentre(b, x, y, z):
     """Move a hanging that sits against a window or door frame to the middle of its stretch of plain wall, or as
     near it as it fits. Returns the new cell, or None when it stays."""
     n, rot, tex, damage = b.name(x, y, z), b.rot(x, y, z), int(b.textures[z, y, x]), int(b.damage[z, y, x])
+    meta = np.uint32(int(b.blocks[z, y, x]) & 0xBFE00000)   # a lit sign's bit and the like stay with it
     back = fronts.back_at(n, rot)
     dx, dz = STEP[back]
     ax, az = abs(dz), abs(dx)
+
+    def kept(cx, cz):
+        b.damage[cz, y, cx] = damage
+        b.blocks[cz, y, cx] |= meta
     b.put(x, y, z, "air")
     if hang(b, x, y, z, n, back, tex):                     # already clear of every opening
-        b.damage[z, y, x] = damage
+        kept(x, z)
         return None
     run = [(x, z)]
     for sgn in (1, -1):
@@ -487,9 +495,10 @@ def _recentre(b, x, y, z):
     for cx, cz in sorted(run, key=lambda c: (abs(c[0] - mid[0]) + abs(c[1] - mid[1]), c)):
         near = any(hung(cx + i * ax, cz + i * az) for i in (-2, -1, 1, 2))
         if not near and hang(b, cx, y, cz, n, back, tex):
-            b.damage[cz, y, cx] = damage
+            kept(cx, cz)
             return (cx, y, cz)
-    b.put(x, y, z, n, rot, tex, damage)                    # nowhere better: leave it where it was
+    b.put(x, y, z, n, rot, tex)                            # nowhere better: leave it where it was
+    kept(x, z)
     return None
 
 
@@ -499,8 +508,8 @@ def tidy(b, toward=None, barricaded=()):
     door, a window or nothing behind any of their cells, and moves those jammed against a window or door frame to
     the middle of their stretch of wall; removes furniture standing right in front of or behind a door (list the
     door cells you barricaded on purpose in `barricaded`); turns every destroyed piece so its faces agree with what
-    it touches (settle_wreckage; toward: {cell: side} is passed on). It removes, turns and slides along a wall, nothing else, so the rest of a seeded build stays as it was.
-    Returns what it did; `7dtd-kit poi design` reports the same things on a prefab."""
+    it touches (settle_wreckage; toward: {cell: side} is passed on). It removes, turns and slides along a wall,
+    nothing else, so the rest of a seeded build stays as it was. Returns what it did; `7dtd-kit poi design` reports the same things on a prefab."""
     junk, hangings, keep = [], [], []
     for z, y, x in sorted(tuple(int(v) for v in c) for c in np.argwhere(b.blocks != 0)):
         n = b.name(x, y, z)
