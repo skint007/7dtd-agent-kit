@@ -512,7 +512,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = pr.add_parser("art", help="Generate panel artwork with Codex image generation from a TSV of prompts")
     c.add_argument("jobs", help="TSV: name<TAB>aspect<TAB>description per line")
     c.add_argument("out", help="Folder for the images (its path is sent to the image service)")
-    c.add_argument("--only", nargs="*", help="Only these names")
+    c.add_argument("--only", nargs="+", help="Only these names")
     c.add_argument("--force", action="store_true", help="Remake images that exist")
     c.add_argument("--parallel", type=int, default=4)
     c.set_defaults(fn=cmd_props)

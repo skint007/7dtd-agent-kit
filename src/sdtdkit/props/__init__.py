@@ -25,7 +25,7 @@ SCRIPTS = HERE / "scripts"
 UNITY_TEMPLATE = HERE / "unity"
 TEMPLATE = HERE / "template"
 PROJECT_FILE = "props.toml"
-MODEL_RE = re.compile(r"^#@modfolder:Resources/([^/?]+)\.unity3d\?(.+)$")
+MODEL_RE = re.compile(r"^#@modfolder:Resources/([^/?]+)\.unity3d\?(.+?)(?:\.prefab)?$")  # the game drops .prefab
 FLATPAK_HUB = "com.unity.UnityHub"
 UNITY_VERSION = r"(\d{4}\.\d+\.\d+[abfp]\d+)"  # 2022.3.62f2, 6000.7.0f1
 ART_PROMPT = (
@@ -104,8 +104,9 @@ def models(proj: dict) -> list[dict]:
     return out
 
 
-def blocks(proj: dict) -> list[dict]:
-    """Blocks in the mod's Config/blocks.xml whose Model points into one of its bundles."""
+def blocks(proj: dict, every: bool = False) -> list[dict]:
+    """Blocks in the mod's Config/blocks.xml whose Model points into one of its bundles. every: all blocks, with
+    `model` the resolved Model value (vanilla or none) where it isn't one of the mod's bundle models."""
     from lxml import etree
     xml = proj["mod"] / "Config" / "blocks.xml"
     if not xml.is_file():
@@ -132,6 +133,9 @@ def blocks(proj: dict) -> list[dict]:
     out = []
     for name, props in defs:
         m = MODEL_RE.match(props.get("Model") or "")
+        if not m and every:
+            out.append({"block": name, "bundle": None, "model": inherited(name, "Model", props)[0] or "",
+                        "icon": inherited(name, "CustomIcon", props)[0] or name})
         if m:
             icon, sure = inherited(name, "CustomIcon", props)
             icon = icon or name
@@ -178,7 +182,7 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     proj = project(path)
     w = _work(cfg, proj, work)
     known = {m["id"]: m for m in models(proj)}
-    want = names or list(known)
+    want = list(dict.fromkeys(names or known))  # an id named twice is built once
     if not want:
         raise PropsError(f"No models in {proj['models']}: add a module with a build() function.")
     # a module with VARIANTS takes only its listed ids; one without may still take module:<anything> if its build()
@@ -285,7 +289,7 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     # only the blocks of the models asked for: an unrelated block's problem doesn't stop these
     chosen = [b for b in blocks(proj) if b["model"] in todo]
     owners = {}
-    for b in blocks(proj):
+    for b in blocks(proj, every=True):  # a block on a vanilla model can own an icon name too
         if b["icon"] in {c["icon"] for c in chosen}:
             owners.setdefault(b["icon"], set()).add(b["model"])
     shared = {i: sorted(m) for i, m in owners.items() if len(m) > 1}
@@ -513,7 +517,7 @@ def art(cfg: Config, jobs: str, out: str, parallel: int = 4, only: list[str] | N
     def one(row):
         name, aspect, desc = row
         target = o / f"{name}.png"
-        if _whole_png(target) and not force:
+        if (_whole_png(target) or _whole_jpeg(target.with_suffix(".jpg"))) and not force:
             return {"name": name, "status": "kept"}
         # keep the old image aside until a new one is made, so a failed --force leaves it in place
         old = o / "logs" / f"{name}.previous.png"
@@ -568,6 +572,16 @@ def _whole_png(path: Path) -> bool:
         f.seek(-12, os.SEEK_END)
         tail = f.read(12)
     return head == b"\x89PNG\r\n\x1a\n" and tail[4:8] == b"IEND"
+
+
+def _whole_jpeg(path: Path) -> bool:
+    """A complete JPEG: art kept in the repo is converted to JPEG, and counts as made."""
+    if not path.is_file() or path.stat().st_size < 4:
+        return False
+    with open(path, "rb") as f:
+        head = f.read(2)
+        f.seek(-2, os.SEEK_END)
+        return head == b"\xff\xd8" and f.read(2) == b"\xff\xd9"
 
 
 # --- new project ----------------------------------------------------------------------------------
