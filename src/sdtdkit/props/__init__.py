@@ -135,9 +135,10 @@ def blocks(proj: dict) -> list[dict]:
         if m:
             icon, sure = inherited(name, "CustomIcon", props)
             icon = icon or name
-            if not re.fullmatch(r"[A-Za-z0-9_.-]+", icon):
-                raise PropsError(f"Block {name}: CustomIcon {icon!r} is not a plain icon name.")
+            # a name that would leave the icon folder; checked by `icons` for the blocks it renders
+            safe = not re.search(r"[/\\:]", icon) and icon.strip(". ") != ""
             out.append({"block": name, "bundle": m.group(1), "model": m.group(2), "icon": icon, "icon_known": sure,
+                        "icon_safe": safe,
                         "dim": inherited(name, "MultiBlockDim", props)[0]})
     return out
 
@@ -205,11 +206,14 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
             args.append("--gpu")
         code, text = _run_blender(cfg, "make.py", args, log)
         res = _tagged(text, "PROPKIT_DONE")
-        clash = next((d["id"] for d in done if res and d["name"] == res[-1]["name"]), None)
+        clash = next((d for d in done if res and d["name"] == res[-1]["name"]), None)
         if code == 0 and res and clash:
-            failed.append({"id": mid, "log": str(log), "errors": [f"{mid} and {clash} both build a model named "
-                                                                  f"{res[-1]['name']!r}, so one bake replaced the other. "
-                                                                  f"Give each its own Builder name."]})
+            # the second bake replaced the first one's files: neither is good, and the mesh goes so it can't ship
+            (out_dir / clash["name"] / f"{clash['name']}.cgm").unlink(missing_ok=True)
+            done.remove(clash)
+            why = (f"{mid} and {clash['id']} both build a model named {clash['name']!r}, so one bake replaced the "
+                   f"other and its mesh was removed. Give each its own Builder name and build both again.")
+            failed += [{"id": clash["id"], "log": str(log), "errors": [why]}, {"id": mid, "log": str(log), "errors": [why]}]
         elif code == 0 and res:
             r = res[-1]
             done.append({k: r.get(k) for k in ("id", "name", "dir", "tris", "size", "texture", "previews", "block")})
@@ -225,7 +229,7 @@ def _bake_dirs(cfg: Config, path: str | None, names: list[str] | None, work: str
         proj = project(path)
         w = _work(cfg, proj, work)
         base = w / "quick" if quick else w
-        for d in sorted(base.iterdir()):
+        for d in sorted(base.iterdir()) if base.is_dir() else []:
             if (d / f"{d.name}.cgm").is_file() and (not names or d.name in names):
                 dirs.append(d)
         if names:
@@ -282,6 +286,9 @@ def icons(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     if shared and not out:
         raise PropsError(f"Blocks with different models share an icon name: {shared}. Give each block its own "
                          f"CustomIcon (it is inherited through Extends).")
+    unsafe = sorted(f"{b['block']}: {b['icon']!r}" for b in chosen if not b["icon_safe"])
+    if unsafe and not out:
+        raise PropsError(f"CustomIcon values that aren't plain file names: {unsafe}.")
     unknown_icon = sorted(b["block"] for b in chosen if not b["icon_known"])
     if unknown_icon and not out:
         raise PropsError(f"{unknown_icon} inherit through a block outside this mod's blocks.xml, so the icon the game "

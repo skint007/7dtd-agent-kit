@@ -324,7 +324,11 @@ class Builder:
 
     # ---- helpers ---------------------------------------------------------------------
     def collider(self, lo, hi):
-        self.colliders.append((tuple(lo), tuple(hi)))
+        """A box collider, given in the current frame like the geometry. Under a rotated frame it becomes the
+        axis-aligned box around the turned corners."""
+        corners = [self._p((x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+        self.colliders.append((tuple(min(c[i] for c in corners) for i in range(3)),
+                               tuple(max(c[i] for c in corners) for i in range(3))))
 
     def finish(self):
         mesh = bpy.data.meshes.new(self.name)
