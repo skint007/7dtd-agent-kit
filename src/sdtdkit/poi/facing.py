@@ -36,8 +36,8 @@ TABLE = re.compile(r"(?i)table|desk|^cntCounter|counterTop|bar(?!bed|rel|ricade|
 # rule reads its side as its back (every car came out "front west"), and blocks.xml gives every vehicle
 # TowardsPlacer, which reads as front south. These fronts are read off renders of each model at rotations 0-3
 # (`7dtd-kit poi facing <block> --render`, V3.5 b16), keyed by model path; they win over both measures and also
-# cover vehicle blocks vanilla never places. None: no clear front in the renders (crushed cars lie flat along x;
-# the excavators' booms and cabs don't say), so lookups raise UnknownFront instead of guessing.
+# cover vehicle blocks vanilla never places. None: no clear front in the renders (crushed cars lie flat along x),
+# so lookups raise UnknownFront instead of guessing.
 RENDERED = {
     "Vehicles/AbandonedVehicles/": "north", "Vehicles/BurntSedan/": "north", "Vehicles/Car/car_black_dmg": "north",
     "Vehicles/FireTruck/": "north", "Vehicles/Forklift/": "north", "Vehicles/FrontCrumpledSedan/": "north",
@@ -51,7 +51,8 @@ RENDERED = {
     "Industrial/semiFlatbed": "west",
     "OutdoorDecor/wildWestWagonPrefab": "east",        # the tongue; the loose wagon wheels don't match
     "Vehicles/BackHoe/": "west",                       # the loader bucket; the digging arm is at the back
-    "Vehicles/Crushed_Vehicles/": None, "Vehicles/Excavator/": None, "Vehicles/ExcavatorClaw/": None,
+    "Vehicles/Excavator/": "west", "Vehicles/ExcavatorClaw/": "west",   # the boom, with the cab facing it
+    "Vehicles/Crushed_Vehicles/": None,
 }
 
 

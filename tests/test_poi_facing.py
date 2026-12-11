@@ -47,6 +47,8 @@ def test_known_fronts(name, front):
     ("gyrocopterStatic", "north"),
     ("motorcycleStatic", "north"),
     ("decoWildWestWagon", "east"),
+    ("excavatorWhite", "west"),             # the boom; the counterweight is at the back
+    ("excavatorClawWhite", "west"),
 ])
 def test_vehicle_fronts_from_renders(name, front):
     assert fronts.front(name) == front
@@ -54,7 +56,7 @@ def test_vehicle_fronts_from_renders(name, front):
 
 
 def test_vehicles_without_a_clear_front_refuse():
-    for name in ("crushedCars01White", "excavatorWhite"):
+    for name in ("crushedCars01White", "crushedCars02White"):
         with pytest.raises(fronts.UnknownFront):
             fronts.front(name)
 
