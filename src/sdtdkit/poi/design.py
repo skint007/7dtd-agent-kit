@@ -748,7 +748,12 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
                 walls[g.gd.props(nm).get("Material", "?")] += 1
     steel = sum(v for k, v in walls.items() if re.search(r"steel|metal", k, re.I))
     xs, zs = [c[0] for c in seen] or [best[0][0]], [c[2] for c in seen] or [best[0][2]]
-    ys = [c[1] for c in seen] or [y0]
+    tops = []                                              # the flood stops four cells up; a tall room goes on to its ceiling
+    for x, y, z in (c for c in seen if c[1] == y0):
+        while y + 1 < g.sy and g.passable(x, y + 1, z, doors=False):
+            y += 1
+        tops.append(y)
+    ys = [c[1] for c in seen] + [sorted(tops)[len(tops) // 2] if tops else y0]
     return dict(containers=len(best), at=best[0], room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
                 extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=(min(ys), max(ys))))
@@ -851,7 +856,8 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
         r = int(g.rot[z, y, x])
         key = n.split(":")[-1]
         tr = g.traits(n)
-        if tr["door"] and tr["kind"] == "model" and "Trim" not in n and (g.gd.multidim(n) or (1, 1, 1))[1] == 2:
+        if (g.gd.props(n).get("BlockTag") == "Door" and not n.startswith("cnt") and tr["kind"] == "model"
+                and (g.gd.multidim(n) or (1, 1, 1))[1] == 2):                                  # armoires are tagged Door too
             doors += 1
             floor = [(x, y, z)] + [c for c, par in g.parent.items() if par == (x, y, z) and c[1] == y]
             # the wall runs along the axis where the door has something either side (wall, frame, stall post)
@@ -1070,8 +1076,7 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
 
     out = {"tier": tier, "vanilla_pois": n, **{k: band(v) for k, v in vals.items()},
            "room_dressing_per_100_floor": band([100 * (r["debris"] + r["wall_decor"]) / r["floor"] for r in rooms])}
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(out))
+    catalog._write_whole(cache, json.dumps(out))
     return out
 
 
@@ -1149,7 +1154,8 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     volume = _loot_volume(props, loot) if loot else None
     if loot:
         loot["sleeper_volume"] = volume
-    if (volume and volume.get("volume") is not None and volume["wakes"] != "passive"
+    # a "trigger" volume has no sleepers until its channel fires (SleeperVolume.IsTriggerAndNoRespawn), so its box wakes nobody
+    if (volume and volume.get("volume") is not None and volume["wakes"] not in ("passive", "trigger")
             and (volume["outside_room_pct"] > 30 or volume["layers_outside_storey"] >= SPILL_LAYERS)):
         findings.append(dict(check="loot-volume-wider-than-room", severity="warn",
                              message=f"The sleeper volume round the loot room (start {volume['box']['start']}, size "

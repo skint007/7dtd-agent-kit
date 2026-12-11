@@ -599,7 +599,9 @@ namespace AgentBridge
             // floor of a placed building. A world made with the POI in it never has decorations on its lot.
             if (DecoManager.Instance != null)
             {
-                DecoManager.Instance.ClearDecoObjectsInArea(inst.boundingBoxPosition, inst.boundingBoxSize);
+                // by where each is rooted: on a slope a tree rooted below the prefab's bottom still stands in it
+                DecoManager.Instance.ClearDecoObjectsInArea(new Vector3i(inst.boundingBoxPosition.x, 0, inst.boundingBoxPosition.z),
+                    new Vector3i(inst.boundingBoxSize.x, 256, inst.boundingBoxSize.z));
             }
             // The decorator stamps a prefab into a chunk when the chunk is generated. Chunks that already exist,
             // in memory or saved in the region files (someone looked at the spot, an anchor loaded it, an earlier

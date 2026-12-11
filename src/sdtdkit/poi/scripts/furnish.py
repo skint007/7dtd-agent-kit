@@ -138,8 +138,8 @@ def blocked_doors(b):
     out = []
     for z, y, x in (tuple(int(v) for v in c) for c in np.argwhere(b.blocks != 0)):
         n = b.name(x, y, z)
-        if "oor" not in n or "Trim" in n or (b.game.multidim(n) or (1, 1, 1))[1] != 2:
-            continue                                       # two-high blocks named ...door / ...Door: real doors
+        if b.game.props(n).get("BlockTag") != "Door" or n.startswith("cnt") or (b.game.multidim(n) or (1, 1, 1))[1] != 2:
+            continue                                       # two-high blocks the game tags Door; armoires are too, hence cnt
         floor = [c for c in [(x, y, z)] + b.children_of.get((x, y, z), []) if c[1] == y]
         xs, zs = [c[0] for c in floor], [c[2] for c in floor]
 

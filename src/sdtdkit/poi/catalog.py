@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 1            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 2            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -83,7 +83,7 @@ class Names:
         self.np = np
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
-        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False)]
+        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False, door=None)]
         self._arrays = None
 
     def gid(self, name: str) -> int:
@@ -94,7 +94,9 @@ class Names:
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
         g = self.geo.get(key)
-        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False)
+        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False, door=None)
+        if p.get("BlockTag") == "Door" and not name.startswith("cnt"):       # armoires are tagged Door too
+            row["door"] = self.gd.multidim(name) or (1, 1, 1)
         if name.startswith("terr") or shape == "Terrain":
             row["kind"] = TERRAIN
         elif shape == "New" and (p.get("Class") == "Loot" or name.startswith("cnt")):
@@ -171,7 +173,25 @@ class Scan:
         self.kind = a["kind"][self.gid]
         self.struct = (self.kind == PART) | (self.kind == FULL)
         self.plain = a["plain"][self.gid]
+        self.door = self._doors()
         self._zones = None
+
+    def _doors(self):
+        """Cells closed by a door: the door block and its other cells (the file stores only the parent)."""
+        np = self.np
+        from .scripts.poi_edit import child_offset
+        out = np.zeros(self.gid.shape, bool)
+        dims = {i: r["door"] for i, r in enumerate(self.names.rows) if r["door"]}
+        for z, y, x in np.argwhere(np.isin(self.gid, list(dims))) if dims else ():
+            dim = dims[int(self.gid[z, y, x])]
+            for ox in range(-(dim[0] // 2), round(dim[0] / 2 + 0.1)):
+                for oy in range(dim[1]):
+                    for oz in range(-(dim[2] // 2), round(dim[2] / 2 + 0.1)):
+                        dx, dy, dz = child_offset((ox, oy, oz), int(self.rot[z, y, x]))
+                        c = (int(z) + dz, int(y) + dy, int(x) + dx)
+                        if 0 <= c[0] < self.sz and 0 <= c[1] < self.sy and 0 <= c[2] < self.sx:
+                            out[c] = True
+        return out
 
     def zones(self) -> dict:
         """in_air / out_air: air (and props) indoors and outdoors. Indoors is under a roof and not reachable from
@@ -186,11 +206,12 @@ class Scan:
         roofing = (a["roofing"][self.gid] & self.struct) | terrain
         above = np.logical_or.accumulate(roofing[:, ::-1, :], axis=1)[:, ::-1, :]
         covered = _shift(above, dy=1)
-        wide = space.copy()                               # space with space all round it (3 x 3, level)
+        passage = space & ~self.door                      # a closed door is a wall to the outdoors, however wide
+        wide = passage.copy()                             # space with space all round it (3 x 3, level)
         for dz in (-1, 0, 1):
             for dx in (-1, 0, 1):
                 if dz or dx:
-                    wide &= _shift(space, dz=dz, dx=dx, fill=True)
+                    wide &= _shift(passage, dz=dz, dx=dx, fill=True)
         reach = wide & ~covered
         reach[[0, -1], :, :] |= wide[[0, -1], :, :]
         reach[:, :, [0, -1]] |= wide[:, :, [0, -1]]
@@ -542,8 +563,9 @@ def _cache(cfg: Config) -> Path:
 def _write_whole(path: Path, text: str) -> None:
     """Write beside the file and swap it in, so another kit command never reads half a cache."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
     os.replace(tmp, path)
 
 

@@ -170,6 +170,7 @@ class Builder:
         size = (src.sz if k % 2 else src.sx, src.sy, src.sx if k % 2 else src.sz)
         meta = np.uint32(0xBFE00000)                        # meta bits (locked, open, variants) and the decal flag ride along
         placed, skipped, unknown = 0, [], set()
+        mine = set()                                       # cells this stamp has filled: replace never clears those
         cells = np.argwhere(((src.blocks & 0xFFFF) != 0) & ((src.blocks & CHILD_MASK) == 0))
         for sz_, sy_, sx_ in cells:
             raw = int(src.blocks[sz_, sy_, sx_])
@@ -187,7 +188,7 @@ class Builder:
                 continue
             if replace:                                    # make room for it and its other halves, once all of it fits
                 need = [c] + self.other_cells(*c, name, rot)
-                if not all(self.inb(*o) for o in need):
+                if not all(self.inb(*o) for o in need) or mine & set(need):      # two of the part's blocks overlap
                     skipped.append(c)
                     continue
                 for o in need:
@@ -200,6 +201,7 @@ class Builder:
                 continue
             self.blocks[c[2], c[1], c[0]] |= np.uint32(raw) & meta
             self.density[c[2], c[1], c[0]] = src.density[sz_, sy_, sx_]
+            mine.update([c] + self.children_of.get(c, []))
             placed += 1
         return {"size": size, "placed": placed, "skipped": len(skipped), "skipped_cells": skipped[:12],
                 "unknown_blocks": sorted(unknown)}
