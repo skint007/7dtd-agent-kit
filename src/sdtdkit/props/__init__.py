@@ -194,7 +194,7 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
     if unknown:
         raise PropsError(f"Unknown model(s) {unknown}. Known: {sorted(known)}")
     out_dir = w / "quick" if quick else w
-    done, failed = [], []
+    done, failed, clashed = [], [], set()
     for mid in want:
         log = out_dir / f"{mid.replace(':', '_')}.log"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -207,7 +207,12 @@ def build(cfg: Config, path: str, names: list[str] | None = None, work: str | No
         code, text = _run_blender(cfg, "make.py", args, log)
         res = _tagged(text, "PROPKIT_DONE")
         clash = next((d for d in done if res and d["name"] == res[-1]["name"]), None)
-        if code == 0 and res and clash:
+        if code == 0 and res and res[-1]["name"] in clashed:
+            (out_dir / res[-1]["name"] / f"{res[-1]['name']}.cgm").unlink(missing_ok=True)
+            failed.append({"id": mid, "log": str(log), "errors": [f"Another id in this run also builds "
+                                                                  f"{res[-1]['name']!r}; its mesh was removed."]})
+        elif code == 0 and res and clash:
+            clashed.add(clash["name"])
             # the second bake replaced the first one's files: neither is good, and the mesh goes so it can't ship
             (out_dir / clash["name"] / f"{clash['name']}.cgm").unlink(missing_ok=True)
             done.remove(clash)
@@ -250,13 +255,14 @@ def _bake_dirs(cfg: Config, path: str | None, names: list[str] | None, work: str
 def scan(cfg: Config, path: str | None = None, names: list[str] | None = None, work: str | None = None,
          quick: bool = False, max_cm2: float = 4.0) -> dict:
     """Find faces players would see from behind (holes in the game) in finished bakes. path: a props project
-    (scans its bakes, or the named ones) or a bake folder. A cluster of max_cm2 or more fails the scan."""
+    (scans its bakes, or the named ones) or a bake folder. max_cm2 or more flagged in one model fails the scan."""
     dirs = _bake_dirs(cfg, path, names, work, quick)
     code, text = _run_blender(cfg, "scan.py", [str(d) for d in dirs], timeout=7200)
     res = _tagged(text, "PROPKIT_SCAN")
     if code != 0 or len(res) != len(dirs):
         raise PropsError("The scan failed:\n" + "\n".join(_errors(text)))
-    bad = [r["name"] for r in res if any(c["cm2"] >= max_cm2 for c in r["largest"])]
+    # judged on the whole flagged area: a hole on a grid line splits into clusters that would each pass
+    bad = [r["name"] for r in res if r["flagged_cm2"] >= max_cm2]
     return {"ok": not bad, "failing": bad, "models": res,
             "how_to_read": "`at` is the cluster centre in the model's Blender space (x right, y back, z up, metres); "
                            "`faces` is where its faces point now. A recess or opening wall must point into the "

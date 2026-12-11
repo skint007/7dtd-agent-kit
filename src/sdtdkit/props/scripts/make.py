@@ -10,6 +10,7 @@ import argparse
 import importlib
 import json
 import os
+import re
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -41,6 +42,9 @@ for o in list(bpy.data.objects):
 modname, _, variant = args.model.partition(":")
 mod = importlib.import_module(f"{package}.{modname}")
 b = mod.build(variant) if variant else mod.build()
+if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", b.name):
+    # the game drops everything after the last dot when it looks a model up, and pools models by that name
+    sys.exit(f"Model name {b.name!r}: use letters, digits and _ only, starting with a letter.")
 size = args.size or int(b.block.get("texture", 2048))
 out = os.path.join(args.out, b.name)
 info = bake.process(b, out, args.art or os.path.join(os.path.dirname(models), "art"), size=size, samples=args.samples,

@@ -492,7 +492,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("path", help="A props project, or a bake folder")
     c.add_argument("models", nargs="*", help="Bake folder names (Builder names) to scan; default all")
     c.add_argument("--quick", action="store_true", help="Scan the quick bakes")
-    c.add_argument("--max-cm2", type=float, default=4.0, help="Fail on a cluster this big (default 4 cm2)")
+    c.add_argument("--max-cm2", type=float, default=4.0, help="Fail a model with this much flagged area (default 4 cm2)")
     c.add_argument("--work")
     c.set_defaults(fn=cmd_props)
     c = pr.add_parser("icons", help="160 px block icons from full bakes into the mod's UIAtlases/ItemIconAtlas")
