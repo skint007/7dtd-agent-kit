@@ -193,7 +193,9 @@ class Builder:
                     continue
                 for o in need:
                     if self.name(*o) != "air":
-                        self.put(*self.reserved.get(o, o), "air")
+                        gone = self.reserved.get(o, o)
+                        self.put(*gone, "air")
+                        self.triggers.pop(gone, None)      # its wiring goes with it
             try:
                 self.put(*c, name, rot, int(src.textures[sz_, sy_, sx_]), int(src.damage[sz_, sy_, sx_]))
             except (ValueError, AssertionError):

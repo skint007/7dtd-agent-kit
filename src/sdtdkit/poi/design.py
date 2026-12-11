@@ -816,7 +816,8 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
             return False
         t, pr = g.traits(m), g.gd.props(m)
         collide = pr.get("Collide")
-        return ((t["kind"] == "model" or m.startswith("cnt")) and not t["door"] and pr.get("Class") not in ("Sleeper", "Light")
+        armoire = m.startswith("cnt") and pr.get("BlockTag") == "Door"
+        return ((t["kind"] == "model" or m.startswith("cnt")) and (not t["door"] or armoire) and pr.get("Class") not in ("Sleeper", "Light")
                 and not DEBRIS.match(m) and not WALL_DECOR.match(m) and not m.startswith("rubble") and "Rail" not in m
                 and (collide is None or "movement" in collide))
 

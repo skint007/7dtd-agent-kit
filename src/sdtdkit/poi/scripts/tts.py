@@ -140,7 +140,8 @@ class Prefab:
         return bytes(out)
 
     def save(self, path):
-        open(path, "wb").write(self.tobytes())
+        data = self.tobytes()                              # first: an old version can't be written, and must not empty the file
+        open(path, "wb").write(data)
 
     # helpers, all in prefab-local x, y, z
     def type(self, x, y, z):

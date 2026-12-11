@@ -159,7 +159,8 @@ def blocked_doors(b):
                 furniture = b.game.props(m).get("Shape") == "ModelEntity" or m.startswith("cnt")
                 mounted = m.startswith(HANGINGS + KEY_RACKS + SWITCHES + ("pushButton", "light", "recessedLight", "sign"))
                 if (furniture and m != "air" and not m.startswith(FLOOR_DECOR + ("sleeper", "infestedSleeper", "rubble"))
-                        and b.game.props(m).get("Class") not in ("Sleeper", "Light") and "oor" not in m and c not in in_way
+                        and b.game.props(m).get("Class") not in ("Sleeper", "Light") and c not in in_way
+                        and ("oor" not in m or m.startswith("cnt") and b.game.props(m).get("BlockTag") == "Door")   # an armoire
                         and not mounted and c not in b.triggers and _roomy(b, *c)):
                     in_way.append(c)
         if in_way:
