@@ -101,6 +101,11 @@ def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lin
         if b.inb(*c) and b.is_air(*c) and closes(b, *behind, outward):
             b.put(*c, f"{material}:{shape}", shapes.rot_toward(shape, *sides), tex)
             done.append(c)
+        elif (shape == "windowTrim" and b.inb(*c) and b.name(*c).endswith(":windowTrim")
+              and b.rot(*c) == shapes.rot_toward(shape, wall, OPPOSITE[sides[1]])):
+            # the next window's jamb, one block along: the cell takes a strip on both sides
+            b.put(*c, b.name(*c) + "Sides", shapes.rot_toward("windowTrimSides", wall), _tex(b, *c))
+            done.append(c)
     for a in range(a0, a1 + 1):
         if sill:
             place(a, y0 - 1, "windowTrimBottom", wall, "top")
@@ -194,9 +199,11 @@ def course(b, x0, x1, z0, z1, y, shape="cubeTrimHalfSplit", strip=None):
     """Turn one course of a building's outside walls into a trim course: the plain cubes at height y on the
     outline x0..x1, z0..z1 become `shape`, face out, material and paint kept. cubeTrimHalfSplit or cubeBaseboard
     at the foot makes the plinth vanilla gives most walls (63% of the bottom course of its outside walls is
-    something other than a plain cube); the same one or two courses under the roof makes a cornice. strip: paint
-    for the trim band itself (drawn from the bottom slot), None keeps the shape's own. Returns the cells changed."""
+    something other than a plain cube); the same one or two courses under the roof makes a cornice. A corner
+    takes the shape's 4Sided form where it has one, so the band turns the corner. strip: paint for the trim band
+    itself (drawn from the bottom slot), None keeps the shape's own. Returns the cells changed."""
     done = []
+    corner = shape + "4Sided" if shapes.known(shape + "4Sided") else shape
     for x in range(x0, x1 + 1):
         for z in range(z0, z1 + 1):
             side = "south" if z == z0 else "north" if z == z1 else "west" if x == x0 else "east" if x == x1 else None
@@ -208,7 +215,7 @@ def course(b, x0, x1, z0, z1, y, shape="cubeTrimHalfSplit", strip=None):
             tex = turn_paint(_tex(b, x, y, z), rot, b.rot(x, y, z))
             if strip is not None:
                 tex = (tex & ~(0xFF << 8)) | ((strip & 0xFF) << 8)
-            b.put(x, y, z, f"{mat}:{shape}", rot, tex)
+            b.put(x, y, z, f"{mat}:{corner if x in (x0, x1) and z in (z0, z1) else shape}", rot, tex)
             done.append((x, y, z))
     return done
 
@@ -288,8 +295,12 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
     ends = (_material(ends) or ends) if ends else None
     end_rows = {r0 + inset, r1 - inset} if ends else set()
     end_paint = (ends_tex & ~0xFF) | (tex & 0xFF)          # wall paint on the sides, the roof's on the slope
-    roof = tex & 0xFF                                      # a ridge piece's two slopes are its own west and east faces
-    ridge_end = (end_paint & ~(0xFF << 24) & ~(0xFF << 40)) | (roof << 24) | (roof << 40)
+    roof = tex & 0xFF
+
+    def ridge_paint(name, paint_):                         # the roof's paint on a ridge piece's two slopes: wedgeTip
+        if name.startswith("wedgeTip"):                    # shapes draw them from their own west and east faces,
+            return (paint_ & ~(0xFF << 24) & ~(0xFF << 40)) | (roof << 24) | (roof << 40)
+        return paint_                                      # gable3Quarter from its top
 
     def put(a, r, yy, name, rot, paint_):
         c = (r, yy, a) if along_x else (a, yy, r)
@@ -305,7 +316,8 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
             end = r in end_rows
             mat, paint_ = (ends, end_paint) if end else (material, tex)
             if low == high:                                 # the slopes meet on one cell: a ridge piece
-                put(low, r, level, f"{mat}:{spec['ridge'][i % period]}", 1 if along_x else 0, ridge_end if end else paint_)
+                piece = spec["ridge"][i % period]
+                put(low, r, level, f"{mat}:{piece}", 1 if along_x else 0, ridge_paint(piece, paint_))
             else:
                 names = spec["steps"] if end or not shell else spec["shell"]
                 for a, outward in ((low, low_side), (high, high_side)):
