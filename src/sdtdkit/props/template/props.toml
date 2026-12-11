@@ -1,0 +1,8 @@
+# A props project for 7dtd-kit: scripted block models with worn, baked textures, packed into a Unity asset
+# bundle. `7dtd-kit props --help`; the method and its traps are in the 7dtd-modding skill, references/props.md.
+
+mod = "__MOD__"           # the mod folder: Config/blocks.xml, Resources/, UIAtlases/ItemIconAtlas
+models = "models"         # package of model modules: each has build() (and VARIANTS for several)
+art = "art"               # panel artwork the materials name (image="...")
+shader = "__SHADER__"     # the prop shader's name inside this mod's bundles; keep it unique to the mod
+# work = "/somewhere/big" # bakes and the Unity project (default: the kit's work_dir/props/<mod>-<folder>)

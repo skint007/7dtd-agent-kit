@@ -1,0 +1,4 @@
+# name<TAB>aspect<TAB>description, one panel per line; `7dtd-kit props art art/jobs.tsv art/`.
+# Name the aspect the way the panel is cut on the model ("3:1 wide landscape banner", "1:2 tall portrait").
+# Describe one made-up brand or game per model; say where a plain area must stay empty (a window, a slot).
+example_label	2:1 wide landscape	Printed sticker label for a fictional 1980s city parcel drop box company called "RIVERTON PARCEL POST": bold red and navy lettering, a small stylised paper airplane, pickup times "MON-FRI 5 PM, SAT 12 PM" in a small table underneath, cream background.
