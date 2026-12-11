@@ -910,7 +910,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                              message=f"{len(overlap)} cells hold a block where the other half of a two-cell block (a wide "
                                      "picture or board, a door, a desk) will go: on load the game puts that half there and "
                                      "the block is gone, which shows as a hole in a wall. A build script that catches "
-                                     "Builder.put's error used to keep the first half (fixed in kit 0.3: put now changes "
+                                     "Builder.put's error used to keep the first half (fixed in kit 0.4: put now changes "
                                      "nothing when it fails); rebuild with the current kit.", cells=overlap[:20]))
     if rails:
         findings.append(dict(check="rail-across-walkway", severity="warn",

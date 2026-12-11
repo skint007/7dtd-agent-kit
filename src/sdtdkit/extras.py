@@ -1,4 +1,4 @@
-"""MCP tools for the AgentBridge mod and POI prefabs (kept apart so mcp_server.py stays readable)."""
+"""MCP tools for the AgentBridge mod, POI prefabs and props (kept apart so mcp_server.py stays readable)."""
 
 from __future__ import annotations
 
@@ -66,6 +66,7 @@ def client_stop() -> dict:
 
 
 from . import poi as _poi  # noqa: E402,F401  (registers the POI tools)
+from . import props as _props  # noqa: E402,F401  (registers the props tools)
 
 __all__ = ["bridge_call", "bridge_wait_until", "bridge_install", "client_launch", "client_play", "client_screenshot",
            "client_stop", "Path"]

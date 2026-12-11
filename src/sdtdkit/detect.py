@@ -230,7 +230,8 @@ def detect_tools() -> dict:
     }
     for name, why in (
         ("steamcmd", "installing or updating the dedicated server"),
-        ("blender", "textured POI renders"),
+        ("blender", "textured POI renders and custom block models (props)"),
+        ("codex", "generated panel artwork for props (Codex image generation)"),
         ("uv", "running the kit and its Python helpers"),
         ("git", "version control"),
     ):

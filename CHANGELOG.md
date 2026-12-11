@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.3.0 (2026-12-11)
+## 0.4.0 (2026-12-11)
 
 - POIs stop being boxes of cubes. Under half of a vanilla POI's structure is a plain cube (median 46%); the first
   scripted POIs ran 50-90%. The kit now measures every vanilla POI and gives an agent what it found:
@@ -57,6 +57,20 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 - Prefabs saved in older formats (a third of the game's parts, 16 POIs) and id maps with a stale tail now load.
 - MCP: `poi_palette`, `poi_shape`, `poi_shapes`, `poi_examples`, `poi_parts`. Reinstall the skill
   (`7dtd-kit install-skill ...`) to get the new POI design reference.
+
+## 0.3.0 (2026-12-11)
+
+- Custom block models: `7dtd-kit props` (MCP `props_*`) builds new placeable models the way Contested Ground's
+  arcade and casino sets were made. `props new` starts a project with a worked example; `props art` makes panel
+  artwork with Codex image generation; `props build` turns Python model scripts into Blender geometry with a worn
+  material stack (chips, scratches, peeling prints, rust, grime, dust) baked to the game's texture layout;
+  `props scan` finds faces players would see from behind, the defect review rounds kept finding; `props icons`
+  renders 160 px block icons; `props bundle` packs the bakes blocks.xml names into a Unity asset bundle with the
+  game's Unity version (read from the game files) and a prop shader that dims indoors like vanilla props.
+  Needs Blender 4.2+, Unity at the game's version with Windows Build Support, and the Codex CLI for art.
+- The skill's new `references/props.md` covers the quality bar, the steps, a block XML template and the in-game
+  checks; `references/testing.md` and `engine-facts.md` gain what those sets learned (collider line tests,
+  controller input in the agent client, drop inheritance, StabilitySupport).
 
 ## 0.2.1 (2026-12-10)
 
