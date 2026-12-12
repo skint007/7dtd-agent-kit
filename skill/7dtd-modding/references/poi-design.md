@@ -79,7 +79,7 @@ Things the measuring settled, that a guess gets wrong:
 - **Leave one wall block beside every window.** Seen from outside, a window that starts in the cell next to a
   door, or in the corner where another wall, a garage or a chimney meets its wall, has nowhere for its side
   strip, and its sill ends in the door frame. `poi design` reports `window-crowded` when over a tenth of a POI's
-  window sides are like that (8 of 89 vanilla houses; shop fronts put doors beside their glass, so only the
+  window sides (of eight or more) are like that (8 of 89 vanilla houses; shop fronts put doors beside their glass, so only the
   corners count there).
 - **Doors are not framed.** Only 5% of vanilla doors have `doorTrim` next to them; about half have a half block
   (`cubeHalf`) beside or over them.
@@ -315,7 +315,7 @@ decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once s
   hanging's cell (`furnish.closes`): a picture across the open front of a built-in bookshelf, or half a block out
   from the hollow side of a half-thick wall, hangs in the air. On a half wall, hang it from the flush side.
   A hanging also wants room: `hang` refuses a cell with a cupboard or shelf in the cell above (a picture in the
-  gap between a kitchen counter and its wall cupboards; 0.5% of vanilla's hangings), furniture in the cell beside
+  gap between a kitchen counter and its wall cupboards; 1% of vanilla's hangings), furniture in the cell beside
   it (9%) or a door within two cells along the wall (6%).
 - **Never catch `Builder.put`'s error and carry on with an older kit.** A two-cell block whose second half has no
   room used to be half written: in game the missing half replaced the wall block in its cell, a one-block hole

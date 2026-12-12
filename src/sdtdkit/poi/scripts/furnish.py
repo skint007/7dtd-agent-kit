@@ -127,7 +127,7 @@ def hang(b, x, y, z, name, side, tex=0, clear=1):
     stays plain for `clear` cells past each end: a two-wide board with one half across a door, a painting jammed
     against a window frame, one across the front of a built-in bookshelf or floating half a block off the hollow
     side of a half-thick wall is the mistake this stops. (A room corner is fine; an opening is not.) It also wants
-    room round it, as vanilla gives its hangings: nothing standing in the cell above (0.5% of vanilla's are under
+    room round it, as vanilla gives its hangings: nothing standing in the cell above (1% of vanilla's are under
     a cupboard) or in the cells beside it (9%), and no door within two cells along the wall (6%)."""
     rot = fronts.rot_back_to(name, side)
     dx, dz = STEP[side]

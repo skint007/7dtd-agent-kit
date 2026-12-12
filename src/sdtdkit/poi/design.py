@@ -1064,7 +1064,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
         findings.append(dict(check="hanging-crowded", severity="warn",
                              message=f"{len(crowded)} of {hangings} pictures, posters, boards, clocks and mirrors hang "
                                      "right under a cupboard or a shelf (a picture in the gap between a kitchen's "
-                                     "counter and its wall cupboards). Vanilla gives a hanging room: 0.5% have "
+                                     "counter and its wall cupboards). Vanilla gives a hanging room: 1% have "
                                      "something in the cell above. furnish.hang refuses these spots, any with "
                                      "furniture beside it and any within two cells of a door; furnish.tidy moves the "
                                      "ones it can.", cells=crowded[:20]))
@@ -1132,8 +1132,9 @@ def _window_margins(g: _Grid) -> dict:
         for z, y, x in ((int(v) for v in c) for c in g.np.argwhere(g.type == i)):
             for face, (ox, oz) in STEP.items():
                 o, back = (x + ox, y, z + oz), (x - ox, y, z - oz)
-                if not (g.inb(*o) and g.inb(*back)) or not outside[o[2], o[1], o[0]] or outside[back[2], back[1], back[0]]:
-                    continue                               # `face` is not the way out of the building here
+                if (g.inb(*o) and not outside[o[2], o[1], o[0]]) or not g.inb(*back) or outside[back[2], back[1], back[0]]:
+                    continue                               # `face` is not the way out of the building here (a wall on
+                                                           # the prefab's edge looks out over it)
                 for ax, az in ((abs(oz), abs(ox)), (-abs(oz), -abs(ox))):
                     s = (x + ax, y, z + az)
                     m = g.name(*s)
@@ -1164,7 +1165,7 @@ def measure(cfg: Config, base: Path) -> dict:
         ex = lr["extent"]
         box = g.type[ex["z"][0]:ex["z"][1] + 1, ex["y"][0]:ex["y"][1] + 1, ex["x"][0]:ex["x"][1] + 1]
         k_stats["loot_room_containers"] = sum(int((box == i).sum()) for i, n in g.nim.items()
-                                              if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class")))
+                                              if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity"))
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
@@ -1205,7 +1206,7 @@ DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
           "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct",
           "loot_room_containers") + DETAIL
-BAND = 5        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
+BAND = 6        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
@@ -1386,7 +1387,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                      "POI); what stands round them is decoration (palletBrownBoxesTop, empty boxes), "
                                      "not more boxes to search.",
                              cells=[tuple(loot["at"])] if loot else []))
-    if "infested" in props.get("QuestTags", "") and not any(n.startswith("cntQuestInfested") for n in g.nim.values()):
+    if "infested" in props.get("QuestTags", "") and not any(n.startswith("cntQuestInfested") and (g.type == i).any() for i, n in g.nim.items()):
         findings.append(dict(check="no-infested-cache", severity="warn",
                              message=f"QuestTags has infested but there is no cntQuestInfestedT{max(1, min(t, 5))}LootHelper: "
                                      "the cache an infested quest pays out with, which vanilla sets beside the hero "
