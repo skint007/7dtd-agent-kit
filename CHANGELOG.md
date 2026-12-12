@@ -15,10 +15,12 @@ Fixes from a walk through a scripted tier 1 house, each with a `poi design` chec
 
 - Pictures hung on anything solid: across the open front of a built-in bookshelf, and half a block out from the
   hollow side of a half-thick wall. `furnish.hang` now wants a wall face flush with the picture's cell
-  (`furnish.closes`), `tidy` takes down the ones that aren't, and `poi design` reports `hanging-off-wall`.
+  (`furnish.closes`), `tidy` takes down the ones that aren't, and `poi design` reports `hanging-off-wall` (also for a
+  picture with nothing behind it).
 - Inside window frames stopped half way up where the room had crown moulding, or a cupboard beside the window.
   `details.window_trim` now puts each sill, lintel and side strip in whole or not at all, and a side strip takes
-  the crown's cell where a window reaches the ceiling.
+  the crown's cell where a window reaches the ceiling. `poi design` reports `window-frame-cut-short` for a strip
+  that stops where something else holds the next cell up the window.
 - A modular closet set on the floor sinks its garment bag through it: vanilla hangs it one cell up (on the floor
   in 9 of 619 placements). The fronts table now lists the 136 props vanilla keeps off the floor
   (`fronts.off_floor`); `furnish.face` and `back_to` refuse the floor for them, so a script that did this stops
@@ -27,7 +29,7 @@ Fixes from a walk through a scripted tier 1 house, each with a `poi design` chec
   piles, bags, clothes, coolers; `loot=furnish.HOUSE_LOOT` for a house, `loot_rate=0` for none), out of doorways
   and narrow aisles. `poi design` reports `low-loose_loot_per_100_floor` against the tier and
   `quest-loot-at-stash` when most `cntQuestRandomLootHelper` blocks stand beside the hero chest (vanilla spreads
-  them through the building: 3 of 387 tier 1-3 POIs have over half of theirs there).
+  them through the building: 4 of 387 tier 1-3 POIs have over half of theirs there).
 - `furnish.walk` lets the player through props the game lets them through (trash piles, bags).
 - The fronts table was re-measured on V3.5; `poi design` re-measures its vanilla band once per tier after
   updating.

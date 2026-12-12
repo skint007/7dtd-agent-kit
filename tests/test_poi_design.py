@@ -383,6 +383,11 @@ def test_tier1_house_walk(kit, tmp_path):
     assert all(c.name(x, 3, 1).endswith(":windowTrim") for x in (5, 8))
     done = d.window_trim(c, (11, 2, 0), (11, 3, 0), "north")
     assert (10, 3, 1) in done and (12, 2, 1) not in done                          # no half strip under the cupboard
+    assert "window-frame-cut-short" not in _findings(cfg, c, tmp_path, "frames")
+    c.put(5, 3, 1, "air")                                                         # a strip's top half missing: a second
+    assert d.window_trim(c, (6, 2, 0), (7, 3, 0), "north") == [(5, 3, 1)]         # pass adds just that cell
+    c.put(12, 2, 1, c.name(10, 2, 1), c.rot(10, 2, 1))                            # half a strip put in by hand
+    assert _findings(cfg, c, tmp_path, "frames")["window-frame-cut-short"]["cells"] == [(12, 3, 1)]
 
     e = _room(Builder, paint)
     for y in (1, 2):

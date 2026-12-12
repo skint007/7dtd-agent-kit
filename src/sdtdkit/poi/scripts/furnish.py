@@ -240,10 +240,17 @@ def out_of_the_way(b, x, y, z):
     middle of open floor passes; the cell in front of a door, an aisle one cell wide or the way into a nook
     doesn't."""
     ring = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
-    walk = ("free", "door", "ladder", "catwalk")
-    free = [b.inb(x + dx, y, z + dz) and kind(b, x + dx, y, z + dz) in walk and kind(b, x + dx, y + 1, z + dz) in walk
-            for dx, dz in ring]
+    free = [standable(b, x + dx, y, z + dz) for dx, dz in ring]
     return sum(1 for i in range(8) if free[i] and not free[i - 1]) <= 1
+
+
+def standable(b, x, y, z):
+    """A cell a player can stand in: room for feet and head and something under them (a drop beside a raised
+    walkway is no way round)."""
+    walk = ("free", "door", "ladder", "catwalk")
+    here = kind(b, x, y, z)
+    return (b.inb(x, y, z) and here in walk and kind(b, x, y + 1, z) in walk
+            and (here in ("ladder", "catwalk") or kind(b, x, y - 1, z) not in ("free", "door")))
 
 
 def put_if_free(b, x, y, z, name, rot=0):
@@ -267,7 +274,8 @@ def _not_on_floor(b, x, y, z, name):
     garment bag hangs from its rail, and set on the floor it sinks through it."""
     v = fronts.off_floor(name)
     # the floor, not a counter top or a ledge up a wall: someone could stand right beside it, on the same level
-    if v and solid(b, x, y - 1, z) and any(b.inb(x + dx, y, z + dz) and free_floor(b, x + dx, y, z + dz) for dx, dz in STEP.values()):
+    if v and solid(b, x, y - 1, z) and any(standable(b, x + dx, y, z + dz) and solid(b, x + dx, y - 1, z + dz)
+                                           for dx, dz in STEP.values()):
         raise ValueError(f"{name} at {(x, y, z)} would stand on the floor, where vanilla has it in {v['floor']} of "
                          f"{v['n']} placements (usually {v['usual']}): put it higher")
 

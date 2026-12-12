@@ -92,20 +92,24 @@ def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lin
         c = cell(a, y)
         if not b.inb(*c) or not closes(b, c[0] - ox, c[1], c[2] - oz, outward):
             return None
-        cur = b.name(*c)
+        cur, rot = b.name(*c), shapes.rot_toward(shape, *sides)
         if cur == "air" or shape == "windowTrim" and cur.split(":")[-1].startswith("crown"):
-            return c, f"{material}:{shape}", shapes.rot_toward(shape, *sides), tex
+            return c, f"{material}:{shape}", rot, tex
+        both = shapes.rot_toward("windowTrimSides", wall)
+        if cur.endswith(":" + shape) and b.rot(*c) == rot or (shape, cur.split(":")[-1], b.rot(*c)) == ("windowTrim", "windowTrimSides", both):
+            return c, None, rot, tex                       # already there (an earlier pass): nothing to add
         if (shape == "windowTrim" and cur.endswith(":windowTrim")
                 and b.rot(*c) == shapes.rot_toward(shape, wall, OPPOSITE[sides[1]])):
             # the next window's jamb, one block along: the cell takes a strip on both sides
-            return c, cur + "Sides", shapes.rot_toward("windowTrimSides", wall), _tex(b, *c)
+            return c, cur + "Sides", both, _tex(b, *c)
         return None
 
     def member(pieces):
         if all(pieces):
             for c, name, rot, paint_ in pieces:
-                b.put(*c, name, rot, paint_)
-                done.append(c)
+                if name:
+                    b.put(*c, name, rot, paint_)
+                    done.append(c)
     if sill:
         member([plan(a, y0 - 1, "windowTrimBottom", wall, "top") for a in range(a0, a1 + 1)])
     if lintel:

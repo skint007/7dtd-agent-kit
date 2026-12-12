@@ -17,7 +17,8 @@ Each check is measured against the game's own POIs, so its thresholds come from 
     reached through the door they open
   - built wrong (each found by a player walking a scripted POI): a rail between two cells of a catwalk, wreckage
     with its bulk toward open air, floor junk on stair steps, a hanging across a door, over shelves or off the
-    hollow side of a half wall, a prop vanilla hangs standing on the floor, a loot room whose sleeper volume
+    hollow side of a half wall, a prop vanilla hangs standing on the floor, a window's side strip cut short by the
+    crown moulding, a loot room whose sleeper volume
     reaches out into the corridor
   - loot spread: things to search lying about the rooms (trash piles, bags, clothes) against the vanilla band, and
     the quest containers all set down beside the loot room's chest
@@ -780,7 +781,8 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
             y += 1
         tops.append(y)
     ys = [c[1] for c in seen] + [sorted(tops)[len(tops) // 2] if tops else y0]
-    return dict(containers=len(best), at=best[0], stash=sorted(best), room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
+    hero = [c for c in cells if "LootChestHero" in g.name(*c)]      # the stash, wherever the biggest cluster is
+    return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
                 extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=(min(ys), max(ys))))
 
@@ -944,8 +946,8 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                     for cx, cy, cz in cells:               # the wall behind it must close its face toward it
                         w = (cx + dx, cy, cz + dz)
                         m, wr = g.name(*w), int(g.rot[w[2], w[1], w[0]]) if g.inb(*w) else 0
-                        if (g.inb(*w) and w not in g.parent and g.traits(m)["kind"] == "solid" and shapes.known(m) and wr < 24
-                                and shapes.covers(m, wr, OPPOSITE4[back]) < 0.9):
+                        if g.inb(*w) and (g.traits(m)["kind"] == "air" or w not in g.parent and g.traits(m)["kind"] == "solid"
+                                          and shapes.known(m) and wr < 24 and shapes.covers(m, wr, OPPOSITE4[back]) < 0.9):
                             off_wall.append((x, y, z))
                             break
                     ax, az = abs(dz), abs(dx)
@@ -1023,10 +1025,10 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                              cells=beside[:20]))
     if off_wall:
         findings.append(dict(check="hanging-off-wall", severity="warn",
-                             message=f"{len(off_wall)} of {hangings} pictures, posters and boards hang on a block that "
-                                     "doesn't close its face toward them: across the open front of a built-in bookshelf, "
-                                     "or half a block out from the hollow side of a half-thick wall (hang it on the "
-                                     "flush side). furnish.hang refuses these and furnish.tidy takes them down "
+                             message=f"{len(off_wall)} of {hangings} pictures, posters and boards have no wall "
+                                     "face flush behind them: across the open front of a built-in bookshelf, half a "
+                                     "block out from the hollow side of a half-thick wall (hang it on the flush side), "
+                                     "or with nothing behind at all. furnish.hang refuses these and furnish.tidy takes them down "
                                      "(furnish.closes).", cells=off_wall[:20]))
     if over_door:
         findings.append(dict(check="hanging-over-door", severity="warn",
@@ -1034,6 +1036,39 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                                      "two-wide board or picture). furnish.hang checks every cell a hanging covers.",
                              cells=over_door[:20]))
     return stats, findings
+
+
+def _window_frames(g: _Grid) -> tuple[dict, list]:
+    """Side strips of a window frame that stop part way up the window because crown moulding, a cupboard or a
+    shelf held the cell the rest of the strip wanted. (A strip that just ends, with air beyond, is left alone:
+    vanilla frames the lower half of tall and arched windows that way.)"""
+    from .catalog import NOT_WINDOW, TRIM
+    from .facing import STEP
+
+    def window(x, y, z):
+        n = g.name(x, y, z)
+        return "window" in n.lower() and not NOT_WINDOW.search(n)
+    strips, short = 0, set()
+    for i, n in g.nim.items():
+        if not n.endswith((":windowTrim", ":windowTrimSides")):
+            continue
+        for z, y, x in ((int(v) for v in c) for c in g.np.argwhere(g.type == i)):
+            strips += 1
+            for dx, dz in STEP.values():                   # the wall on one side of the strip, the window one along it
+                for wx, wz in ((x + dx + dz, z + dz + dx), (x + dx - dz, z + dz - dx)):
+                    if window(wx, y, wz):
+                        short.update((x, yy, z) for yy in (y - 1, y + 1)
+                                     if window(wx, yy, wz) and g.traits(g.name(x, yy, z))["kind"] != "air"
+                                     and not TRIM.search(g.name(x, yy, z)))
+    findings = []
+    if short:
+        findings.append(dict(check="window-frame-cut-short", severity="warn",
+                             message=f"{len(short)} cells beside a window have no side strip where the strip next to "
+                                     "them stops: the frame runs part of the way up the window. Usually crown moulding "
+                                     "or a cupboard was in the cell first. details.window_trim puts a strip in whole or "
+                                     "not at all and takes the crown's cell; by hand, give the cell a windowTrim piece "
+                                     "or leave that side strip out.", cells=sorted(short)[:20]))
+    return dict(window_side_strips=strips, window_strips_cut_short=len(short)), findings
 
 
 def measure(cfg: Config, base: Path) -> dict:
@@ -1044,6 +1079,7 @@ def measure(cfg: Config, base: Path) -> dict:
     p_stats, p_find = _paint_columns(g)
     o_stats, o_find = _facing(g)
     w_stats, w_find = _built_wrong(g)
+    k_stats, k_find = _window_frames(g)
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
@@ -1051,14 +1087,14 @@ def measure(cfg: Config, base: Path) -> dict:
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
                  loose_loot=loose, loose_loot_per_100_floor=round(100 * loose / fl, 1),
-                 **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats, **w_stats)
+                 **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats, **w_stats, **k_stats)
     from . import catalog
     det = catalog.detail(cfg, base)
     bare = det.pop("_bare")
     det["floor_slab_cells"] = det.pop("floor_cells")       # not the walked floor and the wall windows counted above,
     det["windows_to_outside"] = det.pop("windows")         # which the rates above are of; windows_framed_pct is of these
     stats.update(det)
-    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find + o_find + w_find, _grid=g,
+    return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find + o_find + w_find + k_find, _grid=g,
                 _bare=bare)
 
 
@@ -1207,8 +1243,8 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
         if len(quest) >= 2 and len(near) > len(quest) / 2:
             findings.append(dict(check="quest-loot-at-stash", severity="warn",
                                  message=f"{len(near)} of the {len(quest)} {QUEST_LOOT} blocks stand within {BY_STASH} cells "
-                                         "of the loot room's containers. Vanilla spreads them through the building (tier "
-                                         "1-3: one in ten stands that near, and 3 of 342 POIs have over half of them there): one is the "
+                                         "of the loot room's containers or a hero chest. Vanilla spreads them through the building (tier "
+                                         "1-3: one in ten stands that near, and 4 of 342 POIs have over half of them there): one is the "
                                          "fetch satchel when a quest picks it and the rest turn into purses, backpacks and "
                                          "small piles, which is most of what a player finds to search on the way in. Set "
                                          "them down a room apart, on the route and in its dead ends.", cells=near[:20]))
