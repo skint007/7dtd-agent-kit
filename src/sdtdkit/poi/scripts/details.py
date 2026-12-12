@@ -127,7 +127,8 @@ def trim_windows(b, x0, x1, z0, z1, y0, y1, sides=("south", "west", "north", "ea
     boarded or empty) in the walls of the outline x0..x1, z0..z1 between heights y0 and y1 and runs window_trim
     round it. sides: which walls (leave one out where a fire escape or a neighbour stands against it). Other
     arguments go to window_trim (material, tex, sill, lintel, jambs). Groups that aren't a rectangle are left
-    alone and counted. Returns {"windows": groups framed, "cells": trim pieces placed, "irregular": groups left}."""
+    alone and counted. Returns {"windows": groups it went round, "cells": trim pieces placed (none for a group
+    whose every piece had something in the way), "irregular": groups left}."""
     out = {"windows": 0, "cells": 0, "irregular": 0}
 
     def is_window(x, y, z):
