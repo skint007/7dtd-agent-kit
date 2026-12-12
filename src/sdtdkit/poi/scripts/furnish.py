@@ -153,7 +153,8 @@ def hang(b, x, y, z, name, side, tex=0, clear=1):
                     break
                 if k <= clear and not plain_wall(b, ex + dx, cy, ez + dz):
                     return False
-                if kind(b, ex + dx, cy, ez + dz) == "door" and "Trim" not in b.name(ex + dx, cy, ez + dz):
+                w = (ex + dx, cy, ez + dz)
+                if kind(b, *w) == "door" and "Trim" not in b.name(*b.reserved.get(w, w)):
                     return False                              # (the walker takes door trim for a door)
     b.put(x, y, z, name, rot, tex)
     return True

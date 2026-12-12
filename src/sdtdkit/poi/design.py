@@ -1116,9 +1116,13 @@ def _window_margins(g: _Grid) -> dict:
     import shapes
     from .catalog import NOT_WINDOW, TRIM
     from .facing import STEP
-    # the prefab's own inside mask says which way is out: the flood from the edges gets in through a smashed wall
+    # the prefab's own inside mask says which way is out (the flood from the edges gets in through a smashed wall);
+    # a prefab with no mask, or one that marks nothing, goes by the flood
     indoors = g.inside if g.inside.any() else ~g.outside()
     side_of = {v: k for k, v in STEP.items()}
+
+    def glass(m):                                          # a window, not trim or blinds, and not a door named for one
+        return "window" in m.lower() and not NOT_WINDOW.search(m) and not g.traits(m)["door"]
 
     def inside(c):
         return g.inb(*c) and bool(indoors[c[2], c[1], c[0]])
@@ -1131,7 +1135,7 @@ def _window_margins(g: _Grid) -> dict:
         return not shapes.known(n) or r >= 24 or shapes.covers(n, r, face) >= 0.9
     out = {"edges": 0, "door": [], "corner": []}
     for i, n in g.nim.items():
-        if "window" not in n.lower() or NOT_WINDOW.search(n):
+        if not glass(n):
             continue
         for z, y, x in ((int(v) for v in c) for c in g.np.argwhere(g.type == i)):
             for face, (ox, oz) in STEP.items():
@@ -1141,7 +1145,7 @@ def _window_margins(g: _Grid) -> dict:
                 for ax, az in ((abs(oz), abs(ox)), (-abs(oz), -abs(ox))):
                     s = (x + ax, y, z + az)
                     m = g.name(*s)
-                    if "window" in m.lower() and not NOT_WINDOW.search(m):
+                    if glass(m):
                         continue
                     out["edges"] += 1
                     if g.traits(m)["door"] and "trim" not in m.lower():
@@ -1165,13 +1169,12 @@ def measure(cfg: Config, base: Path) -> dict:
                    window_edges_at_corners=len(margins["corner"]))
     lr = _loot_room(g, {})
     if lr and not lr["open"]:                              # everything searchable in the loot room, boxes and all:
-        room = lr["_cells"]                                # containers that touch a cell someone can stand in there
         near = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+        touched = {g.parent.get(c, c) for x, y, z in lr["_cells"]      # containers with any cell of theirs beside a
+                   for c in ((x + a, y + b_, z + c_) for a, b_, c_ in near) if g.inb(*c)}     # cell someone can stand in
         k_stats["loot_room_containers"] = sum(
-            1 for i, n in g.nim.items()
-            if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity")
-            for z, y, x in ((int(v) for v in c) for c in g.np.argwhere(g.type == i))
-            if any((x + a, y + b_, z + c) in room for a, b_, c in near))
+            1 for x, y, z in touched for n in [g.name_id(int(g.type[z, y, x]))]
+            if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity"))
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
@@ -1212,7 +1215,7 @@ DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
           "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct",
           "loot_room_containers") + DETAIL
-BAND = 7        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
+BAND = 8        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
