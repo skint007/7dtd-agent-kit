@@ -114,26 +114,41 @@ def plain_wall(b, x, y, z, face=None):
             and (face is None or closes(b, x, y, z, face)))
 
 
+def fills_cell(b, x, y, z):
+    """A prop that takes up its cell (a cupboard, a counter, a shelf, a closet): not wall, a door, a light or
+    floor junk. Cupboards and counters are shape blocks like walls are, so they go by their cnt name."""
+    return (b.inb(x, y, z) and kind(b, x, y, z) == "block"
+            and (not solid(b, x, y, z) or b.name(*b.reserved.get((x, y, z), (x, y, z))).startswith("cnt")))
+
+
 def hang(b, x, y, z, name, side, tex=0, clear=1):
     """Hang a picture, poster, board or clock on the wall on `side` of the cell. Refuses (returns False) unless
     every cell it covers is empty and has plain wall behind it whose face is flush with the cell, and the wall
     stays plain for `clear` cells past each end: a two-wide board with one half across a door, a painting jammed
     against a window frame, one across the front of a built-in bookshelf or floating half a block off the hollow
-    side of a half-thick wall is the mistake this stops. (A room corner is fine; an opening is not.)"""
+    side of a half-thick wall is the mistake this stops. (A room corner is fine; an opening is not.) It also wants
+    room round it, as vanilla gives its hangings: nothing standing in the cell above (0.5% of vanilla's are under
+    a cupboard) or in the cells beside it (9%), and no door within two cells along the wall (6%)."""
     rot = fronts.rot_back_to(name, side)
     dx, dz = STEP[side]
     cells = covered_cells(b, x, y, z, name, rot)
     for cx, cy, cz in cells:
         if not b.inb(cx, cy, cz) or not b.is_air(cx, cy, cz) or not plain_wall(b, cx + dx, cy, cz + dz, OPPOSITE[side]):
             return False
+        if fills_cell(b, cx, cy + 1, cz):
+            return False
     ax, az = abs(dz), abs(dx)                                 # one step along the wall
     for cx, cy, cz in cells:
-        for k in range(1, clear + 1):
-            for sgn in (1, -1):
+        for sgn in (1, -1):
+            for k in range(1, max(clear, 2) + 1):
                 ex, ez = cx + sgn * k * ax, cz + sgn * k * az
-                if (ex, cy, ez) in cells or solid(b, ex, cy, ez):     # still under the hanging, or the corner wall
+                if (ex, cy, ez) in cells:                     # still under the hanging
                     continue
-                if not plain_wall(b, ex + dx, cy, ez + dz):
+                if k == 1 and fills_cell(b, ex, cy, ez):
+                    return False
+                if solid(b, ex, cy, ez):                      # the corner wall: nothing further along this way
+                    break
+                if k <= clear and not plain_wall(b, ex + dx, cy, ez + dz) or kind(b, ex + dx, cy, ez + dz) == "door":
                     return False
     b.put(x, y, z, name, rot, tex)
     return True
@@ -287,19 +302,34 @@ def _not_on_floor(b, x, y, z, name):
                          f"placements (usually {v['usual']}): put it higher")
 
 
+def _in_a_closet(b, x, y, z, name):
+    """Raise when a modular closet piece (a rail, a shelf and a hanger: the inside of a reach-in closet) would
+    stand out in a room: vanilla has walls or more closet pieces on three of its four sides in 395 of 409
+    placements. Two are asked for here, so a run can be laid from its wall end."""
+    if name.startswith("cntModularCloset"):
+        held = sum(1 for dx, dz in STEP.values() if b.inb(x + dx, y, z + dz)
+                   and (solid(b, x + dx, y, z + dz) or b.name(x + dx, y, z + dz).startswith("cntModularCloset")))
+        if held < 2:
+            raise ValueError(f"{name} at {(x, y, z)} would stand in the open: it is the inside of a reach-in closet, "
+                             "and vanilla sets it in a recess (wall behind and beside it, or the next closet piece). "
+                             "Build the recess first, or use an armoire or a dresser")
+
+
 def face(b, x, y, z, name, toward, tex=0):
     """Put a prop so it faces `toward` (a seat toward its table, a TV or vending machine toward the room). Looks up
     the prop's own front (fronts.json); raises UnknownFront for props vanilla can't vouch for, and ValueError for
-    one vanilla keeps off the floor set down on it."""
+    one vanilla keeps off the floor set down on it or a modular closet piece out in the open."""
     _not_on_floor(b, x, y, z, name)
+    _in_a_closet(b, x, y, z, name)
     b.put(x, y, z, name, fronts.rot_facing(name, toward), tex)
 
 
 def back_to(b, x, y, z, name, side, tex=0):
     """Put a prop with its back to `side` (toilets, sinks, cabinets, shelves, TVs, hangings), refusing open air
-    there and the floor under a prop vanilla keeps off it (a modular closet hangs one cell up). `side` may be a
-    pair of adjacent sides for corner pieces (couchModernCorner)."""
+    there, the floor under a prop vanilla keeps off it (a modular closet hangs one cell up) and a modular closet
+    piece outside a recess. `side` may be a pair of adjacent sides for corner pieces (couchModernCorner)."""
     _not_on_floor(b, x, y, z, name)
+    _in_a_closet(b, x, y, z, name)
     for s in (side if isinstance(side, (tuple, list)) else (side,)):
         dx, dz = STEP[s]
         if b.is_air(x + dx, y, z + dz):
@@ -529,8 +559,9 @@ HANGINGS = ("picture", "painting", "poster", "signPoster", "signBulletin", "wall
 
 
 def _recentre(b, x, y, z):
-    """Move a hanging that sits against a window or door frame to the middle of its stretch of plain wall, or as
-    near it as it fits. Returns the new cell, or None when it stays."""
+    """Move a hanging that sits where hang() would refuse it (against a window or door frame, under a cupboard,
+    beside furniture, too near a door) to the middle of its stretch of plain wall, or as near it as it fits.
+    Returns the new cell, or None when it stays."""
     n, rot, tex, damage = b.name(x, y, z), b.rot(x, y, z), int(b.textures[z, y, x]), int(b.damage[z, y, x])
     meta = np.uint32(int(b.blocks[z, y, x]) & 0xBFE00000)   # a lit sign's bit and the like stay with it
     back = fronts.back_at(n, rot)
