@@ -1116,8 +1116,12 @@ def _window_margins(g: _Grid) -> dict:
     import shapes
     from .catalog import NOT_WINDOW, TRIM
     from .facing import STEP
-    outside = g.outside()
+    # the prefab's own inside mask says which way is out: the flood from the edges gets in through a smashed wall
+    indoors = g.inside if g.inside.any() else ~g.outside()
     side_of = {v: k for k, v in STEP.items()}
+
+    def inside(c):
+        return g.inb(*c) and bool(indoors[c[2], c[1], c[0]])
 
     def wall(c, face):                                     # a wall block closing its face, not a trim piece
         n = g.name(*c)
@@ -1132,16 +1136,15 @@ def _window_margins(g: _Grid) -> dict:
         for z, y, x in ((int(v) for v in c) for c in g.np.argwhere(g.type == i)):
             for face, (ox, oz) in STEP.items():
                 o, back = (x + ox, y, z + oz), (x - ox, y, z - oz)
-                if (g.inb(*o) and not outside[o[2], o[1], o[0]]) or not g.inb(*back) or outside[back[2], back[1], back[0]]:
-                    continue                               # `face` is not the way out of the building here (a wall on
-                                                           # the prefab's edge looks out over it)
+                if inside(o) or not inside(back):          # `face` is not the way out of the building here
+                    continue
                 for ax, az in ((abs(oz), abs(ox)), (-abs(oz), -abs(ox))):
                     s = (x + ax, y, z + az)
                     m = g.name(*s)
                     if "window" in m.lower() and not NOT_WINDOW.search(m):
                         continue
                     out["edges"] += 1
-                    if g.traits(m)["door"]:
+                    if g.traits(m)["door"] and "doortrim" not in m.lower():
                         out["door"].append((x, y, z))
                     elif wall(s, face) and wall((s[0] + ox, y, s[2] + oz), side_of[(-ax, -az)]):
                         out["corner"].append((x, y, z))
@@ -1400,7 +1403,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                      + ("a door or " if house else "") + "another wall, a chimney or a post, with no wall "
                                      "block between: there is no room for the side strip of the frame, and the sill "
                                      "ends in the door frame or the corner. Leave one wall block beside every window. "
-                                     "Vanilla does in all but a few (over a tenth of a POI's window sides: 8 of 89 houses).",
+                                     "Vanilla does in all but a few (over a tenth of a POI's window sides: 8 of 82 houses).",
                              cells=sorted(set(tight))[:20]))
     # the figure above counts the yard and porch too
     if s["floor_cells"] >= 100 and not s["loose_loot_inside"] and not s["quest_containers_inside"]:

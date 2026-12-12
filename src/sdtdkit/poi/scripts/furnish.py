@@ -116,9 +116,12 @@ def plain_wall(b, x, y, z, face=None):
 
 def fills_cell(b, x, y, z):
     """A prop that takes up its cell (a cupboard, a counter, a shelf, a closet): not wall, a door, a light or
-    floor junk. Cupboards and counters are shape blocks like walls are, so they go by their cnt name."""
-    return (b.inb(x, y, z) and kind(b, x, y, z) == "block"
-            and (not solid(b, x, y, z) or b.name(*b.reserved.get((x, y, z), (x, y, z))).startswith("cnt")))
+    floor junk. Cupboards and counters are shape blocks like walls are, and an armoire's doors make the walker
+    take it for a door, so those go by their cnt name."""
+    if not b.inb(x, y, z):
+        return False
+    cnt = b.name(*b.reserved.get((x, y, z), (x, y, z))).startswith("cnt")
+    return kind(b, x, y, z) == "block" and (cnt or not solid(b, x, y, z)) or kind(b, x, y, z) == "door" and cnt
 
 
 def hang(b, x, y, z, name, side, tex=0, clear=1):

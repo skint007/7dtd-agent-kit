@@ -79,7 +79,7 @@ Things the measuring settled, that a guess gets wrong:
 - **Leave one wall block beside every window.** Seen from outside, a window that starts in the cell next to a
   door, or in the corner where another wall, a garage or a chimney meets its wall, has nowhere for its side
   strip, and its sill ends in the door frame. `poi design` reports `window-crowded` when over a tenth of a POI's
-  window sides (of eight or more) are like that (8 of 89 vanilla houses; shop fronts put doors beside their glass, so only the
+  window sides (of eight or more) are like that (8 of 82 vanilla houses; shop fronts put doors beside their glass, so only the
   corners count there).
 - **Doors are not framed.** Only 5% of vanilla doors have `doorTrim` next to them; about half have a half block
   (`cubeHalf`) beside or over them.
@@ -114,7 +114,7 @@ blocks only (no sleeper volumes or triggers) and keeps cells that are already ta
 `hanging-beside-opening` (over a third of the hangings), `hanging-off-wall` (a picture across a built-in bookshelf
 or out from the hollow side of a half wall; 18 of 387 vanilla tier 1-3 POIs have one), `prop-on-floor` (a prop vanilla hangs,
 set on the floor: a modular closet's garment bag sinks through it; 8 of 387), `quest-loot-at-stash` (4 of 387), `window-frame-cut-short` (a side strip that stops where crown moulding or a
-cupboard holds the next cell up the window; 10 of 387), `window-crowded` (15 of 387), `closet-in-the-open` (a
+cupboard holds the next cell up the window; 10 of 387), `window-crowded` (33 of 387), `closet-in-the-open` (a
 modular closet piece without walls round it: a hanger floating in the bedroom; 9 of 387), `hanging-crowded` (a
 picture right under a cupboard; 29 of 387), and
 `multiblock-overlaps` (an error: 13 of 1,105 vanilla POIs, where truck parts and rubble ramps are laid over each
@@ -180,8 +180,9 @@ vanilla's, but seven cardboard boxes stood round them and every one can be searc
 | Stash pieces in the whole POI | 7 (5-10) | 10 (7-14) | 14 (9-19) |
 | Everything searchable in the loot room (p25-p75) | 7 (5-10) | 10 (7-15) | 13 (9-24) |
 
-A tier 1 loot room is one `cntLootChestHeroInsecureT1` (143 of 145 POIs), one `cntQuestInfestedT1LootHelper`
-(every POI whose QuestTags has infested: the quest pays out from it), a `cntAmmoPileSmall`, and one or two of
+A tier 1 loot room is one `cntLootChestHeroInsecureT1` (143 of 145 POIs), one infested cache
+(`cntQuestInfestedT1LootHelper`; every POI whose QuestTags has infested places a `cntQuestInfested*` block, the
+quest pays out from it), a `cntAmmoPileSmall`, and one or two of
 `cntStoreCratesRandomLootHelper`, `cntMedicLootPileA` and a `cntFoodPileSmall*`; a `cntWeaponsBagSmall` in one
 POI in six. Tier 2 swaps in the T2 chest and cache and adds `cntAmmoPileMedium` and `cntMedicLootPileB`. Fill
 the rest of the room with things that hold nothing (`palletBrownBoxesTop`, shelves, junk), not more
