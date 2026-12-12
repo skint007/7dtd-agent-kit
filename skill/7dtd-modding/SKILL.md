@@ -46,7 +46,8 @@ If `configured` is false or `problems` names a path:
   `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
   chairs facing away from their table, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
   where the theme has none, bare rooms, a spotless outside, walls, ceilings and roofs left as plain cubes, windows
-  without trim) against the vanilla band of the tier.
+  without trim, pictures hung off the wall, a closet sunk into the floor, nothing to search until the loot room)
+  against the vanilla band of the tier.
 - New block models (props: machines, furniture, anything vanilla lacks): read `references/props.md` before the first
   model. It has the bar (worn, varied, original, dead screens), the steps (`7dtd-kit props new/art/build/scan/icons/
   bundle`), the block XML template, and the in-game checks.

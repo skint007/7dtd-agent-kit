@@ -16,8 +16,11 @@ Each check is measured against the game's own POIs, so its thresholds come from 
   - gated doors: trigger channels fired by nothing or firing nothing, and key racks / switches that can only be
     reached through the door they open
   - built wrong (each found by a player walking a scripted POI): a rail between two cells of a catwalk, wreckage
-    with its bulk toward open air, floor junk on stair steps, a hanging across a door, a loot room whose sleeper
-    volume reaches out into the corridor
+    with its bulk toward open air, floor junk on stair steps, a hanging across a door, over shelves or off the
+    hollow side of a half wall, a prop vanilla hangs standing on the floor, a loot room whose sleeper volume
+    reaches out into the corridor
+  - loot spread: things to search lying about the rooms (trash piles, bags, clothes) against the vanilla band, and
+    the quest containers all set down beside the loot room's chest
   - detail: how much of the structure is plain cubes, overall and per part of the building (outside walls and
     their top and bottom courses, inside walls where they meet floor and ceiling, ceilings, roofs), how many
     shapes are in use, and whether windows are framed; each finding names what vanilla puts in that part
@@ -56,6 +59,11 @@ COLUMN_PAINTS = "76 concrete_wall, 161 Concrete_grey, 151 Concrete_white, 156 Co
 # Loot containers that make a loot room: the editor's treasure-room set plus the classic stash pieces.
 LOOT_ROOM = re.compile(r"(Safe|hardenedChest|cntLootChest|WeaponsBag|[Mm]unitions|ootlocker|AmmoPile|ammoPile|gunRack|armorRack|"
                        r"ammoDisplay|cntChest|cntWoodenChest|MedicLootPile|MedicalPile|FoodPile|cntQuestInfested)")
+# Things to search that lie about a room instead of being furniture or part of the stash.
+LOOSE_LOOT = re.compile(r"^cnt(Bags|TrashPile|ClothesPile|Cooler|BookPile|SportsBag|basketLaundry|Luggage|ShoesPile|Duffle|"
+                        r"Backpack|Purse|Birdnest|TrashBox|CardboardBox)")
+QUEST_LOOT = "cntQuestRandomLootHelper"    # the fetch satchel's spot when a quest picks it, a purse, pack or pile otherwise
+BY_STASH = 6                               # cells from a stash container, a storey counting as four
 STEEL_THEMES = re.compile(r"military|army|bunker|bombshelter|bank|prison|industrial|factory|police|lab", re.I)
 GATE_SOURCES = re.compile(r"^(keyRack|powerSwitch|pushButtonSwitch)")
 # Climbing direction of a stair shape per rotation 0-3 (0 climbs south / -z, then clockwise).
@@ -281,12 +289,18 @@ def _facing(g: _Grid) -> tuple[dict, list]:
     import fronts
     from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
     np = g.np
-    backwards, away, wall_props, seats = [], [], 0, 0
+    backwards, away, wall_props, seats, on_floor = [], [], 0, 0, []
     for z, y, x in np.argwhere(g.type != 0):
         x, y, z = int(x), int(y), int(z)
         n = g.name_id(int(g.type[z, y, x]))
         r = int(g.rot[z, y, x])
-        if r > 3 or g.traits(n)["kind"] != "model":
+        if g.traits(n)["kind"] != "model":
+            continue
+        if (fronts.off_floor(n) and g.solid(x, y - 1, z)
+                and any(g.inb(x + dx, y, z + dz) and g.passable(x + dx, y, z + dz, doors=False) and g.solid(x + dx, y - 1, z + dz)
+                        for dx, dz in STEP.values())):
+            on_floor.append((x, y, z, n))     # the floor, not a counter top: someone could stand beside it, level with it
+        if r > 3:
             continue
         v = fronts.info(n)
         f = fronts.facing_at(n, r) if v else None
@@ -310,8 +324,18 @@ def _facing(g: _Grid) -> tuple[dict, list]:
             if front_wall and not back_wall:
                 backwards.append((x, y, z, n))
     stats = {"wall_props": wall_props, "wall_props_backwards": len(backwards), "seats_at_tables": seats,
-             "seats_facing_away": len(away)}
+             "seats_facing_away": len(away), "hung_props_on_floor": len(on_floor)}
     findings = []
+    if on_floor:
+        usual = {n: fronts.off_floor(n) for n in sorted({c[3] for c in on_floor})}
+        findings.append(dict(check="prop-on-floor", severity="warn",
+                             message=f"{len(on_floor)} props stand on the floor that vanilla keeps off it: " +
+                                     "; ".join(f"{n} (on the floor in {v['floor']} of {v['n']} vanilla placements, usually "
+                                               f"{v['usual']})" for n, v in list(usual.items())[:6]) +
+                                     ". A modular closet's garment bag hangs from its rail and sinks through the floor "
+                                     "when the block is set on it. Put each one where vanilla does; furnish.face and "
+                                     "furnish.back_to refuse the floor for these (fronts.off_floor).",
+                             cells=[c[:3] for c in on_floor[:20]], blocks=sorted(usual)))
     if backwards:
         findings.append(dict(check="prop-facing-wall", severity="warn",
                              message=f"{len(backwards)} of {wall_props} wall props face the wall with their back to the room. "
@@ -756,7 +780,7 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
             y += 1
         tops.append(y)
     ys = [c[1] for c in seen] + [sorted(tops)[len(tops) // 2] if tops else y0]
-    return dict(containers=len(best), at=best[0], room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
+    return dict(containers=len(best), at=best[0], stash=sorted(best), room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
                 extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=(min(ys), max(ys))))
 
@@ -806,7 +830,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
     from .facing import STEP
     np = g.np
     rails, wrecks, away, on_stairs, over_door = [], 0, [], [], []
-    overlap, beside, blocked, unrailed, hangings, doors, edges_open = [], [], [], [], 0, 0, 0
+    overlap, beside, blocked, unrailed, hangings, doors, edges_open, off_wall = [], [], [], [], 0, 0, 0, []
     holes = {}                                             # stairwell hole cell -> [(floor cell beside it, unrailed?)]
 
     def opening(x, y, z):                                  # a window, a door, or nothing where a wall should be
@@ -917,6 +941,13 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                     over_door.append((x, y, z))
                 elif key.startswith(("picture", "painting", "signBulletin", "poster", "signPoster")):
                     hangings += 1
+                    for cx, cy, cz in cells:               # the wall behind it must close its face toward it
+                        w = (cx + dx, cy, cz + dz)
+                        m, wr = g.name(*w), int(g.rot[w[2], w[1], w[0]]) if g.inb(*w) else 0
+                        if (g.inb(*w) and w not in g.parent and g.traits(m)["kind"] == "solid" and shapes.known(m) and wr < 24
+                                and shapes.covers(m, wr, OPPOSITE4[back]) < 0.9):
+                            off_wall.append((x, y, z))
+                            break
                     ax, az = abs(dz), abs(dx)
                     ends = [(cx + sg * ax, cy, cz + sg * az) for cx, cy, cz in cells for sg in (1, -1)]
                     if any(e not in cells and not g.solid(*e) and opening(e[0] + dx, e[1], e[2] + dz) for e in ends):
@@ -924,7 +955,8 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
     stats = dict(rails_across_walkway=len(rails), wreck_pieces_by_a_wall=wrecks, wreck_pieces_facing_away=len(away),
                  debris_on_stairs=len(on_stairs), hangings_over_doors=len(over_door),
                  multiblock_halves_in_blocks=len(overlap), doors=doors, doors_blocked=len(blocked), hangings=hangings,
-                 hangings_beside_openings=len(beside), stair_edges=edges_open, stair_edges_unrailed=len(unrailed))
+                 hangings_beside_openings=len(beside), hangings_off_wall=len(off_wall), stair_edges=edges_open,
+                 stair_edges_unrailed=len(unrailed))
     findings = []
     if overlap:
         findings.append(dict(check="multiblock-overlaps", severity="error",
@@ -989,6 +1021,13 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                                      "them with a cell of plain wall either side, toward the middle of the stretch "
                                      "(furnish.hang refuses otherwise; furnish.tidy moves them).",
                              cells=beside[:20]))
+    if off_wall:
+        findings.append(dict(check="hanging-off-wall", severity="warn",
+                             message=f"{len(off_wall)} of {hangings} pictures, posters and boards hang on a block that "
+                                     "doesn't close its face toward them: across the open front of a built-in bookshelf, "
+                                     "or half a block out from the hollow side of a half-thick wall (hang it on the "
+                                     "flush side). furnish.hang refuses these and furnish.tidy takes them down "
+                                     "(furnish.closes).", cells=off_wall[:20]))
     if over_door:
         findings.append(dict(check="hanging-over-door", severity="warn",
                              message=f"{len(over_door)} wall hangings have a door behind them (usually the second half of a "
@@ -1008,8 +1047,10 @@ def measure(cfg: Config, base: Path) -> dict:
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
+    loose = sum(int((g.type == i).sum()) for i, n in g.nim.items() if LOOSE_LOOT.match(n))
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
+                 loose_loot=loose, loose_loot_per_100_floor=round(100 * loose / fl, 1),
                  **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats, **w_stats)
     from . import catalog
     det = catalog.detail(cfg, base)
@@ -1040,8 +1081,9 @@ DETAIL_PARTS = (
     ("ceiling", "the ceilings", "half blocks and plates (dropped ceilings), wedges under a pitched roof, floor joists"),
 )
 DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{k}_shaped_pct" for k, _, _ in DETAIL_PARTS)
-BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "surface_worn_pct", "windows_broken_or_boarded_pct", "lot_debris",
-          "wall_furniture_against_something_pct") + DETAIL
+BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
+          "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct") + DETAIL
+BAND = 2        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
@@ -1049,7 +1091,7 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"
     stamp = int(poi_dir.stat().st_mtime)
     from . import catalog
-    cache = cfg.cache_dir / "poi" / f"design-tier{tier}-{stamp}-d{catalog.MEASURE}.json"
+    cache = cfg.cache_dir / "poi" / f"design-tier{tier}-{stamp}-d{catalog.MEASURE}-b{BAND}.json"
     if cache.is_file() and not refresh:
         return json.loads(cache.read_text())
     vals = {k: [] for k in BANDED}
@@ -1157,6 +1199,19 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                          "back office or storeroom, a room behind a door a key rack or switch elsewhere opens, "
                                          "an attic or basement reached by a hatch, or a hidden room behind a breakable wall.",
                                  cells=[tuple(loot["at"])]))
+    if loot:
+        quest = [(int(x), int(y), int(z)) for i, n in g.nim.items() if n == QUEST_LOOT for z, y, x in g.np.argwhere(g.type == i)]
+        near = [q for q in quest if any(max(abs(q[0] - c[0]), abs(q[2] - c[2])) + 4 * abs(q[1] - c[1]) <= BY_STASH
+                                        for c in loot["stash"])]
+        s.update(quest_containers=len(quest), quest_containers_by_stash=len(near))
+        if len(quest) >= 2 and len(near) > len(quest) / 2:
+            findings.append(dict(check="quest-loot-at-stash", severity="warn",
+                                 message=f"{len(near)} of the {len(quest)} {QUEST_LOOT} blocks stand within {BY_STASH} cells "
+                                         "of the loot room's containers. Vanilla spreads them through the building (tier "
+                                         "1-3: one in ten stands that near, and 3 of 342 POIs have over half of them there): one is the "
+                                         "fetch satchel when a quest picks it and the rest turn into purses, backpacks and "
+                                         "small piles, which is most of what a player finds to search on the way in. Set "
+                                         "them down a room apart, on the route and in its dead ends.", cells=near[:20]))
     volume = _loot_volume(props, loot) if loot else None
     if loot:
         loot["sleeper_volume"] = volume
@@ -1183,6 +1238,10 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
         ("debris_per_100_floor", "floor debris", "scatter garbage_decor1-3, newspaperDecor01-04, rubbishDecor, bloodDecor, "
                                                  "glassBroken_* under windows, cntTrashPile*, rubblePile* under damage"),
         ("wall_decor_per_100_floor", "wall decor", "pictures, wall clocks, posters, exit signs, bulletin boards, conduit and pipes"),
+        ("loose_loot_per_100_floor", "things to search lying about (not furniture, not the stash)",
+         "cntTrashPile01-09, cntBagsRandomLootHelper, cntClothesPileFloor01, cntCoolerRandomLootHelper, sports bags and "
+         "luggage, in houses laundry baskets and shoe piles, spread over the rooms (furnish.dress_room puts some in "
+         "each room; furnish.LOOSE_LOOT / HOUSE_LOOT)"),
         ("surface_worn_pct", "exterior wear", "brickDestroyed / concreteDestroyed / *HalfDestroyed shapes on walls and parapet "
                                              "edges, a collapsed corner, holes; run `poi edit weather` for worn paint"),
         ("windows_broken_or_boarded_pct", "broken or boarded windows", "window01Broken/Broken02/Broken03, windowBoarded, "

@@ -52,6 +52,12 @@ WALL_HANG = (["pictureSmallRandomHelper", "pictureMediumRandomHelper", "painting
              ["pictureLargeRandomHelper", "signPosterWantedMissing01", "signPosterWantedMissing02", "posterCalendarWorkingStiff",
               "signBulletinBoard01", "signBulletinBoard02"])
 CLOCKS = ("wallClock", "wallClockBroken")       # face south at rotation 0, unlike the hangings: fronts.py knows
+# Things to search that lie about a room, in vanilla's proportions over every quest POI: trash piles, bags, clothes,
+# coolers. Without them a building's loot is its furniture (much of which comes up empty) and the loot room.
+LOOSE_LOOT = ([f"cntTrashPile0{i}" for i in (1, 1, 2, 3, 7)] * 2 + [f"cntTrashPile0{i}" for i in (4, 5, 6, 9)] +
+              ["cntBagsRandomLootHelper"] * 5 + ["cntClothesPileFloor01"] * 2 + ["cntCoolerRandomLootHelper"] * 2 +
+              ["cntSportsBag01RandomLootHelper", "cntSportsBag02RandomLootHelper", "cntLuggageMediumRandomLootHelper"])
+HOUSE_LOOT = LOOSE_LOOT + ["cntbasketLaundryWhiteRandomLootHelper"] * 3 + ["cntShoesPileRandomLootHelper", "cntLuggagePileBRandomLootHelper"]
 
 
 # ---- small queries -------------------------------------------------------------------------------
@@ -88,22 +94,37 @@ def covered_cells(b, x, y, z, name, rot):
     return [(x, y, z)] + b.other_cells(x, y, z, name, rot)
 
 
-def plain_wall(b, x, y, z):
-    """A wall block with nothing in it: not a window, a door or a gap."""
+def closes(b, x, y, z, side):
+    """True when the block in a cell closes that cell's face on `side`: something a moulding can sit against or a
+    picture hang on. A full cube does; a window pane, a pole, a piece of trim, the open front of a built-in
+    bookshelf and the hollow side of a half-thick wall don't."""
+    if not b.inb(x, y, z) or not solid(b, x, y, z):
+        return False
+    name, rot = b.name(x, y, z), b.rot(x, y, z)
+    if not shapes.known(name) or rot >= 24:
+        return True
+    return shapes.covers(name, rot, side) >= 0.9
+
+
+def plain_wall(b, x, y, z, face=None):
+    """A wall block with nothing in it: not a window, a door or a gap. face: the side of it something is to hang
+    on, which the block must close (closes)."""
     n = b.name(x, y, z)
-    return b.inb(x, y, z) and solid(b, x, y, z) and "window" not in n.lower() and "oor" not in n
+    return (b.inb(x, y, z) and solid(b, x, y, z) and "window" not in n.lower() and "oor" not in n
+            and (face is None or closes(b, x, y, z, face)))
 
 
 def hang(b, x, y, z, name, side, tex=0, clear=1):
     """Hang a picture, poster, board or clock on the wall on `side` of the cell. Refuses (returns False) unless
-    every cell it covers is empty and has plain wall behind it, and the wall stays plain for `clear` cells past
-    each end: a two-wide board with one half across a door, or a painting jammed against a window frame, is the
-    mistake this stops. (A room corner is fine; an opening is not.)"""
+    every cell it covers is empty and has plain wall behind it whose face is flush with the cell, and the wall
+    stays plain for `clear` cells past each end: a two-wide board with one half across a door, a painting jammed
+    against a window frame, one across the front of a built-in bookshelf or floating half a block off the hollow
+    side of a half-thick wall is the mistake this stops. (A room corner is fine; an opening is not.)"""
     rot = fronts.rot_back_to(name, side)
     dx, dz = STEP[side]
     cells = covered_cells(b, x, y, z, name, rot)
     for cx, cy, cz in cells:
-        if not b.inb(cx, cy, cz) or not b.is_air(cx, cy, cz) or not plain_wall(b, cx + dx, cy, cz + dz):
+        if not b.inb(cx, cy, cz) or not b.is_air(cx, cy, cz) or not plain_wall(b, cx + dx, cy, cz + dz, OPPOSITE[side]):
             return False
     ax, az = abs(dz), abs(dx)                                 # one step along the wall
     for cx, cy, cz in cells:
@@ -213,6 +234,18 @@ def rail_opening(b, x0, x1, z0, z1, y):
     return done
 
 
+def out_of_the_way(b, x, y, z):
+    """True when something set down in this floor cell leaves the cells round it joined: of the eight cells about
+    it, those a player can stand in form one unbroken run (or all eight). A corner, a spot along a wall or the
+    middle of open floor passes; the cell in front of a door, an aisle one cell wide or the way into a nook
+    doesn't."""
+    ring = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
+    walk = ("free", "door", "ladder", "catwalk")
+    free = [b.inb(x + dx, y, z + dz) and kind(b, x + dx, y, z + dz) in walk and kind(b, x + dx, y + 1, z + dz) in walk
+            for dx, dz in ring]
+    return sum(1 for i in range(8) if free[i] and not free[i - 1]) <= 1
+
+
 def put_if_free(b, x, y, z, name, rot=0):
     if free_floor(b, x, y, z):
         try:
@@ -229,15 +262,29 @@ def by_door(b, x, y, z):
 
 # ---- furniture -----------------------------------------------------------------------------------
 
+def _not_on_floor(b, x, y, z, name):
+    """Raise when a prop vanilla keeps off the floor would stand on it (fronts.off_floor): a modular closet's
+    garment bag hangs from its rail, and set on the floor it sinks through it."""
+    v = fronts.off_floor(name)
+    # the floor, not a counter top or a ledge up a wall: someone could stand right beside it, on the same level
+    if v and solid(b, x, y - 1, z) and any(b.inb(x + dx, y, z + dz) and free_floor(b, x + dx, y, z + dz) for dx, dz in STEP.values()):
+        raise ValueError(f"{name} at {(x, y, z)} would stand on the floor, where vanilla has it in {v['floor']} of "
+                         f"{v['n']} placements (usually {v['usual']}): put it higher")
+
+
 def face(b, x, y, z, name, toward, tex=0):
     """Put a prop so it faces `toward` (a seat toward its table, a TV or vending machine toward the room). Looks up
-    the prop's own front (fronts.json); raises UnknownFront for props vanilla can't vouch for."""
+    the prop's own front (fronts.json); raises UnknownFront for props vanilla can't vouch for, and ValueError for
+    one vanilla keeps off the floor set down on it."""
+    _not_on_floor(b, x, y, z, name)
     b.put(x, y, z, name, fronts.rot_facing(name, toward), tex)
 
 
 def back_to(b, x, y, z, name, side, tex=0):
     """Put a prop with its back to `side` (toilets, sinks, cabinets, shelves, TVs, hangings), refusing open air
-    there. `side` may be a pair of adjacent sides for corner pieces (couchModernCorner)."""
+    there and the floor under a prop vanilla keeps off it (a modular closet hangs one cell up). `side` may be a
+    pair of adjacent sides for corner pieces (couchModernCorner)."""
+    _not_on_floor(b, x, y, z, name)
     for s in (side if isinstance(side, (tuple, list)) else (side,)):
         dx, dz = STEP[s]
         if b.is_air(x + dx, y, z + dz):
@@ -485,7 +532,7 @@ def _recentre(b, x, y, z):
     run = [(x, z)]
     for sgn in (1, -1):
         k = 1
-        while b.is_air(x + sgn * k * ax, y, z + sgn * k * az) and plain_wall(b, x + sgn * k * ax + dx, y, z + sgn * k * az + dz):
+        while b.is_air(x + sgn * k * ax, y, z + sgn * k * az) and plain_wall(b, x + sgn * k * ax + dx, y, z + sgn * k * az + dz, OPPOSITE[back]):
             run.append((x + sgn * k * ax, z + sgn * k * az))
             k += 1
     mid = (sum(c[0] for c in run) / len(run), sum(c[1] for c in run) / len(run))
@@ -505,7 +552,8 @@ def _recentre(b, x, y, z):
 def tidy(b, toward=None, barricaded=()):
     """A last pass over a finished build, for the mistakes players noticed walking scripted POIs: takes floor
     junk off stairs, ramps and catwalks and the cells at their head and foot; takes down hangings that have a
-    door, a window or nothing behind any of their cells, and moves those jammed against a window or door frame to
+    door, a window, shelves, the hollow side of a half-thick wall or nothing behind any of their cells, and moves
+    those jammed against a window or door frame to
     the middle of their stretch of wall; removes furniture standing right in front of or behind a door (list the
     door cells you barricaded on purpose in `barricaded`); turns every destroyed piece so its faces agree with what
     it touches (settle_wreckage; toward: {cell: side} is passed on). It removes, turns and slides along a wall,
@@ -522,7 +570,7 @@ def tidy(b, toward=None, barricaded=()):
             if not back:
                 continue
             dx, dz = STEP[back]
-            if all(plain_wall(b, cx + dx, cy, cz + dz) for cx, cy, cz in covered_cells(b, x, y, z, n, b.rot(x, y, z))):
+            if all(plain_wall(b, cx + dx, cy, cz + dz, OPPOSITE[back]) for cx, cy, cz in covered_cells(b, x, y, z, n, b.rot(x, y, z))):
                 keep.append((x, y, z))
             else:
                 hangings.append((x, y, z))
@@ -593,14 +641,17 @@ def board_window(b, x, z, ys, rot, window_name):
 
 # ---- dressing ------------------------------------------------------------------------------------
 
-def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_share=0.12):
-    """Junk on the floor (garbage, papers, rubbish decals, blood, small rubble) and hangings at eye height on bare
-    wall. Defaults land near vanilla tier 2-4 medians (4.6 debris and 5.6 wall decor per 100 floor cells) once
-    set-piece rubble is counted; check with `7dtd-kit poi design`."""
+def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_share=0.12, loot_rate=0.03, loot=LOOSE_LOOT):
+    """Junk on the floor (garbage, papers, rubbish decals, blood, small rubble), a few things to search lying
+    about (`loot`: trash piles, bags, clothes, coolers; HOUSE_LOOT adds laundry baskets, shoes and luggage) and
+    hangings at eye height on bare wall. Defaults land near vanilla tier 2-4 medians (4.6 debris and 5.6 wall
+    decor per 100 floor cells) once set-piece rubble is counted, and vanilla's 1.6-2.4 loose containers per 100
+    floor cells (at least one a room; loot_rate=0 for none); check with `7dtd-kit poi design`."""
     cells = [(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
              if free_floor(b, x, y, z) and not by_door(b, x, y, z) and clear_of_steps(b, x, y, z)]
     rng.shuffle(cells)
-    for x, z in cells[:max(2, round(len(cells) * floor_rate))]:
+    junk = max(2, round(len(cells) * floor_rate))
+    for x, z in cells[:junk]:
         b.put(x, y, z, rng.choice(FLOOR_JUNK), rng.randrange(4))
     spots, used = [], set()
     hy = y + 1
@@ -618,6 +669,11 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_s
         n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
         if hang(b, x, hy, z, n, side):                    # False: a two-wide one that would cross a door or window
             used.add((x, z))
+    left = max(1, round(len(cells) * loot_rate)) if loot_rate else 0     # last: the junk and hangings come out as before
+    for x, z in cells[junk:]:
+        if left and out_of_the_way(b, x, y, z):           # some of it can't be walked through; judged as each lands
+            b.put(x, y, z, rng.choice(loot), rng.randrange(4))
+            left -= 1
 
 
 # ---- route walker --------------------------------------------------------------------------------
@@ -650,6 +706,9 @@ def kind(b, x, y, z):
         return "ladder"
     if n.startswith("terr") or n.endswith((":cube", ":cubeHalf")) or "stairs" in n.lower():
         return "floor"
+    collide = p.get("Collide")
+    if p.get("Shape") == "ModelEntity" and collide is not None and "movement" not in collide:
+        return "free"                                     # the game lets a player through it: trash piles, bags
     return "block"
 
 

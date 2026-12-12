@@ -9,6 +9,10 @@ it is missing on many props and only reliable for TowardsPlacerInverted.
 So the front of each block is measured from vanilla: for wall props, which side their wall is on; for seats, which
 side their table is on; both turned back to rotation 0. Blocks that share a model pool their counts. The result is
 written to scripts/fronts.json, which the builder scripts (fronts.py, furnish.py) read without needing the game.
+
+The same survey records what each prop stands on. Some never stand on the floor: a modular closet hangs one cell
+up (its garment bag sinks through the floor otherwise), cupboards, pictures and ceiling lights hang higher. Those
+go in the table's "off_floor" list.
 """
 from __future__ import annotations
 
@@ -65,6 +69,7 @@ def rendered_front(model: str | None):
 
 
 MIN_N, SHARE, STRONG_N, STRONG_SHARE = 8, 0.7, 15, 0.85
+OFF_FLOOR_N, OFF_FLOOR_SHARE = 50, 0.02     # placed this often, and on the floor in at most this share of them
 SEAT_SHARE = 0.6        # swivel chairs are often turned a little; the table still wins by far
 
 
@@ -89,17 +94,22 @@ def _one(base: str) -> dict:
     except Exception:
         return {}
     np = g.np
-    out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter()})
+    out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter()})
     for z, y, x in np.argwhere(g.type != 0):
         x, y, z = int(x), int(y), int(z)
         n = g.name_id(int(g.type[z, y, x]))
         t = g.traits(n)
         if t["kind"] != "model" or t["door"] or t["stair"] or t["ladder"]:
             continue
+        rec = out[n]
+        gap = 0                                            # empty cells under it, then what it rests on or hangs over
+        while y - 1 - gap >= 0 and g.traits(g.name(x, y - 1 - gap, z))["kind"] == "air":
+            gap += 1
+        if y - 1 - gap >= 0:
+            rec["under"][f"{min(gap, 4)}:{g.traits(g.name(x, y - 1 - gap, z))['kind']}"] += 1
         r = int(g.rot[z, y, x])
         if r > 3:
             continue
-        rec = out[n]
         walls = [i for i, s in enumerate(SIDES) if g.solid(x + STEP[s][0], y, z + STEP[s][1])]
         rec["walls"][len(walls)] += 1
         if len(walls) == 1:
@@ -119,7 +129,7 @@ def survey(cfg: Config, workers: int | None = None) -> dict:
     if not bases:
         raise PrefabError(f"No vanilla prefabs under {poi}")
     _gamedata(cfg)
-    tot = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter()})
+    tot = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter()})
     with Pool(workers, initializer=_init, initargs=(cfg,)) as pool:
         for d in pool.imap_unordered(_one, bases, chunksize=4):
             for n, rec in d.items():
@@ -178,6 +188,19 @@ def verdict(wall: Counter, table: Counter, place: str | None, seat: bool, symmet
     return None
 
 
+def off_floor(under: Counter) -> dict | None:
+    """The off_floor entry for a prop from what its placements rest on ("<empty cells below>:<kind under those>"):
+    n placements, how many on the floor, and where it usually is instead. None when vanilla stands it on the floor
+    often enough, or places it too rarely to say."""
+    n = sum(under.values())
+    floor = under.get("0:solid", 0) + under.get("0:terrain", 0)
+    if n < OFF_FLOOR_N or floor / n > OFF_FLOOR_SHARE:
+        return None
+    gap, kind = max(under.items(), key=lambda kv: kv[1])[0].split(":")
+    what = "another prop" if kind == "model" else "the floor"
+    return {"n": n, "floor": floor, "usual": f"on {what}" if gap == "0" else f"{gap} above {what}"}
+
+
 def build(cfg: Config, out: Path = FRONTS) -> dict:
     """Measure vanilla and write the fronts table the builder scripts read."""
     gd = _gamedata(cfg)
@@ -185,10 +208,16 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     raw = s["blocks"]
     # blocks drawn with the same model face the same way: pool their counts
     model_of = {n: gd.props(n).get("Model") or n for n in raw}
-    pooled = defaultdict(lambda: {"wall": Counter(), "table": Counter()})
+    pooled = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "under": Counter()})
     for n, rec in raw.items():
-        pooled[model_of[n]]["wall"].update(rec["wall"])
-        pooled[model_of[n]]["table"].update(rec["table"])
+        for k in pooled[model_of[n]]:
+            pooled[model_of[n]][k].update(rec[k])
+    lifted = {}
+    for n in sorted(raw):           # a block placed too rarely to say goes by the others drawn with its model
+        own = Counter(raw[n]["under"])
+        v = off_floor(own if sum(own.values()) >= OFF_FLOOR_N else pooled[model_of[n]]["under"])
+        if v:
+            lifted[n] = v
     blocks = {}
     for n in sorted(gd.blocks):     # render-checked models, placed in vanilla or not
         p = gd.props(n)
@@ -201,7 +230,7 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
             v.update(basis="unsure", why="no clear front in renders")
         blocks[n] = {k: x for k, x in v.items() if x is not None}
     for n in sorted(raw):           # blocks vanilla never places: fronts.py reads their Place from blocks.xml
-        if n in blocks:
+        if n in blocks or not raw[n]["walls"]:      # or only at rotations over 3, which say nothing about a front
             continue
         p = gd.props(n)
         rec = raw[n]
@@ -221,11 +250,12 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
         blocks[n] = {k: x for k, x in v.items() if x is not None}
     data = {"about": "Front of each prop at rotation 0, measured on vanilla POIs by sdtdkit.poi.facing; rotation r "
                      "turns south->west->north->east. Rebuild: 7dtd-kit poi facing --rebuild",
-            "game": _game(cfg).name, "prefabs": s["prefabs"], "blocks": blocks}
-    body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'), sort_keys=True)}" for k, v in sorted(blocks.items()))
-    head = json.dumps({k: v for k, v in data.items() if k != "blocks"}, separators=(",", ":"))[:-1]
-    out.write_text(head + ',"blocks":{\n' + body + "\n}}\n")       # one block per line: diffs stay readable
-    return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "blocks": len(blocks),
+            "game": _game(cfg).name, "prefabs": s["prefabs"]}
+    lines = lambda d: ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'), sort_keys=True)}" for k, v in sorted(d.items()))
+    head = json.dumps(data, separators=(",", ":"))[:-1]
+    # one block per line: diffs stay readable. off_floor: props vanilla (almost) never stands on the floor
+    out.write_text(head + ',"off_floor":{\n' + lines(lifted) + '\n},"blocks":{\n' + lines(blocks) + "\n}}\n")
+    return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "blocks": len(blocks), "off_floor": len(lifted),
             "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
 
 
