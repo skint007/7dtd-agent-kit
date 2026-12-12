@@ -27,9 +27,9 @@ Fixes from a walk through a scripted tier 1 house, each with a `poi design` chec
   with a message saying where the prop goes, and `poi design` reports `prop-on-floor`.
 - All the loot was in the loot room. `furnish.dress_room` now leaves a few things to search in every room (trash
   piles, bags, clothes, coolers; `loot=furnish.HOUSE_LOOT` for a house, `loot_rate=0` for none), out of doorways
-  and narrow aisles. `poi design` reports `low-loose_loot_per_100_floor` against the tier and
-  `quest-loot-at-stash` when most `cntQuestRandomLootHelper` blocks stand beside the hero chest (vanilla spreads
-  them through the building: 4 of 387 tier 1-3 POIs have over half of theirs there).
+  and narrow aisles. `poi design` reports `low-loose_loot_per_100_floor` against the tier,
+  `no-loose-loot-indoors` and `quest-loot-at-stash` when most `cntQuestRandomLootHelper` blocks stand beside the
+  hero chest (vanilla spreads them through the building: 4 of 387 tier 1-3 POIs have over half of theirs there).
 - `furnish.walk` lets the player through props the game lets them through (trash piles, bags).
 - The fronts table was re-measured on V3.5; `poi design` re-measures its vanilla band once per tier after
   updating.

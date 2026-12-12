@@ -523,6 +523,8 @@ def _rooms_and_dressing(g: _Grid) -> dict:
         n_arr[z, y, x] = g.name(*par)
     is_debris = np.vectorize(lambda n: bool(n) and bool(DEBRIS.match(n)))(n_arr)
     is_wall = np.vectorize(lambda n: bool(n) and bool(WALL_DECOR.match(n)))(n_arr)
+    is_loose = np.vectorize(lambda n: bool(n) and bool(LOOSE_LOOT.match(n))                  # the open and empty ones
+                            and ("Helper" in n or bool(g.gd.props(n).get("Class"))))(n_arr)   # hold nothing
     solid = np.vectorize(lambda n: g.traits(n)["kind"] in ("solid", "terrain") and not g.traits(n)["walk"])(n_arr)
     below = np.zeros_like(solid)
     below[:, 1:, :] = solid[:, :-1, :]
@@ -546,7 +548,9 @@ def _rooms_and_dressing(g: _Grid) -> dict:
             rooms.append(dict(y=y, x=(min(xs), max(xs)), z=(min(zs), max(zs)), floor=len(cells), debris=deb, wall_decor=wd))
     total_floor = int(floor.sum())
     return dict(floor_cells=total_floor, debris=int((floor & is_debris).sum()),
-                wall_decor=int((g.inside & is_wall).sum()), rooms=rooms, _n=n_arr, _solid=solid)
+                wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
+                loose_loot_inside=int((g.inside & is_loose).sum()), rooms=rooms,
+                _n=n_arr, _solid=solid)
 
 
 def _exterior(g: _Grid, n_arr, solid) -> dict:
@@ -945,7 +949,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                 cells = [(x, y, z)] + [c for c, par in g.parent.items() if par == (x, y, z)]
                 if any(g.traits(g.name(cx + dx, cy, cz + dz))["door"] for cx, cy, cz in cells):
                     over_door.append((x, y, z))
-                elif key.startswith(("picture", "painting", "signBulletin", "poster", "signPoster")):
+                elif key.startswith(("picture", "painting", "signBulletin", "poster", "signPoster", "wallClock", "wallMirror")):
                     hangings += 1
                     for cx, cy, cz in cells:               # the wall behind it must close its face toward it
                         w = (cx + dx, cy, cz + dz)
@@ -1023,14 +1027,14 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                                      "hole it cuts.", cells=part[:20]))
     if len(beside) > max(1, 0.33 * hangings):
         findings.append(dict(check="hanging-beside-opening", severity="warn",
-                             message=f"{len(beside)} of {hangings} pictures, posters and boards hang hard against a window, a "
+                             message=f"{len(beside)} of {hangings} pictures, posters, boards, clocks and mirrors hang hard against a window, a "
                                      "door or the end of a wall (vanilla tier 3: median 12%, nine in ten POIs under 33%). Hang "
                                      "them with a cell of plain wall either side, toward the middle of the stretch "
                                      "(furnish.hang refuses otherwise; furnish.tidy moves them).",
                              cells=beside[:20]))
     if off_wall:
         findings.append(dict(check="hanging-off-wall", severity="warn",
-                             message=f"{len(off_wall)} of {hangings} pictures, posters and boards have no wall "
+                             message=f"{len(off_wall)} of {hangings} pictures, posters, boards, clocks and mirrors have no wall "
                                      "face flush behind them: across the open front of a built-in bookshelf, half a "
                                      "block out from the hollow side of a half-thick wall (hang it on the flush side), "
                                      "or with nothing behind at all. furnish.hang refuses these and furnish.tidy takes them down "
@@ -1088,11 +1092,10 @@ def measure(cfg: Config, base: Path) -> dict:
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
-    loose = sum(int((g.type == i).sum()) for i, n in g.nim.items()        # the open and empty ones hold nothing
-                if LOOSE_LOOT.match(n) and ("Helper" in n or g.gd.props(n).get("Class")))
+    loose = d["loose_loot"]
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
-                 loose_loot=loose, loose_loot_per_100_floor=round(100 * loose / fl, 1),
+                 loose_loot=loose, loose_loot_inside=d["loose_loot_inside"], loose_loot_per_100_floor=round(100 * loose / fl, 1),
                  **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats, **w_stats, **k_stats)
     from . import catalog
     det = catalog.detail(cfg, base)
@@ -1295,6 +1298,12 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
             findings.append(dict(check=f"low-{k}", severity="warn",
                                  message=f"{label}: {s.get(k)} against a vanilla tier {t} band of {b['p25']}-{b['p75']} "
                                          f"(median {b['median']}). Add {hint}."))
+    if s["floor_cells"] >= 100 and not s["loose_loot_inside"]:     # the figure above counts the yard and porch too
+        findings.append(dict(check="no-loose-loot-indoors", severity="warn",
+                             message=f"Nothing to search lies about indoors ({s['loose_loot']} on the whole lot): the "
+                                     "rooms have furniture and the stash and nothing else. 29 of 345 vanilla tier 1-3 "
+                                     "POIs with this much floor have none indoors. furnish.dress_room puts some in each "
+                                     "room (furnish.LOOSE_LOOT / HOUSE_LOOT)."))
     rb = band.get("room_dressing_per_100_floor") or {}
     if rb:
         bare = [r for r in m["rooms"] if r["floor"] >= 30 and 100 * (r["debris"] + r["wall_decor"]) / r["floor"] < rb["p25"] / 2]

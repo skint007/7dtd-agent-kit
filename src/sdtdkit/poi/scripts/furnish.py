@@ -236,11 +236,14 @@ def rail_opening(b, x0, x1, z0, z1, y):
 
 def out_of_the_way(b, x, y, z):
     """True when something set down in this floor cell leaves the cells round it joined: of the eight cells about
-    it, those a player can stand in (level, or one step up or down) form one unbroken run (or all eight). A
-    corner, a spot along a wall or the middle of open floor passes; the cell in front of a door, an aisle one
-    cell wide, the foot of a step in one or the way into a nook doesn't."""
+    it, those a player can stand in (level, or one step up or down with the headroom to take it) form one
+    unbroken run (or all eight). A corner, a spot along a wall or the middle of open floor passes; the cell in
+    front of a door, an aisle one cell wide, the foot of a step in one or the way into a nook doesn't."""
     ring = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
-    free = [any(standable(b, x + dx, yy, z + dz) for yy in (y - 1, y, y + 1)) for dx, dz in ring]
+    walk = ("free", "door", "ladder", "catwalk")
+    free = [standable(b, x + dx, y, z + dz)
+            or standable(b, x + dx, y + 1, z + dz) and kind(b, x, y + 2, z) in walk
+            or standable(b, x + dx, y - 1, z + dz) and kind(b, x + dx, y + 1, z + dz) in walk for dx, dz in ring]
     return sum(1 for i in range(8) if free[i] and not free[i - 1]) <= 1
 
 
