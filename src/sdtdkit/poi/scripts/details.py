@@ -90,14 +90,16 @@ def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lin
     def plan(a, y, shape, *sides):
         """What goes in a cell: (cell, block, rotation, paint), or None when the piece can't go there."""
         c = cell(a, y)
-        if not b.inb(*c) or not closes(b, c[0] - ox, c[1], c[2] - oz, outward):
+        if not b.inb(*c):
             return None
         cur, rot = b.name(*c), shapes.rot_toward(shape, *sides)
-        if cur == "air" or shape == "windowTrim" and cur.split(":")[-1].startswith("crown"):
-            return c, f"{material}:{shape}", rot, tex
         both = shapes.rot_toward("windowTrimSides", wall)
         if cur.endswith(":" + shape) and b.rot(*c) == rot or (shape, cur.split(":")[-1], b.rot(*c)) == ("windowTrim", "windowTrimSides", both):
             return c, None, rot, tex                       # already there (an earlier pass): nothing to add
+        if not closes(b, c[0] - ox, c[1], c[2] - oz, outward):
+            return None
+        if cur == "air" or shape == "windowTrim" and cur.split(":")[-1].startswith("crown"):
+            return c, f"{material}:{shape}", rot, tex
         if (shape == "windowTrim" and cur.endswith(":windowTrim")
                 and b.rot(*c) == shapes.rot_toward(shape, wall, OPPOSITE[sides[1]])):
             # the next window's jamb, one block along: the cell takes a strip on both sides

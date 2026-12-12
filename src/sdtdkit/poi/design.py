@@ -291,16 +291,20 @@ def _facing(g: _Grid) -> tuple[dict, list]:
     from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
     np = g.np
     backwards, away, wall_props, seats, on_floor = [], [], 0, 0, []
+
+    def stand(x, y, z):                                    # a cell someone can stand in
+        return g.inb(x, y, z) and g.passable(x, y, z) and g.passable(x, y + 1, z) and g.solid(x, y - 1, z)
     for z, y, x in np.argwhere(g.type != 0):
         x, y, z = int(x), int(y), int(z)
         n = g.name_id(int(g.type[z, y, x]))
         r = int(g.rot[z, y, x])
         if g.traits(n)["kind"] != "model":
             continue
-        if (fronts.off_floor(n) and g.solid(x, y - 1, z)
-                and any(g.inb(x + dx, y, z + dz) and g.passable(x + dx, y, z + dz, doors=False) and g.solid(x + dx, y - 1, z + dz)
-                        for dx, dz in STEP.values())):
-            on_floor.append((x, y, z, n))     # the floor, not a counter top: someone could stand beside it, level with it
+        # the floor, not a counter top or a ledge along a wall: someone could stand beside it, level with it, and
+        # nowhere beside it is the floor a step lower
+        if (fronts.off_floor(n) and g.solid(x, y - 1, z) and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())
+                and not any(stand(x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
+            on_floor.append((x, y, z, n))
         if r > 3:
             continue
         v = fronts.info(n)
@@ -946,8 +950,9 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                     for cx, cy, cz in cells:               # the wall behind it must close its face toward it
                         w = (cx + dx, cy, cz + dz)
                         m, wr = g.name(*w), int(g.rot[w[2], w[1], w[0]]) if g.inb(*w) else 0
-                        if g.inb(*w) and (g.traits(m)["kind"] == "air" or w not in g.parent and g.traits(m)["kind"] == "solid"
-                                          and shapes.known(m) and wr < 24 and shapes.covers(m, wr, OPPOSITE4[back]) < 0.9):
+                        # (a model behind it is let be: vanilla hangs 113 of its 3,103 over furniture and fittings)
+                        if (g.traits(m)["kind"] == "air" or w not in g.parent and g.traits(m)["kind"] == "solid"
+                                and shapes.known(m) and wr < 24 and shapes.covers(m, wr, OPPOSITE4[back]) < 0.9):
                             off_wall.append((x, y, z))
                             break
                     ax, az = abs(dz), abs(dx)
@@ -1083,7 +1088,8 @@ def measure(cfg: Config, base: Path) -> dict:
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
-    loose = sum(int((g.type == i).sum()) for i, n in g.nim.items() if LOOSE_LOOT.match(n))
+    loose = sum(int((g.type == i).sum()) for i, n in g.nim.items()        # the open and empty ones hold nothing
+                if LOOSE_LOOT.match(n) and ("Helper" in n or g.gd.props(n).get("Class")))
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
                  loose_loot=loose, loose_loot_per_100_floor=round(100 * loose / fl, 1),
@@ -1119,7 +1125,7 @@ DETAIL_PARTS = (
 DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{k}_shaped_pct" for k, _, _ in DETAIL_PARTS)
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
           "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct") + DETAIL
-BAND = 2        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
+BAND = 3        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:

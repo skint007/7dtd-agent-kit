@@ -236,11 +236,11 @@ def rail_opening(b, x0, x1, z0, z1, y):
 
 def out_of_the_way(b, x, y, z):
     """True when something set down in this floor cell leaves the cells round it joined: of the eight cells about
-    it, those a player can stand in form one unbroken run (or all eight). A corner, a spot along a wall or the
-    middle of open floor passes; the cell in front of a door, an aisle one cell wide or the way into a nook
-    doesn't."""
+    it, those a player can stand in (level, or one step up or down) form one unbroken run (or all eight). A
+    corner, a spot along a wall or the middle of open floor passes; the cell in front of a door, an aisle one
+    cell wide, the foot of a step in one or the way into a nook doesn't."""
     ring = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
-    free = [standable(b, x + dx, y, z + dz) for dx, dz in ring]
+    free = [any(standable(b, x + dx, yy, z + dz) for yy in (y - 1, y, y + 1)) for dx, dz in ring]
     return sum(1 for i in range(8) if free[i] and not free[i - 1]) <= 1
 
 
@@ -273,9 +273,11 @@ def _not_on_floor(b, x, y, z, name):
     """Raise when a prop vanilla keeps off the floor would stand on it (fronts.off_floor): a modular closet's
     garment bag hangs from its rail, and set on the floor it sinks through it."""
     v = fronts.off_floor(name)
-    # the floor, not a counter top or a ledge up a wall: someone could stand right beside it, on the same level
-    if v and solid(b, x, y - 1, z) and any(standable(b, x + dx, y, z + dz) and solid(b, x + dx, y - 1, z + dz)
-                                           for dx, dz in STEP.values()):
+    # the floor, not a counter top, a mantel or a ledge along a wall: someone could stand right beside it on the
+    # same level, and nowhere beside it is the floor a step lower
+    if (v and solid(b, x, y - 1, z)
+            and any(standable(b, x + dx, y, z + dz) and solid(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())
+            and not any(standable(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
         raise ValueError(f"{name} at {(x, y, z)} would stand on the floor, where vanilla has it in {v['floor']} of "
                          f"{v['n']} placements (usually {v['usual']}): put it higher")
 
@@ -653,7 +655,7 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_s
     """Junk on the floor (garbage, papers, rubbish decals, blood, small rubble), a few things to search lying
     about (`loot`: trash piles, bags, clothes, coolers; HOUSE_LOOT adds laundry baskets, shoes and luggage) and
     hangings at eye height on bare wall. Defaults land near vanilla tier 2-4 medians (4.6 debris and 5.6 wall
-    decor per 100 floor cells) once set-piece rubble is counted, and vanilla's 1.6-2.4 loose containers per 100
+    decor per 100 floor cells) once set-piece rubble is counted, and vanilla's 1.6-2.9 loose containers per 100
     floor cells (at least one a room; loot_rate=0 for none); check with `7dtd-kit poi design`."""
     cells = [(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
              if free_floor(b, x, y, z) and not by_door(b, x, y, z) and clear_of_steps(b, x, y, z)]
