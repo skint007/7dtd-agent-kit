@@ -238,7 +238,8 @@ def out_of_the_way(b, x, y, z):
     """True when something set down in this floor cell leaves the cells round it joined: of the eight cells about
     it, those a player can stand in (level, or one step up or down with the headroom to take it) form one
     unbroken run (or all eight). A corner, a spot along a wall or the middle of open floor passes; the cell in
-    front of a door, an aisle one cell wide, the foot of a step in one or the way into a nook doesn't."""
+    front of a door, an aisle one cell wide, the foot of a step in one or the way into a nook doesn't. A rule
+    about the cells next to the spot, not a route search: prove the route with walk() once the rooms are dressed."""
     ring = [(0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1)]
     walk = ("free", "door", "ladder", "catwalk")
     free = [standable(b, x + dx, y, z + dz)

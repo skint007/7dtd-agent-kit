@@ -22,7 +22,7 @@ Fixes from a walk through a scripted tier 1 house, each with a `poi design` chec
   the crown's cell where a window reaches the ceiling. `poi design` reports `window-frame-cut-short` for a strip
   that stops where something else holds the next cell up the window.
 - A modular closet set on the floor sinks its garment bag through it: vanilla hangs it one cell up (on the floor
-  in 9 of 619 placements). The fronts table now lists the 136 props vanilla keeps off the floor
+  in 9 of 619 placements). The fronts table now lists the 151 props vanilla keeps off the floor
   (`fronts.off_floor`); `furnish.face` and `back_to` refuse the floor for them, so a script that did this stops
   with a message saying where the prop goes, and `poi design` reports `prop-on-floor`.
 - All the loot was in the loot room. `furnish.dress_room` now leaves a few things to search in every room (trash

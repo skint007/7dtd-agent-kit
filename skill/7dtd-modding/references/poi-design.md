@@ -244,7 +244,7 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
 | File cabinets, single shelves, fridges, cupboards, lockers | Back to a wall or another piece (~95%): `furnish.back_to` / `against_wall`. Use double-sided shelves (`cntBookShelfDouble*`) for free-standing rows. |
 | Pictures, posters, bulletin boards, clocks | Back to the wall (`furnish.hang`). Eye height: the cell above the floor cell. |
 | Modular closets (`cntModularCloset*`) | One cell above the floor (346 of 619 vanilla placements; on the floor in 9): the garment bag hangs from the rail and sinks through the floor otherwise. |
-| Anything else vanilla keeps off the floor | `fronts.off_floor(name)` says where it usually is (136 props: closets, shelf and armoire tops, curtains, range hoods, ceiling lights). `furnish.face` / `back_to` refuse the floor for them. |
+| Anything else vanilla keeps off the floor | `fronts.off_floor(name)` says where it usually is (151 props: closets, shelf and armoire tops, curtains, range hoods, ceiling lights). `furnish.face` / `back_to` refuse the floor for them. |
 | Ceiling lights (`recessedLight`) | In the cell under the slab, rotation 2. |
 
 ## Stairs and walkways

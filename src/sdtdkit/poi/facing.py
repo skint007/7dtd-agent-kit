@@ -213,9 +213,10 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
         for k in pooled[model_of[n]]:
             pooled[model_of[n]][k].update(rec[k])
     lifted = {}
-    for n in sorted(raw):           # a block placed too rarely to say goes by the others drawn with its model
-        own = Counter(raw[n]["under"])
-        v = off_floor(own if sum(own.values()) >= OFF_FLOOR_N else pooled[model_of[n]]["under"])
+    for n in sorted(gd.blocks):     # a block placed too rarely to say, or never (a colour of a closet), goes by the
+        own = Counter(raw.get(n, {}).get("under", {}))                                # others drawn with its model
+        m = gd.props(n).get("Model") or n
+        v = off_floor(own if sum(own.values()) >= OFF_FLOOR_N or m not in pooled else pooled[m]["under"])
         if v:
             lifted[n] = v
     blocks = {}
