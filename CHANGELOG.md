@@ -9,6 +9,23 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.4.2 (2026-12-11)
+
+More from walking the same tier 1 house, again with a `poi design` check for each:
+
+- Windows hard against a door, a garage wall and a chimney, with no room for the frame's side strip.
+  `poi design` reports `window-crowded`; the rule is one wall block beside every window.
+- A modular closet on an open bedroom wall is a hanger floating in the room: the block is the inside of a
+  reach-in closet. `furnish.back_to` and `face` now refuse one without wall or another closet piece on two sides
+  (vanilla: three of four sides in 395 of 409 placements), so a script that did this stops with a message, and
+  `poi design` reports `closet-in-the-open`.
+- A picture in the gap between a kitchen counter and its wall cupboards. `furnish.hang` now refuses a cell with a
+  cupboard or shelf above it, furniture beside it or a door within two cells, `tidy` moves the ones it can, and
+  `poi design` reports `hanging-crowded`. Rooms get fewer hangings where furniture lines the walls.
+- A tier 1 loot room with thirteen things to search. `poi design` reports `loot-room-overstocked` against the
+  tier (tier 1: 5-10, about five stash pieces) and `no-infested-cache` when QuestTags has infested and no
+  `cntQuestInfested*` block; `references/poi-design.md` lists what each tier's loot room holds.
+
 ## 0.4.1 (2026-12-11)
 
 Fixes from a walk through a scripted tier 1 house, each with a `poi design` check so the next build is told:

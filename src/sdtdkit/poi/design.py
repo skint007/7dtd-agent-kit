@@ -17,11 +17,13 @@ Each check is measured against the game's own POIs, so its thresholds come from 
     reached through the door they open
   - built wrong (each found by a player walking a scripted POI): a rail between two cells of a catwalk, wreckage
     with its bulk toward open air, floor junk on stair steps, a hanging across a door, over shelves or off the
-    hollow side of a half wall, a prop vanilla hangs standing on the floor, a window's side strip cut short by the
-    crown moulding, a loot room whose sleeper volume
+    hollow side of a half wall or under a cupboard, a prop vanilla hangs standing on the floor, a modular closet
+    piece out in a room, a window's side strip cut short by the crown moulding, a window hard against a door or
+    a corner, a loot room whose sleeper volume
     reaches out into the corridor
-  - loot spread: things to search lying about the rooms (trash piles, bags, clothes) against the vanilla band, and
-    the quest containers all set down beside the loot room's chest
+  - loot spread: things to search lying about the rooms (trash piles, bags, clothes) against the vanilla band, the
+    quest containers all set down beside the loot room's chest, more to search in the loot room than the tier
+    has, and an infested quest with no cache
   - detail: how much of the structure is plain cubes, overall and per part of the building (outside walls and
     their top and bottom courses, inside walls where they meet floor and ceiling, ceilings, roofs), how many
     shapes are in use, and whether windows are framed; each finding names what vanilla puts in that part
@@ -290,7 +292,7 @@ def _facing(g: _Grid) -> tuple[dict, list]:
     import fronts
     from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
     np = g.np
-    backwards, away, wall_props, seats, on_floor = [], [], 0, 0, []
+    backwards, away, wall_props, seats, on_floor, closets, in_open = [], [], 0, 0, [], 0, []
 
     def stand(x, y, z):                                    # a cell someone can stand in
         return g.inb(x, y, z) and g.passable(x, y, z) and g.passable(x, y + 1, z) and g.solid(x, y - 1, z)
@@ -300,6 +302,11 @@ def _facing(g: _Grid) -> tuple[dict, list]:
         r = int(g.rot[z, y, x])
         if g.traits(n)["kind"] != "model":
             continue
+        if n.startswith("cntModularCloset"):               # the inside of a reach-in closet: walls or more of it round it
+            closets += 1
+            if sum(1 for dx, dz in STEP.values() if g.solid(x + dx, y, z + dz)
+                   or g.name(x + dx, y, z + dz).startswith("cntModularCloset")) < 3:
+                in_open.append((x, y, z))
         # the floor, not a counter top or a ledge along a wall: someone could stand beside it, level with it, and
         # nowhere beside it is the floor a step lower
         if (fronts.off_floor(n) and g.solid(x, y - 1, z) and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())
@@ -329,8 +336,17 @@ def _facing(g: _Grid) -> tuple[dict, list]:
             if front_wall and not back_wall:
                 backwards.append((x, y, z, n))
     stats = {"wall_props": wall_props, "wall_props_backwards": len(backwards), "seats_at_tables": seats,
-             "seats_facing_away": len(away), "hung_props_on_floor": len(on_floor)}
+             "seats_facing_away": len(away), "hung_props_on_floor": len(on_floor), "modular_closets": closets,
+             "modular_closets_in_the_open": len(in_open)}
     findings = []
+    if in_open:
+        findings.append(dict(check="closet-in-the-open", severity="warn",
+                             message=f"{len(in_open)} of {closets} modular closet pieces stand out in a room. The block is "
+                                     "the inside of a reach-in closet (a rail, a shelf, a hanger or a garment bag), and "
+                                     "against an open wall it is a hanger floating in the bedroom. Vanilla has wall or "
+                                     "another closet piece on three of its four sides in 395 of 409 placements. Build "
+                                     "a recess for it (wing walls, a door or an open front), or use an armoire or a "
+                                     "dresser; furnish.back_to refuses one with less than two.", cells=in_open[:20]))
     if on_floor:
         usual = {n: fronts.off_floor(n) for n in sorted({c[3] for c in on_floor})}
         findings.append(dict(check="prop-on-floor", severity="warn",
@@ -792,7 +808,7 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
         tops.append(y)
     ys = [c[1] for c in seen] + [sorted(tops)[len(tops) // 2] if tops else y0]
     hero = [c for c in cells if "LootChestHero" in g.name(*c)]      # the stash, wherever the biggest cluster is
-    return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
+    return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), _cells=seen, room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
                 extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=(min(ys), max(ys))))
 
@@ -842,7 +858,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
     from .facing import STEP
     np = g.np
     rails, wrecks, away, on_stairs, over_door = [], 0, [], [], []
-    overlap, beside, blocked, unrailed, hangings, doors, edges_open, off_wall = [], [], [], [], 0, 0, 0, []
+    overlap, beside, blocked, unrailed, hangings, doors, edges_open, off_wall, crowded = [], [], [], [], 0, 0, 0, [], []
     holes = {}                                             # stairwell hole cell -> [(floor cell beside it, unrailed?)]
 
     def opening(x, y, z):                                  # a window, a door, or nothing where a wall should be
@@ -965,10 +981,13 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                     ends = [(cx + sg * ax, cy, cz + sg * az) for cx, cy, cz in cells for sg in (1, -1)]
                     if any(e not in cells and not g.solid(*e) and opening(e[0] + dx, e[1], e[2] + dz) for e in ends):
                         beside.append((x, y, z))
+                    if any((cx, cy + 1, cz) not in cells and furniture(g.name(cx, cy + 1, cz)) for cx, cy, cz in cells):
+                        crowded.append((x, y, z))              # under a cupboard or a shelf
     stats = dict(rails_across_walkway=len(rails), wreck_pieces_by_a_wall=wrecks, wreck_pieces_facing_away=len(away),
                  debris_on_stairs=len(on_stairs), hangings_over_doors=len(over_door),
                  multiblock_halves_in_blocks=len(overlap), doors=doors, doors_blocked=len(blocked), hangings=hangings,
-                 hangings_beside_openings=len(beside), hangings_off_wall=len(off_wall), stair_edges=edges_open,
+                 hangings_beside_openings=len(beside), hangings_off_wall=len(off_wall), hangings_crowded=len(crowded),
+                 stair_edges=edges_open,
                  stair_edges_unrailed=len(unrailed))
     findings = []
     if overlap:
@@ -1041,6 +1060,14 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                                      "block out from the hollow side of a half-thick wall (hang it on the flush side), "
                                      "or with nothing behind at all. furnish.hang refuses these and furnish.tidy takes them down "
                                      "(furnish.closes).", cells=off_wall[:20]))
+    if crowded:
+        findings.append(dict(check="hanging-crowded", severity="warn",
+                             message=f"{len(crowded)} of {hangings} pictures, posters, boards, clocks and mirrors hang "
+                                     "right under a cupboard or a shelf (a picture in the gap between a kitchen's "
+                                     "counter and its wall cupboards). Vanilla gives a hanging room: 1% have "
+                                     "something in the cell above. furnish.hang refuses these spots, any with "
+                                     "furniture beside it and any within two cells of a door; furnish.tidy moves the "
+                                     "ones it can.", cells=crowded[:20]))
     if over_door:
         findings.append(dict(check="hanging-over-door", severity="warn",
                              message=f"{len(over_door)} wall hangings have a door behind them (usually the second half of a "
@@ -1082,6 +1109,52 @@ def _window_frames(g: _Grid) -> tuple[dict, list]:
     return dict(window_side_strips=strips, window_strips_cut_short=len(short)), findings
 
 
+def _window_margins(g: _Grid) -> dict:
+    """Outside windows with no wall beside them: side edges of a window, seen from outside, where the next cell
+    along the wall is a door ("door") or where another wall, a chimney or a post stands in the cell the side strip
+    would take ("corner"). Returns {"edges": all side edges, "door": cells, "corner": cells}."""
+    import shapes
+    from .catalog import NOT_WINDOW, TRIM
+    from .facing import STEP
+    # the prefab's own inside mask says which way is out (the flood from the edges gets in through a smashed wall);
+    # a prefab with no mask, or one that marks nothing, goes by the flood
+    indoors = g.inside if g.inside.any() else ~g.outside()
+    side_of = {v: k for k, v in STEP.items()}
+
+    def glass(m):                                          # a window, not trim or blinds, and not a door named for one
+        return "window" in m.lower() and not NOT_WINDOW.search(m) and not g.traits(m)["door"]
+
+    def inside(c):
+        return g.inb(*c) and bool(indoors[c[2], c[1], c[0]])
+
+    def wall(c, face):                                     # a wall block closing its face, not a trim piece
+        n = g.name(*c)
+        if not g.inb(*c) or not g.solid(*c) or TRIM.search(n):
+            return False
+        r = int(g.rot[c[2], c[1], c[0]])
+        return not shapes.known(n) or r >= 24 or shapes.covers(n, r, face) >= 0.9
+    out = {"edges": 0, "door": [], "corner": []}
+    for i, n in g.nim.items():
+        if not glass(n):
+            continue
+        for z, y, x in ((int(v) for v in c) for c in g.np.argwhere(g.type == i)):
+            for face, (ox, oz) in STEP.items():
+                o, back = (x + ox, y, z + oz), (x - ox, y, z - oz)
+                if inside(o) or not inside(back):          # `face` is not the way out of the building here
+                    continue
+                for ax, az in ((abs(oz), abs(ox)), (-abs(oz), -abs(ox))):
+                    s = (x + ax, y, z + az)
+                    m = g.name(*s)
+                    if glass(m):
+                        continue
+                    out["edges"] += 1
+                    if g.traits(m)["door"] and "trim" not in m.lower():
+                        out["door"].append((x, y, z))
+                    elif wall(s, face) and wall((s[0] + ox, y, s[2] + oz), side_of[(-ax, -az)]):
+                        out["corner"].append((x, y, z))
+    return out
+
+
 def measure(cfg: Config, base: Path) -> dict:
     g = _Grid(cfg, base)
     f_stats, f_find = _furniture(g)
@@ -1091,6 +1164,17 @@ def measure(cfg: Config, base: Path) -> dict:
     o_stats, o_find = _facing(g)
     w_stats, w_find = _built_wrong(g)
     k_stats, k_find = _window_frames(g)
+    margins = _window_margins(g)
+    k_stats.update(window_side_edges=margins["edges"], window_edges_at_doors=len(margins["door"]),
+                   window_edges_at_corners=len(margins["corner"]))
+    lr = _loot_room(g, {})
+    if lr and not lr["open"]:                              # everything searchable in the loot room, boxes and all:
+        near = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+        touched = {g.parent.get(c, c) for x, y, z in lr["_cells"]      # containers with any cell of theirs beside a
+                   for c in ((x + a, y + b_, z + c_) for a, b_, c_ in near) if g.inb(*c)}     # cell someone can stand in
+        k_stats["loot_room_containers"] = sum(
+            1 for x, y, z in touched for n in [g.name_id(int(g.type[z, y, x]))]
+            if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity"))
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
@@ -1106,7 +1190,7 @@ def measure(cfg: Config, base: Path) -> dict:
     det["windows_to_outside"] = det.pop("windows")         # which the rates above are of; windows_framed_pct is of these
     stats.update(det)
     return dict(stats=stats, rooms=d["rooms"], findings=f_find + s_find + t_find + p_find + o_find + w_find + k_find, _grid=g,
-                _bare=bare)
+                _bare=bare, _margins=margins)
 
 
 # Parts of the building graded for detail, most visible first: (figure, what it is, what to build it with).
@@ -1129,8 +1213,9 @@ DETAIL_PARTS = (
 )
 DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{k}_shaped_pct" for k, _, _ in DETAIL_PARTS)
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
-          "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct") + DETAIL
-BAND = 3        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
+          "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct",
+          "loot_room_containers") + DETAIL
+BAND = 8        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
@@ -1158,7 +1243,7 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
             continue
         n += 1
         for k in BANDED:
-            if k in m["stats"] or k not in DETAIL:      # a detail figure is absent when the POI has no such part
+            if k in m["stats"] or k not in DETAIL + ("loot_room_containers",):     # absent when the POI has no such part
                 vals[k].append(m["stats"].get(k, 0))
         rooms += [r for r in m["rooms"] if r["floor"] >= 30]
 
@@ -1225,6 +1310,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     m = measure(cfg, base)
     g = m.pop("_grid")
     bare = m.pop("_bare")
+    margins = m.pop("_margins")
     band = vanilla_band(cfg, t, refresh)
     findings = list(m["findings"])
     s = m["stats"]
@@ -1233,6 +1319,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     s.update(g_stats)
     findings += g_find
     loot = _loot_room(g, gates)
+    (loot or {}).pop("_cells", None)
     if loot:
         theme = " ".join([props.get("Tags", ""), props.get("ThemeTags", ""), base.name])
         vault = any(d["name"].startswith(("vaultDoor", "vaultHatch")) for d in loot["doors"])
@@ -1300,6 +1387,31 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
             findings.append(dict(check=f"low-{k}", severity="warn",
                                  message=f"{label}: {s.get(k)} against a vanilla tier {t} band of {b['p25']}-{b['p75']} "
                                          f"(median {b['median']}). Add {hint}."))
+    lb = band.get("loot_room_containers") or {}
+    if lb and s.get("loot_room_containers", 0) > lb["p75"]:
+        findings.append(dict(check="loot-room-overstocked", severity="warn",
+                             message=f"{s['loot_room_containers']} things to search in the loot room against a vanilla "
+                                     f"tier {t} band of {lb['p25']}-{lb['p75']} (median {lb['median']}). A tier 1 loot room "
+                                     "is the hero chest, the infested cache, an ammo pile and one or two of a crate, a "
+                                     "medic pile and a food pile (about five stash pieces together, seven in the whole "
+                                     "POI); what stands round them is decoration (palletBrownBoxesTop, empty boxes), "
+                                     "not more boxes to search.",
+                             cells=[tuple(loot["at"])] if loot else []))
+    if "infested" in props.get("QuestTags", "") and not any(n.startswith("cntQuestInfested") and (g.type == i).any() for i, n in g.nim.items()):
+        findings.append(dict(check="no-infested-cache", severity="warn",
+                             message=f"QuestTags has infested but there is no cntQuestInfestedT{max(1, min(t, 5))}LootHelper: "
+                                     "the cache an infested quest pays out with, which vanilla sets beside the hero "
+                                     "chest. Add one, or take infested off QuestTags."))
+    house = "residential" in props.get("Tags", "").lower()
+    tight = margins["corner"] + (margins["door"] if house else [])
+    if margins["edges"] >= 8 and len(tight) > 0.1 * margins["edges"]:
+        findings.append(dict(check="window-crowded", severity="warn",
+                             message=f"{len(tight)} of {margins['edges']} window sides, seen from outside, run straight into "
+                                     + ("a door or " if house else "") + "another wall, a chimney or a post, with no wall "
+                                     "block between: there is no room for the side strip of the frame, and the sill "
+                                     "ends in the door frame or the corner. Leave one wall block beside every window. "
+                                     "Vanilla does in all but a few (over a tenth of a POI's window sides: 8 of 82 houses).",
+                             cells=sorted(set(tight))[:20]))
     # the figure above counts the yard and porch too
     if s["floor_cells"] >= 100 and not s["loose_loot_inside"] and not s["quest_containers_inside"]:
         findings.append(dict(check="no-loose-loot-indoors", severity="warn",

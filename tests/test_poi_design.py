@@ -331,15 +331,16 @@ def test_stair_openings_doors_and_pictures(kit, tmp_path):
     assert not f.hang(c, 9, 2, 1, "pictureSmallRandomHelper", "south")
     assert f.hang(c, 4, 2, 1, "pictureSmallRandomHelper", "south")
     c.put(9, 2, 1, "pictureSmallRandomHelper", fronts.rot_back_to("pictureSmallRandomHelper", "south"))   # as a script would
-    c.put(12, 1, 0, "air")
-    c.put(12, 2, 0, "air")
-    c.put(12, 1, 0, "interiorDoorOldBrown", 0)
-    c.put(12, 1, 1, "cntFileCabinetTallBrownRandomLootHelper", fronts.rot_back_to("cntFileCabinetTallBrownRandomLootHelper", "south"))
-    assert [d for d, _ in f.blocked_doors(c)] == [(12, 1, 0)]
+    c.put(13, 1, 0, "air")
+    c.put(13, 2, 0, "air")
+    c.put(13, 1, 0, "interiorDoorOldBrown", 0)
+    assert not f.hang(c, 11, 2, 1, "pictureSmallRandomHelper", "south")    # one cell of wall from the door: too near
+    c.put(13, 1, 1, "cntFileCabinetTallBrownRandomLootHelper", fronts.rot_back_to("cntFileCabinetTallBrownRandomLootHelper", "south"))
+    assert [d for d, _ in f.blocked_doors(c)] == [(13, 1, 0)]
     found = _findings(cfg, c, tmp_path, "parked")
-    assert "door-blocked" in found and found["door-blocked"]["cells"] == [(12, 1, 0)]
+    assert "door-blocked" in found and found["door-blocked"]["cells"] == [(13, 1, 0)]
     done = f.tidy(c)
-    assert done["doors_cleared"][0][0] == (12, 1, 1) and c.is_air(12, 1, 1) and f.blocked_doors(c) == []
+    assert done["doors_cleared"][0][0] == (13, 1, 1) and c.is_air(13, 1, 1) and f.blocked_doors(c) == []
     assert [old for old, _new in done["hangings_moved"]] == [(9, 2, 1)]
     new = done["hangings_moved"][0][1]
     assert c.name(*new) == "pictureSmallRandomHelper" and abs(new[0] - 8) >= 2 and abs(new[0] - 12) >= 2
@@ -364,11 +365,17 @@ def test_tier1_house_walk(kit, tmp_path):
     b.put(4, 2, 14, "pictureSmallRandomHelper", fronts.rot_back_to("pictureSmallRandomHelper", "north"))
     with pytest.raises(ValueError, match="stand on the floor"):
         f.back_to(b, 14, 1, 10, "cntModularClosetRandomLootHelper", "east")
-    f.back_to(b, 14, 2, 10, "cntModularClosetRandomLootHelper", "east")           # one cell up, as vanilla
-    b.put(14, 1, 12, "cntModularClosetRandomLootHelper", fronts.rot_back_to("cntModularClosetRandomLootHelper", "east"))
+    with pytest.raises(ValueError, match="in the open"):                          # one cell up, but out in the room
+        f.back_to(b, 14, 2, 10, "cntModularClosetRandomLootHelper", "east")
+    for y in (1, 2, 3):
+        for z in (9, 11):
+            b.put(14, y, z, "woodShapes:cube", 0)                                 # a recess for it
+    f.back_to(b, 14, 2, 10, "cntModularClosetRandomLootHelper", "east")
+    b.put(14, 1, 13, "cntModularClosetRandomLootHelper", fronts.rot_back_to("cntModularClosetRandomLootHelper", "east"))
     found = _findings(cfg, b, tmp_path, "walk")
     assert sorted(found["hanging-off-wall"]["cells"]) == [(4, 2, 14), (9, 2, 2)]
-    assert found["prop-on-floor"]["cells"] == [(14, 1, 12)]
+    assert found["prop-on-floor"]["cells"] == [(14, 1, 13)]
+    assert found["closet-in-the-open"]["cells"] == [(14, 1, 13)]                  # not the one in its recess
     assert sorted(f.tidy(b)["hangings_removed"]) == [(4, 2, 14), (9, 2, 2)]
 
     c = _room(Builder, paint, sy=6)
@@ -378,6 +385,7 @@ def test_tier1_house_walk(kit, tmp_path):
             c.put(x, y, 0, "woodShapes:window01", 0)                              # two windows up to the ceiling
     d.crown(c, 1, 14, 1, 14, 3)
     c.put(12, 3, 1, "cntCupboardCabinetOldTopLootHelper", 0)                      # a cupboard beside the second one
+    assert not f.hang(c, 12, 2, 1, "pictureSmallRandomHelper", "south")           # no picture in the gap under it
     done = d.window_trim(c, (6, 2, 0), (7, 3, 0), "north")
     assert {(5, 2, 1), (5, 3, 1), (8, 2, 1), (8, 3, 1)} <= set(done)              # both strips whole, through the crown
     assert all(c.name(x, 3, 1).endswith(":windowTrim") for x in (5, 8))

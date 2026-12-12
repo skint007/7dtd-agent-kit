@@ -76,6 +76,11 @@ Things the measuring settled, that a guess gets wrong:
   its whole length or is left out: `window_trim` skips a side strip a cupboard cuts short, and where a window
   reaches the ceiling its side strips take the crown's cells (half a strip up a window, with the crown over it,
   was read as a broken frame on a walk-through).
+- **Leave one wall block beside every window.** Seen from outside, a window that starts in the cell next to a
+  door, or in the corner where another wall, a garage or a chimney meets its wall, has nowhere for its side
+  strip, and its sill ends in the door frame. `poi design` reports `window-crowded` when over a tenth of a POI's
+  window sides (of eight or more) are like that (8 of 82 vanilla houses; shop fronts put doors beside their glass, so only the
+  corners count there).
 - **Doors are not framed.** Only 5% of vanilla doors have `doorTrim` next to them; about half have a half block
   (`cubeHalf`) beside or over them.
 - **Pitched roofs rise one cell in two**: `wedge60Tip` then `wedge60` (or `wedge60Incline`, which keeps the attic
@@ -109,7 +114,9 @@ blocks only (no sleeper volumes or triggers) and keeps cells that are already ta
 `hanging-beside-opening` (over a third of the hangings), `hanging-off-wall` (a picture across a built-in bookshelf
 or out from the hollow side of a half wall; 18 of 387 vanilla tier 1-3 POIs have one), `prop-on-floor` (a prop vanilla hangs,
 set on the floor: a modular closet's garment bag sinks through it; 8 of 387), `quest-loot-at-stash` (4 of 387), `window-frame-cut-short` (a side strip that stops where crown moulding or a
-cupboard holds the next cell up the window; 10 of 387), and
+cupboard holds the next cell up the window; 10 of 387), `window-crowded` (33 of 387), `closet-in-the-open` (a
+modular closet piece without walls round it: a hanger floating in the bedroom; 9 of 387), `hanging-crowded` (a
+picture right under a cupboard; 29 of 387), and
 `multiblock-overlaps` (an error: 13 of 1,105 vanilla POIs, where truck parts and rubble ramps are laid over each
 other).
 Two are listed for a person to judge, because vanilla does them on purpose too: `door-blocked` (4% of vanilla
@@ -163,6 +170,24 @@ door and the room came alive). Give the space before the door its own volume and
 `b.trigger_volume(box, fires=(n,))` just inside the door, or the key rack's channel). `poi design` reports
 `loot-volume-wider-than-room`.
 
+**A stash the size of its tier.** A tester found a tier 1 attic "way too many rewards": the stash pieces were
+vanilla's, but seven cardboard boxes stood round them and every one can be searched. What vanilla has
+(tier 1 / 2 / 3, medians):
+
+| | Tier 1 | Tier 2 | Tier 3 |
+|---|---|---|---|
+| Stash pieces together in the loot room | 5 | 6 | 8 |
+| Stash pieces in the whole POI | 7 (5-10) | 10 (7-14) | 14 (9-19) |
+| Everything searchable in the loot room (p25-p75) | 7 (5-10) | 9 (6-15) | 12 (8-20) |
+
+A tier 1 loot room is one `cntLootChestHeroInsecureT1` (143 of 145 POIs), one infested cache
+(`cntQuestInfestedT1LootHelper`; every POI whose QuestTags has infested places a `cntQuestInfested*` block, the
+quest pays out from it), a `cntAmmoPileSmall`, and one or two of
+`cntStoreCratesRandomLootHelper`, `cntMedicLootPileA` and a `cntFoodPileSmall*`; a `cntWeaponsBagSmall` in one
+POI in six. Tier 2 swaps in the T2 chest and cache and adds `cntAmmoPileMedium` and `cntMedicLootPileB`. Fill
+the rest of the room with things that hold nothing (`palletBrownBoxesTop`, shelves, junk), not more
+`cntCardboardBox`. `poi design` reports `loot-room-overstocked` above the tier's p75 and `no-infested-cache`.
+
 **Loot on the way in, the stash at the end.** A tester found a scripted house had "nothing to loot until the end,
 then tons". Vanilla spreads two kinds of container through the rooms, and the first scripted POIs had neither:
 
@@ -174,7 +199,8 @@ then tons". Vanilla spreads two kinds of container through the rooms, and the fi
 - Things lying about that can be searched: `cntTrashPile01-09`, `cntBagsRandomLootHelper`,
   `cntClothesPileFloor01`, `cntCoolerRandomLootHelper`, sports bags and luggage, in houses laundry baskets and
   shoe piles. Vanilla has 1.6-2.9 per 100 floor cells at the median (tier 1-3; a tier 1 house 5-12 in all),
-  about half of them indoors and the rest in the yard, on the porch and in the garage.
+  about half of them indoors and the rest in the yard, on the porch and in the garage (put a few there by
+  hand: `dress_room` only does rooms).
   `furnish.dress_room` puts some in every room (`loot=f.HOUSE_LOOT` in a house; kept out of doorways and
   one-wide aisles, since some can't be walked through). `poi design` reports `low-loose_loot_per_100_floor` for
   the whole lot and `no-loose-loot-indoors` when the rooms have none and no quest container either (4 of 345
@@ -243,8 +269,8 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
 | Chairs at desks and tables | ~80% on the open side, facing the desk; ~19% on the back side (visitors); almost never at an end. A few pushed back or turned looks lived in; a row of chairs at the ends looks wrong. `furnish.desk` does this; at tables use `furnish.face`. |
 | Monitors, lamps on desks | Same rotation as the desk. |
 | File cabinets, single shelves, fridges, cupboards, lockers | Back to a wall or another piece (~95%): `furnish.back_to` / `against_wall`. Use double-sided shelves (`cntBookShelfDouble*`) for free-standing rows. |
-| Pictures, posters, bulletin boards, clocks | Back to the wall (`furnish.hang`). Eye height: the cell above the floor cell. |
-| Modular closets (`cntModularCloset*`) | One cell above the floor (346 of 619 vanilla placements; on the floor in 9): the garment bag hangs from the rail and sinks through the floor otherwise. |
+| Pictures, posters, bulletin boards, clocks | Back to the wall (`furnish.hang`). Eye height: the cell above the floor cell. Nothing in the cell above, nothing beside, no door within two cells. |
+| Modular closets (`cntModularCloset*`) | In a recess, one cell above the floor. The block is the inside of a reach-in closet (rail, shelf, hanger, garment bag): 395 of 409 vanilla placements have wall or another closet piece on three of four sides, so build wing walls (or a closet with a door) first; out in a room it is a hanger floating on the wall. `furnish.back_to` refuses it with fewer than two. One cell up (346 of 619; on the floor in 9): the garment bag sinks through the floor otherwise. |
 | Anything else vanilla keeps off the floor | `fronts.off_floor(name)` says where it usually is (151 props: closets, shelf and armoire tops, curtains, range hoods, ceiling lights). `furnish.face` / `back_to` refuse the floor for them. |
 | Ceiling lights (`recessedLight`) | In the cell under the slab, rotation 2. |
 
@@ -289,6 +315,9 @@ decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once s
   vanilla has 12% of its hangings beside an opening at the median). The wall behind must be flush with the
   hanging's cell (`furnish.closes`): a picture across the open front of a built-in bookshelf, or half a block out
   from the hollow side of a half-thick wall, hangs in the air. On a half wall, hang it from the flush side.
+  A hanging also wants room: `hang` refuses a cell with a cupboard or shelf in the cell above (a picture in the
+  gap between a kitchen counter and its wall cupboards; 1% of vanilla's hangings), furniture in the cell beside
+  it (9%) or a door within two cells along the wall (6%).
 - **Never catch `Builder.put`'s error and carry on with an older kit.** A two-cell block whose second half has no
   room used to be half written: in game the missing half replaced the wall block in its cell, a one-block hole
   in the wall beside the picture. `put` now changes nothing when it fails, and `poi design` reports
@@ -296,7 +325,8 @@ decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once s
 - Furniture runs along walls stop at doors. A row of cabinets across a back door is not a barricade
   (`furnish.blocked_doors(b)`; `tidy` clears them unless you list the door in `barricaded`).
 - End every build script with `furnish.tidy(b)`: it takes junk off steps, takes down hangings with a door, a
-  window, shelves, a hollow wall face or nothing behind them and slides those jammed against a frame to the middle of their wall, clears
+  window, shelves, a hollow wall face or nothing behind them and slides those jammed against a frame, under a
+  cupboard, beside furniture or too near a door to the middle of their wall, clears
   furniture from in front of doors, and turns wreckage to fit what stands. It only removes, turns and slides
   along a wall, so a seeded build keeps its layout.
 - Loot containers that look like junk (`cntTrashPile*`, bags, clothes piles) are wanted, a few to a room: see
