@@ -21,7 +21,7 @@ Coordinates are prefab-local: x east, y up, z north; boxes are inclusive. Sides 
 against vanilla.
 """
 import shapes
-from furnish import OPPOSITE, STEP, solid
+from furnish import OPPOSITE, STEP, closes  # noqa: F401  (closes is used here and by build scripts as d.closes)
 from prefab_builder import FACES
 
 LEFT_OF = {"north": "west", "east": "north", "south": "east", "west": "south"}     # one step anticlockwise
@@ -54,17 +54,6 @@ def turn_paint(tex, rot, was=0):
     return sum(v << (8 * i) for i, v in enumerate(out))
 
 
-def closes(b, x, y, z, side):
-    """True when the block in a cell closes that cell's face on `side`: something a moulding can sit against or
-    hang under. A full cube does; a window pane, a pole or another piece of trim doesn't."""
-    if not b.inb(x, y, z) or not solid(b, x, y, z):
-        return False
-    name, rot = b.name(x, y, z), b.rot(x, y, z)
-    if not shapes.known(name) or rot >= 24:
-        return True
-    return shapes.covers(name, rot, side) >= 0.9
-
-
 def _material(name):
     return name.split(":", 1)[0] if ":" in name else None
 
@@ -80,7 +69,10 @@ def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lin
     each side, all in the cells just outside the wall (vanilla: 84% of a house's window cells have a trim piece
     beside them, 14% of a shop's). lo, hi: opposite corners (x, y, z) of the opening in the wall; outward: the side the
     outside is on. Call it again with the opposite `outward` to frame the inside. Only fills empty cells that
-    have wall behind them; returns the cells it filled."""
+    have wall behind them, except that a crown moulding in a side strip's cell gives way to it (a window that
+    reaches the ceiling). A sill, lintel or side strip that can't run its whole length (furniture, a cupboard,
+    the ceiling in the way) is left out: half a strip up a window reads as a mistake. Returns the cells it
+    filled."""
     (x0, y0, z0), (x1, y1, z1) = [tuple(min(a, c) for a, c in zip(lo, hi)), tuple(max(a, c) for a, c in zip(lo, hi))]
     ox, oz = STEP[outward]
     wall = OPPOSITE[outward]
@@ -95,26 +87,38 @@ def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lin
 
     done = []
 
-    def place(a, y, shape, *sides):
+    def plan(a, y, shape, *sides):
+        """What goes in a cell: (cell, block, rotation, paint), or None when the piece can't go there."""
         c = cell(a, y)
-        behind = (c[0] - ox, c[1], c[2] - oz)
-        if b.inb(*c) and b.is_air(*c) and closes(b, *behind, outward):
-            b.put(*c, f"{material}:{shape}", shapes.rot_toward(shape, *sides), tex)
-            done.append(c)
-        elif (shape == "windowTrim" and b.inb(*c) and b.name(*c).endswith(":windowTrim")
-              and b.rot(*c) == shapes.rot_toward(shape, wall, OPPOSITE[sides[1]])):
+        if not b.inb(*c):
+            return None
+        cur, rot = b.name(*c), shapes.rot_toward(shape, *sides)
+        both = shapes.rot_toward("windowTrimSides", wall)
+        if cur.endswith(":" + shape) and b.rot(*c) == rot or (shape, cur.split(":")[-1], b.rot(*c)) == ("windowTrim", "windowTrimSides", both):
+            return c, None, rot, tex                       # already there (an earlier pass): nothing to add
+        if not closes(b, c[0] - ox, c[1], c[2] - oz, outward):
+            return None
+        if cur == "air" or shape == "windowTrim" and cur.split(":")[-1].startswith("crown"):
+            return c, f"{material}:{shape}", rot, tex
+        if (shape == "windowTrim" and cur.endswith(":windowTrim")
+                and b.rot(*c) == shapes.rot_toward(shape, wall, OPPOSITE[sides[1]])):
             # the next window's jamb, one block along: the cell takes a strip on both sides
-            b.put(*c, b.name(*c) + "Sides", shapes.rot_toward("windowTrimSides", wall), _tex(b, *c))
-            done.append(c)
-    for a in range(a0, a1 + 1):
-        if sill:
-            place(a, y0 - 1, "windowTrimBottom", wall, "top")
-        if lintel:
-            place(a, y1 + 1, "windowTrimBottom", wall, "bottom")
+            return c, cur + "Sides", both, _tex(b, *c)
+        return None
+
+    def member(pieces):
+        if all(pieces):
+            for c, name, rot, paint_ in pieces:
+                if name:
+                    b.put(*c, name, rot, paint_)
+                    done.append(c)
+    if sill:
+        member([plan(a, y0 - 1, "windowTrimBottom", wall, "top") for a in range(a0, a1 + 1)])
+    if lintel:
+        member([plan(a, y1 + 1, "windowTrimBottom", wall, "bottom") for a in range(a0, a1 + 1)])
     if jambs:
-        for y in range(y0, y1 + 1):
-            place(a0 - 1, y, "windowTrim", wall, high)
-            place(a1 + 1, y, "windowTrim", wall, low)
+        member([plan(a0 - 1, y, "windowTrim", wall, high) for y in range(y0, y1 + 1)])
+        member([plan(a1 + 1, y, "windowTrim", wall, low) for y in range(y0, y1 + 1)])
     return done
 
 
@@ -123,7 +127,8 @@ def trim_windows(b, x0, x1, z0, z1, y0, y1, sides=("south", "west", "north", "ea
     boarded or empty) in the walls of the outline x0..x1, z0..z1 between heights y0 and y1 and runs window_trim
     round it. sides: which walls (leave one out where a fire escape or a neighbour stands against it). Other
     arguments go to window_trim (material, tex, sill, lintel, jambs). Groups that aren't a rectangle are left
-    alone and counted. Returns {"windows": groups framed, "cells": trim pieces placed, "irregular": groups left}."""
+    alone and counted. Returns {"windows": groups it went round, "cells": trim pieces placed (none for a group
+    whose every piece had something in the way), "irregular": groups left}."""
     out = {"windows": 0, "cells": 0, "irregular": 0}
 
     def is_window(x, y, z):
@@ -223,8 +228,9 @@ def course(b, x0, x1, z0, z1, y, shape="cubeTrimHalfSplit", strip=None):
 def crown(b, x0, x1, z0, z1, y, material="woodShapes", tex=0):
     """Crown moulding round a room: in the top cells of the room (height y, right under the ceiling) along every
     wall, with corner pieces where two walls meet. Vanilla: crown is the most used shape where inside walls meet
-    the ceiling (10% of those cells in houses, 4.5% in shops). Skips cells that are taken, have no full wall face
-    behind (a window) or no ceiling right above. Returns the cells filled."""
+    the ceiling (10% of those cells in houses, 4.5% in shops). Skips cells that are taken (a window's side strip
+    reaching the ceiling: the crown stops at the frame), have no full wall face behind (a window) or no ceiling
+    right above. Returns the cells filled."""
     done = []
 
     for x in range(x0, x1 + 1):

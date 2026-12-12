@@ -18,20 +18,31 @@ from pathlib import Path
 
 SIDES = ("south", "west", "north", "east")
 _PATH = Path(os.environ.get("SDTDKIT_FRONTS") or Path(__file__).with_name("fronts.json"))
-_TABLE = None
+_DATA = None
 
 
 class UnknownFront(ValueError):
     pass
 
 
-def table():
-    global _TABLE
-    if _TABLE is None:
+def _data():
+    global _DATA
+    if _DATA is None:
         if not _PATH.is_file():
             raise UnknownFront(f"No fronts table at {_PATH}; run: 7dtd-kit poi facing --rebuild")
-        _TABLE = json.loads(_PATH.read_text())["blocks"]
-    return _TABLE
+        _DATA = json.loads(_PATH.read_text())
+    return _DATA
+
+
+def table():
+    return _data()["blocks"]
+
+
+def off_floor(name):
+    """For a prop vanilla (almost) never stands on the floor: {"n": placements, "floor": how many of them on the
+    floor, "usual": where it is instead, e.g. "1 above the floor"}. None for everything else. A modular closet
+    hangs one cell up, cupboards and pictures higher, the top half of a shelf stands on its bottom half."""
+    return _data().get("off_floor", {}).get(name)
 
 
 # blocks.xml Place -> front at rotation 0, for props vanilla never places (so the table has no entry for them)

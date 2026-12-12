@@ -344,3 +344,56 @@ def test_stair_openings_doors_and_pictures(kit, tmp_path):
     new = done["hangings_moved"][0][1]
     assert c.name(*new) == "pictureSmallRandomHelper" and abs(new[0] - 8) >= 2 and abs(new[0] - 12) >= 2
     assert "door-blocked" not in _findings(cfg, c, tmp_path, "cleared")
+
+
+def test_tier1_house_walk(kit, tmp_path):
+    """What a player found walking a scripted tier 1 house: pictures over shelves and off a half wall, window
+    strips half way up under the crown, a closet sunk into the floor, nothing to search in the rooms."""
+    cfg, Builder, paint, f = kit
+    import details as d
+    b = _room(Builder, paint)
+    for y in (1, 2, 3):                                    # a half-thick partition, flush on its west side
+        for z in range(1, 6):
+            d.put_toward(b, 8, y, z, "woodShapes:cubeHalf", "west")
+    d.put_toward(b, 4, 2, 15, "woodShapes:cubeHalfBookshelfDouble", "north")      # shelves built into the north wall
+    assert not f.hang(b, 9, 2, 3, "pictureSmallRandomHelper", "west")             # the hollow side
+    assert f.hang(b, 7, 2, 3, "pictureSmallRandomHelper", "east")                 # the flush side
+    assert not f.hang(b, 4, 2, 14, "pictureSmallRandomHelper", "north")           # across the shelves
+    import fronts
+    b.put(9, 2, 2, "pictureSmallRandomHelper", fronts.rot_back_to("pictureSmallRandomHelper", "west"))   # as a script did
+    b.put(4, 2, 14, "pictureSmallRandomHelper", fronts.rot_back_to("pictureSmallRandomHelper", "north"))
+    with pytest.raises(ValueError, match="stand on the floor"):
+        f.back_to(b, 14, 1, 10, "cntModularClosetRandomLootHelper", "east")
+    f.back_to(b, 14, 2, 10, "cntModularClosetRandomLootHelper", "east")           # one cell up, as vanilla
+    b.put(14, 1, 12, "cntModularClosetRandomLootHelper", fronts.rot_back_to("cntModularClosetRandomLootHelper", "east"))
+    found = _findings(cfg, b, tmp_path, "walk")
+    assert sorted(found["hanging-off-wall"]["cells"]) == [(4, 2, 14), (9, 2, 2)]
+    assert found["prop-on-floor"]["cells"] == [(14, 1, 12)]
+    assert sorted(f.tidy(b)["hangings_removed"]) == [(4, 2, 14), (9, 2, 2)]
+
+    c = _room(Builder, paint, sy=6)
+    c.fill(0, 4, 0, 15, 4, 15, "concreteShapes:cube")                             # the ceiling
+    for x in (6, 7, 11):
+        for y in (2, 3):
+            c.put(x, y, 0, "woodShapes:window01", 0)                              # two windows up to the ceiling
+    d.crown(c, 1, 14, 1, 14, 3)
+    c.put(12, 3, 1, "cntCupboardCabinetOldTopLootHelper", 0)                      # a cupboard beside the second one
+    done = d.window_trim(c, (6, 2, 0), (7, 3, 0), "north")
+    assert {(5, 2, 1), (5, 3, 1), (8, 2, 1), (8, 3, 1)} <= set(done)              # both strips whole, through the crown
+    assert all(c.name(x, 3, 1).endswith(":windowTrim") for x in (5, 8))
+    done = d.window_trim(c, (11, 2, 0), (11, 3, 0), "north")
+    assert (10, 3, 1) in done and (12, 2, 1) not in done                          # no half strip under the cupboard
+    assert "window-frame-cut-short" not in _findings(cfg, c, tmp_path, "frames")
+    c.put(5, 3, 1, "air")                                                         # a strip's top half missing: a second
+    assert d.window_trim(c, (6, 2, 0), (7, 3, 0), "north") == [(5, 3, 1)]         # pass adds just that cell
+    c.put(12, 2, 1, c.name(10, 2, 1), c.rot(10, 2, 1))                            # half a strip put in by hand
+    assert _findings(cfg, c, tmp_path, "frames")["window-frame-cut-short"]["cells"] == [(12, 3, 1)]
+
+    e = _room(Builder, paint)
+    for y in (1, 2):
+        e.put(8, y, 0, "air")
+    e.put(8, 1, 0, "interiorDoorOldBrown", 0)
+    f.dress_room(e, random.Random(3), 1, 14, 1, 14, 1, loot_rate=0.5)             # far more than a room gets
+    loose = [(x, z) for x in range(1, 15) for z in range(1, 15) if e.name(x, 1, z) in f.LOOSE_LOOT]
+    assert len(loose) >= 20 and (8, 1) not in loose                               # never in front of the door
+    assert (8, 1, 1) in f.walk(e, (8, 1, 14))                                     # and the door can still be reached

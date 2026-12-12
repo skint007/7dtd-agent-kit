@@ -9,6 +9,32 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.4.1 (2026-12-11)
+
+Fixes from a walk through a scripted tier 1 house, each with a `poi design` check so the next build is told:
+
+- Pictures hung on anything solid: across the open front of a built-in bookshelf, and half a block out from the
+  hollow side of a half-thick wall. `furnish.hang` now wants a wall face flush with the picture's cell
+  (`furnish.closes`), `tidy` takes down the ones that aren't, and `poi design` reports `hanging-off-wall` (also for a
+  picture with nothing behind it).
+- Inside window frames stopped half way up where the room had crown moulding, or a cupboard beside the window.
+  `details.window_trim` now puts each sill, lintel and side strip in whole or not at all, and a side strip takes
+  the crown's cell where a window reaches the ceiling. `poi design` reports `window-frame-cut-short` for a strip
+  that stops where something else holds the next cell up the window.
+- A modular closet set on the floor sinks its garment bag through it: vanilla hangs it one cell up (on the floor
+  in 9 of 619 placements). The fronts table now lists the 151 props vanilla keeps off the floor
+  (`fronts.off_floor`); `furnish.face` and `back_to` refuse the floor for them, so a script that did this stops
+  with a message saying where the prop goes, and `poi design` reports `prop-on-floor`.
+- All the loot was in the loot room. `furnish.dress_room` now leaves a few things to search in every room (trash
+  piles, bags, clothes, coolers; `loot=furnish.HOUSE_LOOT` for a house, `loot_rate=0` for none), out of doorways
+  and narrow aisles. `poi design` reports `low-loose_loot_per_100_floor` against the tier,
+  `no-loose-loot-indoors` and `quest-loot-at-stash` when most `cntQuestRandomLootHelper` blocks stand beside the
+  loot room's containers or a hero chest (vanilla spreads them through the building: 4 of 387 tier 1-3 POIs have
+  over half of theirs there).
+- `furnish.walk` lets the player through props the game lets them through (trash piles, bags).
+- The fronts table was re-measured on V3.5; `poi design` re-measures its vanilla band once per tier after
+  updating.
+
 ## 0.4.0 (2026-12-11)
 
 - POIs stop being boxes of cubes. Under half of a vanilla POI's structure is a plain cube (median 46%); the first
