@@ -178,7 +178,7 @@ vanilla's, but seven cardboard boxes stood round them and every one can be searc
 |---|---|---|---|
 | Stash pieces together in the loot room | 5 | 6 | 8 |
 | Stash pieces in the whole POI | 7 (5-10) | 10 (7-14) | 14 (9-19) |
-| Everything searchable in the loot room (p25-p75) | 7 (5-10) | 10 (7-15) | 13 (9-24) |
+| Everything searchable in the loot room (p25-p75) | 7 (5-10) | 9 (6-13) | 12 (8-20) |
 
 A tier 1 loot room is one `cntLootChestHeroInsecureT1` (143 of 145 POIs), one infested cache
 (`cntQuestInfestedT1LootHelper`; every POI whose QuestTags has infested places a `cntQuestInfested*` block, the

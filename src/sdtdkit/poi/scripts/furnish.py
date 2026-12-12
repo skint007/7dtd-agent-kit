@@ -151,8 +151,10 @@ def hang(b, x, y, z, name, side, tex=0, clear=1):
                     return False
                 if solid(b, ex, cy, ez):                      # the corner wall: nothing further along this way
                     break
-                if k <= clear and not plain_wall(b, ex + dx, cy, ez + dz) or kind(b, ex + dx, cy, ez + dz) == "door":
+                if k <= clear and not plain_wall(b, ex + dx, cy, ez + dz):
                     return False
+                if kind(b, ex + dx, cy, ez + dz) == "door" and "Trim" not in b.name(ex + dx, cy, ez + dz):
+                    return False                              # (the walker takes door trim for a door)
     b.put(x, y, z, name, rot, tex)
     return True
 

@@ -808,7 +808,7 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
         tops.append(y)
     ys = [c[1] for c in seen] + [sorted(tops)[len(tops) // 2] if tops else y0]
     hero = [c for c in cells if "LootChestHero" in g.name(*c)]      # the stash, wherever the biggest cluster is
-    return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
+    return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), _cells=seen, room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
                 extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=(min(ys), max(ys))))
 
@@ -1144,7 +1144,7 @@ def _window_margins(g: _Grid) -> dict:
                     if "window" in m.lower() and not NOT_WINDOW.search(m):
                         continue
                     out["edges"] += 1
-                    if g.traits(m)["door"] and "doortrim" not in m.lower():
+                    if g.traits(m)["door"] and "trim" not in m.lower():
                         out["door"].append((x, y, z))
                     elif wall(s, face) and wall((s[0] + ox, y, s[2] + oz), side_of[(-ax, -az)]):
                         out["corner"].append((x, y, z))
@@ -1164,11 +1164,14 @@ def measure(cfg: Config, base: Path) -> dict:
     k_stats.update(window_side_edges=margins["edges"], window_edges_at_doors=len(margins["door"]),
                    window_edges_at_corners=len(margins["corner"]))
     lr = _loot_room(g, {})
-    if lr and not lr["open"]:                              # everything searchable in the loot room, boxes and all
-        ex = lr["extent"]
-        box = g.type[ex["z"][0]:ex["z"][1] + 1, ex["y"][0]:ex["y"][1] + 1, ex["x"][0]:ex["x"][1] + 1]
-        k_stats["loot_room_containers"] = sum(int((box == i).sum()) for i, n in g.nim.items()
-                                              if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity"))
+    if lr and not lr["open"]:                              # everything searchable in the loot room, boxes and all:
+        room = lr["_cells"]                                # containers that touch a cell someone can stand in there
+        near = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+        k_stats["loot_room_containers"] = sum(
+            1 for i, n in g.nim.items()
+            if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity")
+            for z, y, x in ((int(v) for v in c) for c in g.np.argwhere(g.type == i))
+            if any((x + a, y + b_, z + c) in room for a, b_, c in near))
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     fl = max(1, d["floor_cells"])
@@ -1209,7 +1212,7 @@ DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
           "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct",
           "loot_room_containers") + DETAIL
-BAND = 6        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
+BAND = 7        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
@@ -1313,6 +1316,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     s.update(g_stats)
     findings += g_find
     loot = _loot_room(g, gates)
+    (loot or {}).pop("_cells", None)
     if loot:
         theme = " ".join([props.get("Tags", ""), props.get("ThemeTags", ""), base.name])
         vault = any(d["name"].startswith(("vaultDoor", "vaultHatch")) for d in loot["doors"])
