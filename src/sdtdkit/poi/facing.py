@@ -198,6 +198,7 @@ def off_floor(under: Counter) -> dict | None:
         return None
     gap, kind = max(under.items(), key=lambda kv: kv[1])[0].split(":")
     what = "another prop" if kind == "model" else "the floor"
+    gap += " or more" if gap == "4" else ""                # gaps are counted up to four cells
     return {"n": n, "floor": floor, "usual": f"on {what}" if gap == "0" else f"{gap} above {what}"}
 
 
@@ -216,9 +217,10 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     for n in sorted(gd.blocks):     # a block placed too rarely to say, or never (a colour of a closet), goes by the
         own = Counter(raw.get(n, {}).get("under", {}))                                # others drawn with its model
         m = gd.props(n).get("Model") or n
-        v = off_floor(own if sum(own.values()) >= OFF_FLOOR_N or m not in pooled else pooled[m]["under"])
+        mine = sum(own.values()) >= OFF_FLOOR_N or m not in pooled
+        v = off_floor(own if mine else pooled[m]["under"])
         if v:
-            lifted[n] = v
+            lifted[n] = v if mine else dict(v, pooled=True)    # figures of every block drawn with its model
     blocks = {}
     for n in sorted(gd.blocks):     # render-checked models, placed in vanilla or not
         p = gd.props(n)

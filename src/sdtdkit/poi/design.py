@@ -335,7 +335,8 @@ def _facing(g: _Grid) -> tuple[dict, list]:
         usual = {n: fronts.off_floor(n) for n in sorted({c[3] for c in on_floor})}
         findings.append(dict(check="prop-on-floor", severity="warn",
                              message=f"{len(on_floor)} props stand on the floor that vanilla keeps off it: " +
-                                     "; ".join(f"{n} (on the floor in {v['floor']} of {v['n']} vanilla placements, usually "
+                                     "; ".join(f"{n} (on the floor in {v['floor']} of {v['n']} vanilla placements"
+                                               f"{' of its model' if v.get('pooled') else ''}, usually "
                                                f"{v['usual']})" for n, v in list(usual.items())[:6]) +
                                      ". A modular closet's garment bag hangs from its rail and sinks through the floor "
                                      "when the block is set on it. Put each one where vanilla does; furnish.face and "
@@ -549,7 +550,8 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     total_floor = int(floor.sum())
     return dict(floor_cells=total_floor, debris=int((floor & is_debris).sum()),
                 wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
-                loose_loot_inside=int((g.inside & is_loose).sum()), rooms=rooms,
+                loose_loot_inside=int((g.inside & is_loose).sum()),
+                quest_containers_inside=int((g.inside & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
                 _n=n_arr, _solid=solid)
 
 
@@ -942,7 +944,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                         away.append((x, y, z))
         elif tr["kind"] == "model" and DEBRIS.match(n) and g.traits(g.name(x, y - 1, z))["stair"]:
             on_stairs.append((x, y, z))
-        elif tr["kind"] == "model" and WALL_DECOR.match(n) and r < 4:
+        elif tr["kind"] == "model" and WALL_DECOR.match(n) and not n.startswith("pictureDesk") and r < 4:   # not a desk photo
             back = fronts.back_at(n, r)
             if back:
                 dx, dz = STEP[back]
@@ -1095,7 +1097,7 @@ def measure(cfg: Config, base: Path) -> dict:
     loose = d["loose_loot"]
     stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
-                 loose_loot=loose, loose_loot_inside=d["loose_loot_inside"], loose_loot_per_100_floor=round(100 * loose / fl, 1),
+                 loose_loot=loose, loose_loot_inside=d["loose_loot_inside"], quest_containers_inside=d["quest_containers_inside"], loose_loot_per_100_floor=round(100 * loose / fl, 1),
                  **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats, **w_stats, **k_stats)
     from . import catalog
     det = catalog.detail(cfg, base)
@@ -1251,7 +1253,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
         s.update(quest_containers=len(quest), quest_containers_by_stash=len(near))
         if len(quest) >= 2 and len(near) > len(quest) / 2:
             findings.append(dict(check="quest-loot-at-stash", severity="warn",
-                                 message=f"{len(near)} of the {len(quest)} {QUEST_LOOT} blocks stand within {BY_STASH} cells "
+                                 message=f"{len(near)} of the {len(quest)} {QUEST_LOOT} blocks stand within {BY_STASH} cells (one up or down counting as four) "
                                          "of the loot room's containers or a hero chest. Vanilla spreads them through the building (tier "
                                          "1-3: one in ten stands that near, and 4 of 342 POIs have over half of them there): one is the "
                                          "fetch satchel when a quest picks it and the rest turn into purses, backpacks and "
@@ -1298,10 +1300,12 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
             findings.append(dict(check=f"low-{k}", severity="warn",
                                  message=f"{label}: {s.get(k)} against a vanilla tier {t} band of {b['p25']}-{b['p75']} "
                                          f"(median {b['median']}). Add {hint}."))
-    if s["floor_cells"] >= 100 and not s["loose_loot_inside"]:     # the figure above counts the yard and porch too
+    # the figure above counts the yard and porch too
+    if s["floor_cells"] >= 100 and not s["loose_loot_inside"] and not s["quest_containers_inside"]:
         findings.append(dict(check="no-loose-loot-indoors", severity="warn",
-                             message=f"Nothing to search lies about indoors ({s['loose_loot']} on the whole lot): the "
-                                     "rooms have furniture and the stash and nothing else. 29 of 345 vanilla tier 1-3 "
+                             message=f"Nothing to search lies about indoors ({s['loose_loot']} on the whole lot), and no "
+                                     f"{QUEST_LOOT} stands there either: the rooms have furniture and the stash and "
+                                     "nothing else. 4 of 345 vanilla tier 1-3 "
                                      "POIs with this much floor have none indoors. furnish.dress_room puts some in each "
                                      "room (furnish.LOOSE_LOOT / HOUSE_LOOT)."))
     rb = band.get("room_dressing_per_100_floor") or {}

@@ -282,8 +282,9 @@ def _not_on_floor(b, x, y, z, name):
     if (v and solid(b, x, y - 1, z)
             and any(standable(b, x + dx, y, z + dz) and solid(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())
             and not any(standable(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
-        raise ValueError(f"{name} at {(x, y, z)} would stand on the floor, where vanilla has it in {v['floor']} of "
-                         f"{v['n']} placements (usually {v['usual']}): put it higher")
+        raise ValueError(f"{name} at {(x, y, z)} would stand on the floor, where vanilla has "
+                         f"{'the blocks with its model' if v.get('pooled') else 'it'} in {v['floor']} of {v['n']} "
+                         f"placements (usually {v['usual']}): put it higher")
 
 
 def face(b, x, y, z, name, toward, tex=0):
@@ -579,7 +580,7 @@ def tidy(b, toward=None, barricaded=()):
             continue
         if n.startswith(FLOOR_DECOR) and not clear_of_steps(b, x, y, z):
             junk.append((x, y, z))
-        elif n.startswith(HANGINGS) and b.rot(x, y, z) < 4:
+        elif n.startswith(HANGINGS) and not n.startswith("pictureDesk") and b.rot(x, y, z) < 4:    # not a desk photo
             back = fronts.back_at(n, b.rot(x, y, z))
             if not back:
                 continue
@@ -686,8 +687,11 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=5, clock_s
     left = max(1, round(len(cells) * loot_rate)) if loot_rate else 0     # last: the junk and hangings come out as before
     for x, z in cells[junk:]:
         if left and out_of_the_way(b, x, y, z):           # some of it can't be walked through; judged as each lands
-            b.put(x, y, z, rng.choice(loot), rng.randrange(4))
-            left -= 1
+            try:
+                b.put(x, y, z, rng.choice(loot), rng.randrange(4))
+                left -= 1
+            except ValueError:                             # a two-cell container with no room for its other half
+                pass
 
 
 # ---- route walker --------------------------------------------------------------------------------

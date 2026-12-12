@@ -107,7 +107,7 @@ blocks only (no sleeper volumes or triggers) and keeps cells that are already ta
 **Built wrong, found by walking** (`poi design` flags each; vanilla tier 3 trips them in about 5 POIs of 106):
 `rail-across-walkway`, `wreck-facing-away`, `debris-on-stairs`, `hanging-over-door`, `loot-volume-wider-than-room`,
 `hanging-beside-opening` (over a third of the hangings), `hanging-off-wall` (a picture across a built-in bookshelf
-or out from the hollow side of a half wall; 29 of 387 vanilla tier 1-3 POIs have one), `prop-on-floor` (a prop vanilla hangs,
+or out from the hollow side of a half wall; 18 of 387 vanilla tier 1-3 POIs have one), `prop-on-floor` (a prop vanilla hangs,
 set on the floor: a modular closet's garment bag sinks through it; 8 of 387), `quest-loot-at-stash` (4 of 387), `window-frame-cut-short` (a side strip that stops where crown moulding or a
 cupboard holds the next cell up the window; 10 of 387), and
 `multiblock-overlaps` (an error: 13 of 1,105 vanilla POIs, where truck parts and rubble ramps are laid over each
@@ -168,7 +168,7 @@ then tons". Vanilla spreads two kinds of container through the rooms, and the fi
 
 - `cntQuestRandomLootHelper`, about 5 a POI at tier 1-2 and 7 at tier 3. One becomes the fetch satchel when a
   quest picks it; the rest turn into purses, backpacks and small piles. Nine in ten stand away from the stash
-  (more than 6 cells from the loot room's containers and any hero chest) and only 4 of 342 vanilla POIs have over half of theirs
+  (more than 6 cells from the loot room's containers and any hero chest, a cell up or down counting as four) and only 4 of 342 vanilla POIs have over half of theirs
   beside it. Set them a room apart, on the route and in its dead ends; `poi design` reports
   `quest-loot-at-stash`.
 - Things lying about that can be searched: `cntTrashPile01-09`, `cntBagsRandomLootHelper`,
@@ -177,7 +177,8 @@ then tons". Vanilla spreads two kinds of container through the rooms, and the fi
   about half of them indoors and the rest in the yard, on the porch and in the garage.
   `furnish.dress_room` puts some in every room (`loot=f.HOUSE_LOOT` in a house; kept out of doorways and
   one-wide aisles, since some can't be walked through). `poi design` reports `low-loose_loot_per_100_floor` for
-  the whole lot and `no-loose-loot-indoors` when the rooms have none (29 of 345 vanilla POIs).
+  the whole lot and `no-loose-loot-indoors` when the rooms have none and no quest container either (4 of 345
+  vanilla POIs).
 
 Furniture alone doesn't do it: most `...RandomLootHelper` furniture comes up open and empty some of the time (a
 modular closet 60%). The loot room itself stays small: the hero chest and 3-5 stash piles at tier 1.
