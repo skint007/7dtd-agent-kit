@@ -455,3 +455,20 @@ def test_review_round_one_cases(kit, tmp_path):
         for x in range(4, 9):
             b.put(x, y, z, "theaterSeatDownFullRed", r)
     assert "theater-seat-outside-rows" not in _findings(cfg, b, tmp_path, "stepped")
+
+
+def test_review_round_two_cases(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import fronts
+    b = _room(Builder, paint)
+    r = fronts.rot_facing("chairCampingRandomHelper", "north")
+    b.put(5, 1, 5, "chairCampingRandomHelper", r)
+    b.put(5, 1, 6, "chairCampingRandomHelper", r)
+    assert "chair-behind-chair" in _findings(cfg, b, tmp_path, "camping")
+    b = _room(Builder, paint)
+    with pytest.raises(ValueError):                    # a frameless bed in the open needs a wall behind it
+        f.face(b, 8, 1, 8, "bedNoFrameRandomHelperWhite", "north")
+    b = _room(Builder, paint)                          # a floor ramp beside a window is no roof
+    b.put(1, 1, 8, "concreteShapes:ramp", 1)
+    b.put(0, 2, 8, "woodShapes:window01", 1)
+    assert "roof-through-window" not in _findings(cfg, b, tmp_path, "ramp")

@@ -106,7 +106,7 @@ def closes(b, x, y, z, side):
     return shapes.covers(name, rot, side) >= 0.9
 
 
-BEDS = ("bed02", "bedMadeNoFrame", "bedMessyNoFrame")
+BEDS = ("bed02", "bedMadeNoFrame", "bedMessyNoFrame", "bedNoFrame")
 
 
 def bed_backed(b, cells, front):
@@ -338,9 +338,9 @@ def by_door(b, x, y, z):
             n = b.name(*parent)
             if n == "air":
                 continue
-            if not n.startswith("cnt") and b.game.props(n).get("BlockTag") == "Door":
-                if distance == 1 or (b.rot(*parent) % 2 == 0) == bool(dz):
-                    return True
+            door = not n.startswith("cnt") and (b.game.props(n).get("BlockTag") == "Door" or "oor" in n)
+            if door and (distance == 1 or (b.rot(*parent) % 2 == 0) == bool(dz)):
+                return True
     return False
 
 

@@ -278,8 +278,8 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
         if n == "piano" and (r := int(g.rot[z, y, x])) < 4 and (int(x), int(y), int(z)) not in g.parent:
             dx, dz = BACK[r]
             cells = [(int(x), int(y), int(z))] + [c for c, par in g.parent.items() if par == (int(x), int(y), int(z))]
-            if any(c[1] == y and (c[0] + dx, c[1], c[2] + dz) not in cells and g.passable(c[0] + dx, c[1], c[2] + dz)
-                   for c in cells):
+            if any(c[1] == y and (c[0] + dx, c[1], c[2] + dz) not in cells
+                   and g.traits(g.name(c[0] + dx, c[1], c[2] + dz))["kind"] not in ("solid", "terrain") for c in cells):
                 pianos.append((int(x), int(y), int(z)))
         if not AGAINST_WALL.match(n):
             continue
@@ -475,7 +475,7 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         if SEAT.search(n) and not NOT_SEAT.search(n):
             if KNOCKED.search(n):
                 continue              # fallen / folded chairs lie any way
-            if CHAIR.match(n) or n.startswith("chairFolding"):
+            if CHAIR.match(n) or n.startswith(("chairFolding", "chairCamping")):
                 chairs[x, y, z] = f
             tables = [s for s in SIDES if TABLE.search(g.name(x + STEP[s][0], y, z + STEP[s][1]) or "")]
             if len(tables) == 1:
@@ -501,13 +501,19 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         dx, dz = STEP[front]
         if chairs.get((x + dx, y, z + dz)) == front:
             tandem.append((x, y, z))
-    # Fixed audience seating usually has neighbours across the row and another row beyond a leg gap.
+    # Fixed audience seating stands in rows: a run of four or more across, or a shorter run with another row a
+    # few cells ahead or behind (raked and balcony rows sit a step or two higher, wider spaced).
     stray = []
     for (x, y, z), front in theater.items():
         dx, dz = STEP[front]
-        across = any(theater.get((x + i * dz, y, z - i * dx)) == front for i in (-1, 1))
-        rows = any(theater.get((x + i * dx, y + k, z + i * dz)) == front for i in (-3, -2, 2, 3) for k in (-1, 0, 1))
-        if not (across and rows):
+        run = 1
+        for k in (-1, 1):
+            i = 1
+            while theater.get((x + k * i * dz, y, z - k * i * dx)) == front:
+                run, i = run + 1, i + 1
+        rows = any(theater.get((x + i * dx, y + k, z + i * dz)) == front for i in (-5, -4, -3, -2, 2, 3, 4, 5)
+                   for k in (-2, -1, 0, 1, 2))
+        if not (run >= 4 or run >= 2 and rows):
             stray.append((x, y, z))
     stats.update(beds_off_wall=len(beds), chairs_in_tandem=len(tandem), theater_seats=len(theater),
                  theater_seats_outside_rows=len(stray), indoor_dirt_piles=len(soil))
@@ -601,16 +607,19 @@ def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             continue
         dx, dz = CLIMB[r]
         ahead, ahead_up = g.name(x + dx, y, z + dz), g.name(x + dx, y + 1, z + dz)
+        if thin and not g.traits(ahead)["stair"] and not g.traits(ahead_up)["stair"]:
+            # top of a fire-escape flight: the catwalk cell ahead and one up is where the player steps off
+            if not furnish.standable(view, x + dx, y + 1, z + dz):
+                walls.append((x, y, z))
         if not thin and not g.traits(ahead)["stair"] and not g.traits(ahead_up)["stair"]:
             # top step: the cell ahead at the same height should be the landing
-            if g.solid(x + dx, y, z + dz) and any(_full_block(g, x + dx, h, z + dz) or not g.passable(x + dx, h, z + dz)
-                                                  for h in (y + 1, y + 2)):
+            if g.solid(x + dx, y, z + dz) and not furnish.standable(view, x + dx, y + 1, z + dz):
                 # A wall ahead is fine if a player can turn onto a landing or another flight.
                 def side_exit(a, c):
                     if g.traits(g.name(a, y + 1, c))["stair"]:
-                        return True
+                        return g.passable(a, y + 2, c) and g.passable(a, y + 3, c)
                     return (g.solid(a, y, c) and not g.traits(g.name(a, y, c))["stair"]
-                            and g.passable(a, y + 1, c) and g.passable(a, y + 2, c))
+                            and furnish.standable(view, a, y + 1, c))
                 if not any(side_exit(x + k * dz, z - k * dx) for k in (-1, 1)):
                     walls.append((x, y, z))
             elif g.passable(x + dx, y, z + dz) and _full_block(g, x + dx, y + 1, z + dz):
@@ -1225,7 +1234,8 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         t, pr = g.traits(m), g.gd.props(m)
         collide = pr.get("Collide")
         armoire = m.startswith("cnt") and pr.get("BlockTag") == "Door"
-        return ((t["kind"] == "model" or m.startswith("cnt")) and (not t["door"] or armoire) and pr.get("Class") not in ("Sleeper", "Light")
+        return ((t["kind"] == "model" or m.startswith("cnt") or CHAIR.match(m)) and (not t["door"] or armoire)
+                and pr.get("Class") not in ("Sleeper", "Light")
                 and not DEBRIS.match(m) and not WALL_DECOR.match(m) and not m.startswith("rubble") and "Rail" not in m
                 and (collide is None or "movement" in collide))
 
@@ -1266,7 +1276,8 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         r = int(g.rot[z, y, x])
         key = n.split(":")[-1]
         tr = g.traits(n)
-        if (g.inside[z, y, x] and key.startswith(("wedge", "ramp", "gable"))
+        if (g.inside[z, y, x] and key.startswith(("wedge", "ramp", "gable")) and y + 1 < g.sy
+                and not (g.inside[z, y + 1, x] and g.passable(x, y + 1, z))      # a ramp on a floor has room above it
                 and any("window" in g.name(x + dx, y, z + dz).lower() for dx, dz in STEP.values())):
             roof_at_window.append((x, y, z))
         if r < 4 and key in ("bars", "barsCentered", "fence", "fenceCentered", "fencePicketFull"):
@@ -1284,7 +1295,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             wide_x, wide_z = len({c[0] for c in floor}) > 1, len({c[2] for c in floor}) > 1
             along_x = wide_x or not wide_z and ((shut(1, 0) and shut(-1, 0)) or not (shut(0, 1) and shut(0, -1)) and r % 2 == 0)
             sides = ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0))
-            if any(furniture(g.name(cx + dx, cy, cz + dz)) and roomy(cx + dx, cy, cz + dz)
+            if any(any(furniture(g.name(cx + dx, cy + h, cz + dz)) for h in (0, 1)) and roomy(cx + dx, cy, cz + dz)
                    for dx, dz in sides for cx, cy, cz in floor):
                 blocked.append((x, y, z))
             elif any(g.passable(cx + dx, cy, cz + dz) and any(furniture(g.name(cx + 2 * dx, cy + h, cz + 2 * dz)) for h in (0, 1))
@@ -1556,7 +1567,8 @@ def _room_sizes(rooms: list) -> dict:
     if len(big) < SAME_ROOM_MIN_ROOMS:
         return dict(rooms=len(big), distinct=len(dims), size=None, share=0)
     size, n = dims.most_common(1)[0]
-    return dict(rooms=len(big), distinct=len(dims), size=size, share=round(100 * n / len(big)), over=n * 100 > SAME_ROOM_MAX_PCT * len(big))
+    share = 100 * n / len(big)
+    return dict(rooms=len(big), distinct=len(dims), size=size, share=round(share, 1), over=share > SAME_ROOM_MAX_PCT)
 
 
 def measure(cfg: Config, base: Path) -> dict:
