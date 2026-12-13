@@ -197,12 +197,26 @@ unusual building is fine; several mean the detail pass was skipped.
 
 ## Flow
 
-Vanilla POIs are a route, not a floor plan. Players expect:
+Sketch where the player goes and what they can see from each entrance. Use the building's purpose.
+A waiting hall can give a clear view of several gates. A hotel corridor can pass bedroom doors on the
+way to a stair. A chapel can have a single long aisle. Make the way back out short where possible.
 
-- **One way through**, room after room, ending at the loot room, with a way back out (a drop, a ladder to the
-  roof and a fire escape down).
-- **A door that only opens from somewhere else**: the route meets a locked door, and the key rack or switch that
-  opens it is in a side room or at the end of a detour (below).
+For a batch, draw each plan before sharing code. Reuse furniture and construction helpers. Give each
+building its own room sizes, circulation and changes in elevation. Compare cutaways side by side, including
+successive floors. Hide the names and furniture. If the same sequence of forks, stair flights and locked
+doors would take the player through several plans, change the plans. Moving a few doors or rotating the
+whole building leaves the same decisions in the same order.
+
+Start from the real building, not from a grid. Look up what that kind of place holds and how its
+rooms connect (a data center is a windowless box: one tall hall of rack rows ringed by UPS, switchgear and a
+loading dock, behind a guard gate and a two-door mantrap; a parcel hub is a long shed with truck docks down
+one side). Size each room for its job: a big open floor, a long corridor, small closets. A plan stamped from
+one repeated cell (every room 8x8) looks the same on every floor and in every POI of a pack, however it is
+dressed; `poi design` flags `repeated-room-size` when more than 60% of the rooms share one footprint
+(vanilla never does with 4 or more rooms, and always has at least 3 sizes).
+
+Other ways to vary the route
+
 - **Dead ends**: side rooms and collapsed corridors that hold loot and sleepers, so not every door is progress.
 - **Smashed walls** instead of some doors: a ragged hole (`furnish.broken_wall`) with rubble on both sides.
 - **A detour outside**: the obvious door is choked with rubble from a fallen ceiling; the way on is out a
@@ -259,10 +273,11 @@ The loot room fits the building. Vanilla tier 3: only 15 of 106 POIs have a vaul
 the loot in a steel-walled room (army camps, bunkers, a bank). Everywhere else the loot room is built from the
 building's own walls and is hidden by how you get to it:
 
-- behind a locked door whose key rack or switch is elsewhere (the most common closed loot room);
 - a back office, storeroom, staff room or manager's office off the last room of the route;
 - an attic or cellar reached by a hatch or ladder, or a room you only reach by dropping through a floor;
 - a room behind a breakable wall or a false bookcase, with the boss sleepers inside.
+
+A locked door is optional. A normal staff door can lead to the final fight.
 
 **The loot room's sleepers wake when you walk in, not before.** A sleeper volume wakes when a player steps into
 its box or makes a noise inside it (a shot, a broken block), wherever its sleepers lie. So the box is the room:
@@ -320,10 +335,25 @@ cluster has a vault door or is mostly steel and the POI's tags don't call for it
 
 ## Gated doors (key racks, switches)
 
-Vanilla gates a door in about half of its tier 2-4 POIs (49 of 106 at tier 3): the door is locked (block meta 4)
-and a source elsewhere fires it with `Unlock` set, which unlocks it and swings it open. Sources: `keyRackWood01`
-(houses, old buildings), `keyRackBoxMetal01` (shops, offices, commercial), `powerSwitch01/02` (industrial, also
-rolling gates and lights). The median distance between source and door is 10 blocks (p25 4, p75 18).
+Start without a switch. Add one if it opens a useful shortcut back outside or changes how the player
+gets around the building. One control can open a whole loading bay. Avoid stopping the player to hunt for
+a key every few rooms.
+
+These counts come from all 475 V3.5 b16 vanilla Clear POIs at tiers 1 to 5. Count each distinct key
+rack, switch or button that fires an unlock channel heard by a door once, even if several doors listen.
+Ignore lights and sleeper triggers. Wiring alone does not tell us whether the door is an exit.
+
+| Tier | POIs | No controls | One control | Median | 90th percentile |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 143 | 106 | 33 | 0 | 1 |
+| 2 | 136 | 84 | 47 | 0 | 1 |
+| 3 | 106 | 57 | 36 | 0 | 2 |
+| 4 | 65 | 35 | 20 | 0 | 2 |
+| 5 | 25 | 4 | 5 | 2 | 5 |
+
+`poi design` reports `door_controls` separately from `gated_doors`. Above the 90th percentile it suggests
+reviewing the route. These numbers are a reference, never a quota. Use a wooden rack in a house, a metal
+key box in an office or a power switch on an industrial floor.
 
 - Use `furnish.gated_door(b, door, source, back, index)`: it locks the door, mounts the source (eye height,
   back to a wall) and writes both trigger records. Give each gate its own channel (1-255), apart from false
@@ -335,7 +365,7 @@ rolling gates and lights). The median distance between source and door is 10 blo
   stands within reach of the source and can see it (not through a wall). Also walk with the source's room
   `off_limits` and check the gated room is out of reach.
 - `poi design` reports `trigger-unwired` (a channel nobody fires or hears), `gate-key-behind-its-door`, and
-  `no-gated-door` (info) when there is none.
+  `many-door-controls` (info) for unusually frequent stops.
 
 ## Which way props face
 
@@ -381,6 +411,34 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
 
 ### Room layout
 
+Reserve a path through each room before placing furniture. Leave the first two walking cells on both
+sides of a door clear, including headroom and the other halves of large props. Check the entire approach
+from the previous opening. A route search can climb onto a counter. Use `furnish.by_door` for furniture
+and `dress_room(..., keep_clear=aisle)` with a set of (x, z) pairs for open thresholds and aisles.
+Review `door-approach-crowded` after the last pass.
+
+Place an upright piano flush against a wall with `furnish.back_to`. Check both halves have backing and
+leave room for the bench in front. Review `piano-off-wall` for deliberate stage placements.
+
+Choose furniture for the room's job. When building a pack, compare the furnished rooms side by side.
+A projection booth needs a work seat. A hotel lounge could have armchairs around a low table. Repeating
+the same seats in both rooms makes them feel alike even when their walls differ.
+
+- For indoor crops put `farmPlotBlockRaised` on the floor and the plant one block above. Use a potted
+  plant such as `plantHousePottedWhite` for decoration. Keep terrain dirt in the ground. Check
+  `indoor-crop-on-dirt` for exposed soil sitting on a finished floor.
+- Put the whole headboard against a wall. For example, `furnish.back_to(b, x, y, z, "bed02RandomHelper", "north")`
+  needs backing at both x and x - 1 on z + 1. Leave a usable side and space at the foot. Both `face` and
+  `back_to` check the rotated footprint. Review `bed-off-wall` after editing walls. A clinical bed can
+  stand clear for access on both sides.
+- Give seats a purpose and leave legroom. Turn them toward a table, instrument or speaker. Check
+  `chair-behind-chair` for a seat facing straight into the next one's back. Break up repeated groups
+  with an empty spot, a pulled-out chair or an occasional `woodChair1Broken`. Check fallen props for
+  a larger footprint and keep them out of aisles.
+- Reserve fixed `theaterSeat` blocks for an audience facing a stage or screen. Check the sightline
+  from a back row. Review `theater-seat-outside-rows` for isolated seats or widely spaced groups.
+  The check can recognize rows but cannot tell what the audience is watching.
+
 Leave enough space to use the furniture. Check each room from its doorway and at standing height after
 the last dressing pass. Run `poi design` on the saved prefab, since a bar added late can block a fridge
 that had a clear aisle when placed.
@@ -413,6 +471,10 @@ Check `exposed-toilets`, `stall-gap` and `stall-cube-divider` on hand-built bath
 door and look down the row from both ends for missing panels.
 
 ## Stairs and walkways
+
+Run the long side flush against a wall where it fits. At a west wall at x=0, a northbound flight
+can start at x=1 with a rail on its right. Reserve space at the foot and on the landing across the
+full width. Keep two cells of headroom. A side landing or turn is fine. Check `stair-top-blocked`.
 
 - Leave one cell of approach with two clear cells of height across the full width. `stair_flight`
   checks this before making a cut. Check again after furnishing with `poi design`.
@@ -492,6 +554,11 @@ or pilaster the bands stack like plates. Paint columns with `76 concrete_wall`, 
 sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on-column`.
 
 ## Outside
+
+Mark occupied rooms with `Builder.mark_inside` before calling `details.gable_roof`. It skips those
+cells. At different roof heights, stop the low roof at the taller wall. Avoid glazing where a slope
+meets the wall. Check `roof-through-window` and inspect both sides of each join in a cutaway at
+window height.
 
 No vanilla building is pristine. Tier 3 medians: ~32% of window cells broken or boarded (p25 15%), 1.5% of the
 outside surface made of destroyed or broken shapes (downtown and commercial lots run higher, p75 4.3%), ~30

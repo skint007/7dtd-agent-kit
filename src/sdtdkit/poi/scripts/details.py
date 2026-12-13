@@ -293,8 +293,9 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
     rampInclineFiller); False fills the roof solid. tex: paint, e.g. paint(66) asphalt shingles or paint(47) clay tiles,
     vanilla's two usual house roofs. ends: a material to close the two gable ends with ("woodShapes"), `inset`
     cells in from the roof's ends (the overhang); the end walls follow the slope with the same wedges, painted
-    ends_tex with the roof's paint on top. None leaves the ends open. Only fills empty cells; returns the ridge
-    height."""
+    ends_tex with the roof's paint on top. None leaves the ends open. Mark adjacent rooms with
+    Builder.mark_inside first. The roof skips their interior even where an overhang extends through a wall.
+    Only fills empty cells. Returns the ridge height."""
     spec = PITCH[pitch]
     along_x = ridge == "x"
     a0, a1 = (z0, z1) if along_x else (x0, x1)             # across the ridge
@@ -314,7 +315,7 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
 
     def put(a, r, yy, name, rot, paint_):
         c = (r, yy, a) if along_x else (a, yy, r)
-        if b.inb(*c) and b.is_air(*c):
+        if b.inb(*c) and b.is_air(*c) and not b.inside[c[2], yy, c[0]]:
             b.put(*c, name, rot, paint_)
 
     top = y

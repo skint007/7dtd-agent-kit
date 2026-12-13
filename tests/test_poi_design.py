@@ -410,3 +410,17 @@ def test_tier1_house_walk(kit, tmp_path):
     loose = [(x, z) for x in range(1, 15) for z in range(1, 15) if e.name(x, 1, z) in f.LOOSE_LOOT]
     assert len(loose) >= 20 and (8, 1) not in loose                               # never in front of the door
     assert (8, 1, 1) in f.walk(e, (8, 1, 14))                                     # and the door can still be reached
+
+
+def test_rooms_all_one_size_are_flagged():
+    from sdtdkit.poi.design import SAME_ROOM_MAX_PCT, _room_sizes
+
+    def room(w, d, floor=None):
+        return dict(x=(0, w - 1), z=(0, d - 1), floor=floor or w * d)
+
+    grid = _room_sizes([room(8, 8) for _ in range(6)] + [room(8, 8, 40)])
+    assert grid["share"] == 100 and grid["size"] == (8, 8) and grid["distinct"] == 1
+    varied = _room_sizes([room(8, 8), room(8, 8), room(12, 30), room(4, 5), room(5, 4), room(3, 20)])
+    assert varied["share"] <= SAME_ROOM_MAX_PCT and varied["distinct"] == 4
+    assert _room_sizes([room(8, 8)] * 3)["share"] == 0            # too few rooms to judge
+    assert _room_sizes([room(8, 8)] * 4 + [room(2, 3)])["rooms"] == 4   # closets under 16 cells don't count
