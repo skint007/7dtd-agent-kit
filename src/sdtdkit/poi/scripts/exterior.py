@@ -107,6 +107,7 @@ def sidewalk(b, start, facing, width, depth=3, *, rounded=True):
     pieces = []
     for x in range(width):
         for z in range(depth):
+            _clearance(b, start, facing, x, z)
             if rounded and x in (0, width - 1):
                 if z == 0:
                     pieces.append((x, -1, z, ROUND, 2 if x == 0 else 1, CURB))

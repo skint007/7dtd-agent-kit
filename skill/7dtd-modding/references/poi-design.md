@@ -85,7 +85,7 @@ exterior.parking_row(b, (4, 2, 10), "north", spaces=3, accessible=[2], weatherin
   of a crooked or broken one. Place cars and debris last.
 - The entrance adds a curb cell on each side of the clear brick width. Use `bollards=False` to omit the posts
   or `rounded=False` on a sidewalk for a straight curb. The helpers can pave level terrain or empty cells.
-  Leave two cells of headroom over the brick path and parking row. The helpers check clearance and
+  Leave two cells of headroom over the sidewalk, brick path and parking row. The helpers check clearance and
   the other half of every stop before writing.
 
 Set `YOffset` to minus the number of ground layers. With a negative offset, `Builder.save` sets exposed

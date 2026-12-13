@@ -612,15 +612,16 @@ def _ground_findings(g: _Grid) -> list:
     from .scripts import terrain
 
     y = terrain.ground_layer(g.yoffset, g.sy)
-    if y is None:
-        return []
     findings = []
     edges = terrain.unblended(g.raw, g.density, g.nim, g.inside, g.gd, y, g.water)
     if edges:
         findings.append(dict(check="terrain-gap", severity="warn", cells=edges[:20],
                              message=f"{len(edges)} paving cells meet flat terrain at air density. The terrain "
                                      "can dip away from the edge. Run `poi edit blend-terrain <src> <out>`."))
-    stripes = _raised_stripes(g, y)
+    # Asphalt parking can be on a deck or in a part without a ground offset.
+    asphalt = [i for i, name in g.nim.items() if name == "terrAsphalt"]
+    levels = g.np.flatnonzero(g.np.isin(g.type[:, :-1, :], asphalt).any(axis=(0, 2)))
+    stripes = [cell for level in levels for cell in _raised_stripes(g, int(level))]
     if stripes:
         findings.append(dict(check="raised-parking-stripes", severity="warn", cells=stripes[:20],
                              message=f"{len(stripes)} raised plates form parallel lines on asphalt. For parking "

@@ -56,8 +56,12 @@ def unblended(blocks, density, names, inside, game, y, water=None):
         for left, right in zip(street, street[1:]):
             if right > left + 1 and path[left + 1:right].all():
                 edge[side][left + 1:right] = True
-    # One paving cell can touch both a level street and a bank. Its density shapes both.
+    # One paving cell can touch both a level street and a bank. Its density shapes
+    # the mesh above and below grade, including a shoulder one layer down.
     slope = ground_terrain & ((density[:, y, :] != -128) | (density[:, y + 1, :] != 127))
+    if y > 0:
+        lower = np.isin(blocks[:, y - 1, :] & 0xffff, terrain)
+        slope |= lower & (np.isin(ids, list(open_ids)) | (density[:, y - 1, :] != -128))
     edge &= (density[:, y, :] == 127) & ~adjacent(slope)
     return [(int(x), y, int(z)) for z, x in np.argwhere(edge)]
 
