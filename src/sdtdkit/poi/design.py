@@ -345,6 +345,12 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                     if not any(partition(*cell, along_x=bool(dx)) for cell in between):
                         exposed.update(((x, y, z), other))
                     cubes.update(cell for cell in between if cube_divider(*cell, dz, -dx))
+                    # A missing door can leave a hole between a shared panel and its front post.
+                    for a, _, c in between:
+                        if (g.name(a, y, c) == "bathroomStallWall"
+                                and g.name(a + 2 * dx, y, c + 2 * dz).startswith("bathroomStallSupport")
+                                and not partition(a + dx, y, c + dz, along_x=bool(dx))):
+                            gaps.add((a + dx, y, c + dz))
                 break
             between.append(other)
 
