@@ -37,8 +37,8 @@ its in-world name, and `Config/rwgmixer.xml` for spawn counts. `poi lint <mod>` 
 
 ## Edit passes
 
-`7dtd-kit poi edit <pass> <src> <out-base>`; each reads one prefab and writes another, copying the files it
-doesn't change:
+`7dtd-kit poi edit <pass> <src> <out-base>`; use a fresh output base for each pass. If any output file already
+exists, the kit stops before writing. It copies unchanged files, including sign libraries, to the new base.
 
 - `strip-sleepers`: sleeper blocks, sleeper volumes, trigger volumes that only wake them, clear/infested tags.
 - `remove-traps`: everything filed under SC_traps (mines, spikes removed; fake doors and plates swapped for the

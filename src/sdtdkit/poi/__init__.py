@@ -38,13 +38,19 @@ def edit(cfg: Config, operation: str, src: str, out: str, extra: list[str] | Non
         raise PrefabError(f"Unknown edit {operation!r}. Choose from: {', '.join(EDIT_PASSES)}")
     base = find(cfg, src)
     out_base = Path(out).expanduser()
+    # Some passes only write the TTS. Never leave it paired with a previous output's ID map.
+    sidecars = (".xml", ".blocks.nim", ".ins", ".mesh", ".jpg", "_signs.xml")
+    for ext in (".tts", *sidecars):
+        dest = out_base.with_name(out_base.name + ext)
+        if os.path.lexists(dest):
+            raise PrefabError(f"{dest} already exists. Choose a fresh output base for each edit.")
     out_base.parent.mkdir(parents=True, exist_ok=True)
     script = SCRIPTS / EDIT_PASSES[operation][0]
     p = subprocess.run([sys.executable, "-I", str(script), str(base), str(out_base), *(extra or [])],
                        capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
     # Passes that only rewrite the .tts leave the other files to the caller; copy them forward if missing.
     copied = []
-    for ext in (".xml", ".blocks.nim", ".ins", ".mesh", ".jpg"):
+    for ext in sidecars:
         s, d = base.with_name(base.name + ext), out_base.with_name(out_base.name + ext)
         if p.returncode == 0 and s.is_file() and not d.exists():
             shutil.copy2(s, d)
@@ -170,7 +176,7 @@ def _register():
 
     @tool
     def poi_edit(operation: str, src: str, out: str, extra_args: list[str] | None = None) -> dict:
-        """Run an edit pass from prefab <src> to <out> base path: strip-sleepers, unlock-doors, remove-traps,
+        """Run an edit pass from prefab <src> to a fresh <out> base path: strip-sleepers, unlock-doors, remove-traps,
         remove-loot, blend-terrain, weather (extra_args e.g. ['--amount', '1.5'])."""
         return edit(_cfg(), operation, src, out, extra_args)
 
