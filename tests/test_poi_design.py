@@ -210,7 +210,9 @@ def test_walkthrough_mistakes_are_flagged(kit, tmp_path):
     # a two-wide board with its second half across the door, whichever way that half extends
     x = next(x for x in (4, 6) if (5, 2, 1) in f.covered_cells(b, x, 2, 1, "signBulletinBoard01", turn))
     b.put(x, 2, 1, "signBulletinBoard01", turn)
+    b.put(12, 4, 6, "rubblePileBricksSmall")                # landing above the top step
     found = _findings(cfg, b, tmp_path, "mistakes")
+    assert (12, 4, 6) in found["debris-on-stairs"]["cells"]
     assert {"rail-across-walkway", "wreck-facing-away", "debris-on-stairs", "hanging-over-door"} <= set(found)
     assert len(found["rail-across-walkway"]["cells"]) == 5
     good = _room(Builder, paint, sx=16, sz=16, sy=12)
@@ -219,6 +221,9 @@ def test_walkthrough_mistakes_are_flagged(kit, tmp_path):
     for z in (7, 13):
         for y in (1, 2):
             f.put_wreck(good, 8, y, z, "brickShapes:brickDestroyed03")
+    good.clear(5, 1, 0, 5, 2, 0)
+    good.put(5, 1, 0, "interiorDoorOldBrown")
+    good.put(5, 2, 1, "signExitFrameMount", fronts.rot_back_to("signExitFrameMount", "south"))
     clean = _findings(cfg, good, tmp_path, "fixed")
     assert not {"rail-across-walkway", "wreck-facing-away", "debris-on-stairs", "hanging-over-door"} & set(clean)
 

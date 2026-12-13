@@ -8,7 +8,7 @@ Layout follows Prefab.readBlockData / writeBlockData in Assembly-CSharp (v3.4):
   uint16 damage[n]
   bitstream(textures set) + int64 per set bit
   bitstream(water set)    + uint16 mass per set bit   (WaterValue)
-  tile entities, trigger data (kept as an opaque tail)
+  tile entities, trigger data (opaque except for targeted edits)
 """
 import struct
 import numpy as np
@@ -44,19 +44,24 @@ def read_nim(path):
     return version, mapping
 
 
+# TileEntityComposite stores the block ID again, and TEFeatureCanvas stores the sign library and GUID.
+CANVAS = 0xC873F08D  # GetStableHashCode("TEFeatureCanvas")
+
+
+def encode_string(text):
+    raw = text.encode("utf-8")
+    n = len(raw)
+    prefix = bytearray()
+    while n >= 128:
+        prefix.append((n & 127) | 128)
+        n >>= 7
+    return bytes(prefix) + bytes([n]) + raw
+
+
 def write_nim(path, version, mapping):
     out = bytearray(struct.pack("<ii", version, len(mapping)))
     for bid, name in mapping.items():
-        raw = name.encode("utf-8")
-        out += struct.pack("<i", bid)
-        n = len(raw)
-        while True:
-            b = n & 0x7F
-            n >>= 7
-            out.append(b | (0x80 if n else 0))
-            if not n:
-                break
-        out += raw
+        out += struct.pack("<i", bid) + encode_string(name)
     open(path, "wb").write(out)
 
 
@@ -122,6 +127,51 @@ class Prefab:
         # SimpleBitStream.Write: full bytes, plus a last partial byte only when bits remain.
         raw = np.packbits(flags.astype("u1"), bitorder="little")
         return struct.pack("<i", raw.size) + raw.tobytes()
+
+    def canvas_records(self):
+        """Yield the position, record and feature offsets, and TEFeatureCanvas payload for each canvas."""
+        if self.version < 19 or not self.tail:
+            return
+        marker = struct.pack("<BI", 1, CANVAS)
+        pos = 2
+        for _ in range(struct.unpack_from("<h", self.tail)[0]):
+            start = pos
+            length, kind = struct.unpack_from("<hB", self.tail, pos)
+            pos += 3 + length
+            if kind != 25:  # TileEntityComposite
+                continue
+            # Signs, decals and flags all save a single canvas feature after a variable-length owner.
+            # Match the feature count, type and size instead of guessing from the block name.
+            match = self.tail.find(marker, start + 3, pos)
+            if match < 0:
+                continue
+            feature = match + 1
+            if feature + 8 > pos or feature + 4 + struct.unpack_from("<I", self.tail, feature + 4)[0] != pos:
+                continue
+            cell = struct.unpack_from("<iii", self.tail, start + 5)
+            payload = self.tail[feature + 8:pos]
+            version = struct.unpack_from("<H", self.tail, start + 3)[0]
+            if version < 18:  # older features used their tile entity's version, without a local prefix
+                payload = struct.pack("<H", version) + payload
+            yield cell, start, feature, payload
+
+    def rename_sign_library(self, old, new):
+        """Retarget local canvases after an edit. Keep every unrelated byte of the source file."""
+        before, after = encode_string(old), encode_string(new)
+        delta = len(after) - len(before)
+        tail = bytearray(self.tail)
+        for _, start, feature, payload in reversed(list(self.canvas_records())):
+            if not payload[2:].startswith(before):
+                continue
+            # Tile entity versions have different headers. All three lengths include the library name.
+            version = struct.unpack_from("<H", tail, start + 3)[0]
+            header = start + 25 + (4 if version <= 18 else 0) + (2 if version >= 18 else 0)
+            library = feature + 8 + (2 if version >= 18 else 0)
+            for fmt, offset in (("<h", start), ("<I", header), ("<I", feature + 4)):
+                size = struct.unpack_from(fmt, tail, offset)[0]
+                struct.pack_into(fmt, tail, offset, size + delta)
+            tail[library:library + len(before)] = after
+        return self.raw[:len(self.raw) - len(self.tail)] + tail
 
     def tobytes(self):
         assert self.version >= 17, f"a version {self.version} prefab is read-only here (the game re-saves it as 19)"

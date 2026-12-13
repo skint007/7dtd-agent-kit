@@ -167,7 +167,7 @@ def faces(name, rot=0):
     k = (key(name), rot)
     if k not in _FACES:
         v = info(name)
-        ends = v.get("ends") or ([0xFFFF] * 6 if (v.get("vol") or 0) >= 0.98 else [0] * 6)
+        ends = v.get("ends") or ([0xFFFF] * 6 if min(v["cover"]) == 1 else [0] * 6)
         out = {side: set() for side in VEC}
         for f, (axis, at) in enumerate(((1, 8), (1, 0), (2, 8), (0, 0), (2, 0), (0, 8))):
             u, w = [a for a in range(3) if a != axis]
@@ -238,6 +238,8 @@ def turn(rot, quarter_turns):
     """The rotation a block ends up with when the thing it belongs to is turned clockwise (seen from above) by
     quarter turns: what Builder.stamp applies to every block of a part."""
     k = quarter_turns % 4
+    if rot >= 28:  # decoration data, outside the 24 orthogonal and four diagonal rotations
+        return rot
     if rot >= 24:
         return 24 + (rot - 24 + k) % 4
     return _INDEX[(ROT[k] @ ROT[rot]).tobytes()]

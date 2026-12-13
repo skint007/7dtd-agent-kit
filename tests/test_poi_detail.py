@@ -85,7 +85,7 @@ def test_rot_toward_matches_vanilla(kit):
 
 def test_turn_composes(kit):
     s = kit[4]
-    for r in range(28):
+    for r in range(32):
         assert s.turn(r, 0) == r and s.turn(s.turn(s.turn(s.turn(r, 1), 1), 1), 1) == r
         assert s.turn(s.turn(r, 1), 2) == s.turn(r, 3)
     assert [s.turn(r, 1) for r in range(4)] == [1, 2, 3, 0]
@@ -165,6 +165,9 @@ def test_detail_reads_the_parts_of_a_building(kit, tmp_path):
     assert plain["wall_in_base_shaped_pct"] == 0 and plain["wall_in_top_shaped_pct"] < 10     # two window cells
     assert plain["wall_out_top_shaped_pct"] == 0 and plain["roof_shaped_pct"] == 0
     assert plain["windows"] == 4 and plain["windows_framed_pct"] == 0 and len(plain["_bare"]["windows"]) == 4
+    b.fill(2, 2, 0, 10, 2, 0, "woodShapes:plateTrimSplit")
+    assert _detail(cfg, b, tmp_path, "course")["windows_framed_pct"] == 0
+    b.clear(2, 2, 0, 10, 2, 0)
     d.window_trim(b, (5, 3, 1), (6, 4, 1), "south")
     d.baseboard(b, 2, 11, 2, 9, 2)
     d.crown(b, 2, 11, 2, 9, 4)
@@ -240,6 +243,7 @@ def test_wreckage_fits_what_it_touches(kit):
     cfg, Builder, paint, d, s = kit
     import furnish as f
     assert s.faces("cube")["east"] == s.FULL_FACE and s.faces("plate")["top"] == frozenset()
+    assert not any(s.faces("arch3mFull").values())
     stand = s.rot_toward("cubeHalf", "south")                 # a half-thick wall flush with the south face
     assert s.faces("cubeHalf", stand)["east"] == frozenset((y, z) for y in (1, 3, 5, 7) for z in (1, 3))
     tall, low = "concreteHalfDestroyed05Right", "concreteHalfDestroyed06"

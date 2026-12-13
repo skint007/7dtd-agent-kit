@@ -84,7 +84,9 @@ def measure(model, offset):
         for letter, near in (("S", mid[:, 2] < 0.12), ("W", mid[:, 0] < 0.12), ("N", mid[:, 2] > 0.88), ("E", mid[:, 0] > 0.88)):
             if float(area[up & near].sum()) >= 0.15:
                 edges += letter
-    return {"lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
+    # A ridge can draw both slopes from side slots. Record the paint slots of upward-facing triangles.
+    roof = sorted({faces[i][0] for i in group[cross[:, 1] > 1e-5] if faces[i][0] < 6})
+    return {"roof_slots": roof, "lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
             "vol": round(vol, 3) if closed else None, "cen": [round(float(c), 3) for c in cen],
             "cover": cover, "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
             "ends": ends}
@@ -111,6 +113,8 @@ def main():
         if seen[key] is None:
             continue
         entry = dict(seen[key])
+        if not name.startswith(("wedgeTip", "gable")) or entry["roof_slots"] in ([], [0]):
+            entry.pop("roof_slots")
         if pr.get("ShapeCategories"):
             entry["cat"] = pr["ShapeCategories"]
         result[name] = entry

@@ -1,5 +1,5 @@
 """Builds a 7 Days to Die prefab from nothing: blocks, paint, multi-block children, sleeper volumes and the
-files the game reads (.tts v19, .blocks.nim, .xml, .ins).
+files the game reads (.tts v19, .blocks.nim, .xml, .ins and _signs.xml for custom canvases).
 
 Coordinates are prefab-local x (east), y (up), z (north), all inclusive in box helpers. Rotations 0-3 are quarter
 turns clockwise seen from above. Props do NOT share a front: most face north at rotation 0 (BACK_TO / FACING below
@@ -10,13 +10,16 @@ details.py the trim, mouldings, parapets and roofs (shape rotations come from sh
 exterior.py builds parking rows, sidewalks and entrances. Builder.stamp copies in one of the game's ready-made parts.
 The skill's references/poi-design.md says how to use them.
 """
+import copy
 import os
 import struct
+import uuid
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 
 import numpy as np
 
-from tts import Prefab, read_nim, write_nim, ROT_SHIFT, CHILD_MASK
+from tts import CANVAS, encode_string, Prefab, read_nim, write_nim, ROT_SHIFT, CHILD_MASK
 from gamedata import GAME, GameData
 import terrain
 from poi_edit import child_offset
@@ -40,6 +43,23 @@ def paint(all=None, **faces):
     return word
 
 
+def _canvases(src, base):
+    ref = encode_string(os.path.basename(base))
+    signs = {}
+    if os.path.isfile(base + "_signs.xml"):
+        signs = {uuid.UUID(s.attrib["guid"]).bytes_le: s for s in ET.parse(base + "_signs.xml").findall("sign")}
+    canvases = {}
+    for cell, _, _, payload in src.canvas_records():
+        sign = None
+        if payload[2:].startswith(ref):
+            guid = payload[2 + len(ref):2 + len(ref) + 16]
+            if guid in signs:
+                sign = signs[guid]
+                payload = payload[:2] + payload[2 + len(ref):]
+        canvases[cell] = (payload, sign)
+    return canvases
+
+
 class Builder:
     def __init__(self, sx, sy, sz):
         self.sx, self.sy, self.sz = sx, sy, sz
@@ -48,11 +68,14 @@ class Builder:
         self.density = np.full(shape, 127, "i1")
         self.damage = np.zeros(shape, "<u2")
         self.textures = np.zeros(shape, "<i8")
+        self.water = np.zeros(shape, "<u2")
+        self.canvases = {}
         self.inside = np.zeros(shape, bool)
         self.game = GameData()
         self.ids = {"air": 0}
         self.names = {0: "air"}
         self.reserved = {}           # child cell -> parent cell
+        self._shared = {}            # child cells shared by several parents in one vanilla part
         self.children_of = {}        # parent cell -> [child cells]
         self.volumes = []
         self.trigger_volumes = []    # (start, size, channels): a box that fires its channels when a player walks in
@@ -94,19 +117,32 @@ class Builder:
         if cell in self.reserved:
             raise ValueError(f"{name} at {cell} lands in the other half of {self.name(*self.reserved[cell])} at {self.reserved[cell]}")
         kids = []
-        bid = 0
         if name != "air":
-            bid = self._id(name)
             freed = set(self.children_of.get(cell, ()))        # cells the block being replaced gives back
             for c in self.other_cells(x, y, z, name, rot):
                 if not self.inb(*c):
                     raise ValueError(f"{name} at {cell} rot {rot} reaches outside the prefab at {c}")
-                if not self.is_air(*c) and c not in freed:
+                if not self.is_air(*c) and (c not in freed or c in self._shared):
                     raise ValueError(f"{name} at {cell} rot {rot} needs {c} empty, holds {self.name(*c)}")
                 kids.append(c)
+        self._place(cell, name, rot, tex, damage, kids)
+
+    def _place(self, cell, name, rot, tex, damage, kids):
+        """Commit a placement after put or stamp has checked the whole footprint."""
+        x, y, z = cell
+        bid = self._id(name)
         if cell in self.children_of:          # replacing a multi-block parent frees its children
             for c in self.children_of.pop(cell):
-                del self.reserved[c]
+                if c in self._shared:
+                    owners = self._shared[c]
+                    owners.remove(cell)
+                    self.reserved[c] = next(iter(owners))
+                    if len(owners) == 1:
+                        del self._shared[c]
+                else:
+                    del self.reserved[c]
+        self.canvases.pop(cell, None)
+        self.water[z, y, x] = 0
         if name == "air":
             self.blocks[z, y, x] = 0
             self.density[z, y, x] = 127
@@ -119,7 +155,10 @@ class Builder:
         self.damage[z, y, x] = damage
         if self.game.multidim(name):
             for c in kids:
-                self.reserved[c] = cell
+                if c in self.reserved:
+                    self._shared.setdefault(c, {self.reserved[c]}).add(cell)
+                else:
+                    self.reserved[c] = cell
             self.children_of[cell] = kids
 
     def other_cells(self, x, y, z, name, rot):
@@ -155,7 +194,7 @@ class Builder:
         is turned clockwise (seen from above) by `turns` quarter turns; block rotations, paint, damage and
         multi-block pieces turn with it. Cells that are already taken are kept unless replace=True.
 
-        Copies blocks only: a part's sleeper volumes and trigger wiring stay behind. Returns the size it took up
+        Copies water and sign canvases too. Sleeper volumes and trigger wiring stay behind. Returns the size it took up
         and what was placed and skipped, so the caller can check it fitted."""
         import shapes
         base = part
@@ -172,7 +211,19 @@ class Builder:
         size = (src.sz if k % 2 else src.sx, src.sy, src.sx if k % 2 else src.sz)
         meta = np.uint32(0xBFE00000)                        # meta bits (locked, open, variants) and the decal flag ride along
         placed, skipped, unknown = 0, [], set()
-        mine = set()                                       # cells this stamp has filled: replace never clears those
+        mine = set()  # parents already placed by this stamp
+        canvases = _canvases(src, base)
+
+        def destination(sx, sy, sz):
+            dx, _, dz = shapes.turn_offset((int(sx), 0, int(sz)), k)
+            return x + dx + shift[0], y + int(sy), z + dz + shift[1]
+
+        def clear_existing(cell):
+            parents = self._shared.get(cell) or {self.reserved.get(cell, cell)}
+            for parent in tuple(parents):
+                self.put(*parent, "air")
+                self.triggers.pop(parent, None)
+
         cells = np.argwhere(((src.blocks & 0xFFFF) != 0) & ((src.blocks & CHILD_MASK) == 0))
         for sz_, sy_, sx_ in cells:
             raw = int(src.blocks[sz_, sy_, sx_])
@@ -182,31 +233,48 @@ class Builder:
             if not self.game.exists(name):
                 unknown.add(name)
                 continue
-            dx, _dy, dz = shapes.turn_offset((int(sx_), 0, int(sz_)), k)
-            c = (x + dx + shift[0], y + int(sy_), z + dz + shift[1])
-            rot = shapes.turn((raw >> ROT_SHIFT) & 0x1F, k)
-            if not self.inb(*c) or (not replace and not self.is_air(*c)):
+            c = destination(sx_, sy_, sz_)
+            original = (raw >> ROT_SHIFT) & 0x1F
+            # Grass billboards inherit BlockShape.RotateY, not the cube orientation table.
+            if k and self.game.props(name).get("Shape") in ("Grass", "GrassShort"):
+                rot = (original + k) & 0xF
+            else:
+                rot = shapes.turn(original, k)
+            need = [c] + self.other_cells(*c, name, rot)
+            # Vanilla trailers share child cells. Keep both parents, but never overwrite a parent
+            # or a previous stamp's children without permission.
+            if not all(self.inb(*o) for o in need) or self.reserved.get(c) in mine or mine.intersection(need):
                 skipped.append(c)
                 continue
-            if replace:                                    # make room for it and its other halves, once all of it fits
-                need = [c] + self.other_cells(*c, name, rot)
-                if not all(self.inb(*o) for o in need) or mine & set(need):      # two of the part's blocks overlap
-                    skipped.append(c)
-                    continue
-                for o in need:
-                    if self.name(*o) != "air":
-                        gone = self.reserved.get(o, o)
-                        self.put(*gone, "air")
-                        self.triggers.pop(gone, None)      # its wiring goes with it
-            try:
-                self.put(*c, name, rot, int(src.textures[sz_, sy_, sx_]), int(src.damage[sz_, sy_, sx_]))
-            except (ValueError, AssertionError):
+            taken = [o for o in need if self.reserved.get(o) not in mine
+                     and (not self.is_air(*o) or self.water[o[2], o[1], o[0]])]
+            if taken and not replace:
                 skipped.append(c)
                 continue
+            for o in taken:
+                clear_existing(o)
+            self._place(c, name, rot, int(src.textures[sz_, sy_, sx_]), int(src.damage[sz_, sy_, sx_]), need[1:])
             self.blocks[c[2], c[1], c[0]] |= np.uint32(raw) & meta
             self.density[c[2], c[1], c[0]] = src.density[sz_, sy_, sx_]
-            mine.update([c] + self.children_of.get(c, []))
+            canvas = canvases.get((sx_, sy_, sz_))
+            if canvas:
+                self.canvases[c] = canvas
+            mine.add(c)
             placed += 1
+        for sz_, sy_, sx_ in np.argwhere(src.water):
+            c = destination(sx_, sy_, sz_)
+            if not self.inb(*c):
+                skipped.append(c)
+                continue
+            if self.reserved.get(c, c) not in mine:
+                if src.type(sx_, sy_, sz_):  # the block carrying this water did not fit
+                    continue
+                if not self.is_air(*c) or self.water[c[2], c[1], c[0]]:
+                    if not replace:
+                        skipped.append(c)
+                        continue
+                    clear_existing(c)
+            self.water[c[2], c[1], c[0]] = src.water[sz_, sy_, sx_]
         return {"size": size, "placed": placed, "skipped": len(skipped), "skipped_cells": skipped[:12],
                 "unknown_blocks": sorted(unknown)}
 
@@ -233,6 +301,31 @@ class Builder:
             self.blocks[z, y, x] |= np.uint32(4 << 22)
         else:
             self.blocks[z, y, x] &= np.uint32(~(4 << 22) & 0xFFFFFFFF)
+
+    def _canvas_tail(self, base):
+        out = bytearray(struct.pack("<h", len(self.canvases)))
+        signs = {}
+        for cell, (payload, sign) in sorted(self.canvases.items()):
+            if sign is not None:
+                # Edited variants can reuse a GUID for different art in separate libraries.
+                guid = sign.attrib["guid"]
+                if guid in signs and ET.tostring(signs[guid]) != ET.tostring(sign):
+                    new_id = uuid.uuid5(uuid.UUID(guid), ET.tostring(sign, encoding="unicode"))
+                    sign = copy.deepcopy(sign)
+                    sign.set("guid", str(new_id))
+                    payload = payload[:2] + new_id.bytes_le + payload[18:]
+                signs[sign.attrib["guid"]] = sign
+                payload = payload[:2] + encode_string(os.path.basename(base)) + payload[2:]
+            feature = struct.pack("<II", CANVAS, 4 + len(payload)) + payload
+            # Composite v18, no owner, one feature. Size markers include their own four bytes.
+            block = self.ids[self.name(*cell)]
+            record = struct.pack("<HiiiQHIiBB", 19, *cell, 0, 18, 10 + len(feature), block, 0, 1) + feature
+            out += struct.pack("<hB", len(record), 25) + record
+        if signs:
+            root = ET.Element("signs", version="2")
+            root.extend(signs.values())
+            ET.ElementTree(root).write(base + "_signs.xml", encoding="utf-8", xml_declaration=True)
+        return bytes(out)
 
     def _trigger_tail(self):
         out = bytearray(struct.pack("<h", len(self.triggers)))
@@ -338,9 +431,9 @@ class Builder:
         y = terrain.ground_layer(dict(self.props).get("YOffset"), self.sy)
         if blend_terrain and y is not None:
             p.density = self.density.copy()
-            terrain.blend(blocks, p.density, self.names, self.inside, self.game, y)
-        p.water = np.zeros_like(self.damage)
-        p.tail = struct.pack("<h", 0) + self._trigger_tail()    # no stored tile entities; trigger records
+            terrain.blend(blocks, p.density, self.names, self.inside, self.game, y, self.water)
+        p.water = self.water
+        p.tail = self._canvas_tail(base) + self._trigger_tail()
         p.save(base + ".tts")
         used = sorted({int(b) & 0xFFFF for b in np.unique(blocks)} | {0})
         write_nim(base + ".blocks.nim", 1, {i: self.names[i] for i in used})

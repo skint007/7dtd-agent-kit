@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from ..config import Config
@@ -38,19 +39,49 @@ def edit(cfg: Config, operation: str, src: str, out: str, extra: list[str] | Non
         raise PrefabError(f"Unknown edit {operation!r}. Choose from: {', '.join(EDIT_PASSES)}")
     base = find(cfg, src)
     out_base = Path(out).expanduser()
+    # Some passes only write the TTS. Never leave it paired with a previous output's ID map.
+    sidecars = (".xml", ".blocks.nim", ".ins", ".mesh", ".jpg", "_signs.xml")
+    for ext in (".tts", *sidecars):
+        dest = out_base.with_name(out_base.name + ext)
+        if os.path.lexists(dest):
+            raise PrefabError(f"{dest} already exists. Choose a fresh output base for each edit.")
     out_base.parent.mkdir(parents=True, exist_ok=True)
-    script = SCRIPTS / EDIT_PASSES[operation][0]
-    p = subprocess.run([sys.executable, "-I", str(script), str(base), str(out_base), *(extra or [])],
-                       capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
-    # Passes that only rewrite the .tts leave the other files to the caller; copy them forward if missing.
-    copied = []
-    for ext in (".xml", ".blocks.nim", ".ins", ".mesh", ".jpg"):
-        s, d = base.with_name(base.name + ext), out_base.with_name(out_base.name + ext)
-        if p.returncode == 0 and s.is_file() and not d.exists():
-            shutil.copy2(s, d)
-            copied.append(d.name)
+    # Two concurrent passes can both see a fresh base. Stage privately, then claim the TTS
+    # first with a no-overwrite link before publishing any sidecars.
+    with tempfile.TemporaryDirectory(dir=out_base.parent) as tmp:
+        staged = Path(tmp).absolute() / out_base.name
+        script = SCRIPTS / EDIT_PASSES[operation][0]
+        p = subprocess.run([sys.executable, "-I", str(script), str(base.absolute()), str(staged), *(extra or [])],
+                           capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
+        # Passes that only rewrite the .tts leave the other files to the caller; copy them forward if missing.
+        copied = []
+        for ext in sidecars:
+            s, d = base.with_name(base.name + ext), staged.with_name(staged.name + ext)
+            if p.returncode == 0 and s.is_file() and not d.exists():
+                shutil.copy2(s, d)
+                copied.append(d.name)
+        if p.returncode == 0 and base.name != out_base.name and Path(f"{base}_signs.xml").is_file():
+            from .scripts.tts import Prefab
+            dest = Path(f"{staged}.tts")
+            prefab = Prefab(dest)
+            dest.write_bytes(prefab.rename_sign_library(base.name, out_base.name))
+        if p.returncode == 0:
+            published = []
+            try:
+                for ext in (".tts", *sidecars):
+                    src_file = Path(f"{staged}{ext}")
+                    if src_file.is_file():
+                        dest = Path(f"{out_base}{ext}")
+                        os.link(src_file, dest)
+                        published.append(dest)
+            except OSError as exc:
+                for path in published:
+                    path.unlink()
+                if isinstance(exc, FileExistsError):
+                    raise PrefabError(f"{dest} already exists. Choose a fresh output base for each edit.") from exc
+                raise
     return {"ok": p.returncode == 0, "operation": operation, "from": str(base), "to": str(out_base),
-            "copied_unchanged": copied, "output": (p.stdout + p.stderr).strip().splitlines()[-40:]}
+            "copied_unchanged": copied, "output": (p.stdout + p.stderr).replace(str(staged), str(out_base)).strip().splitlines()[-40:]}
 
 
 def render(cfg: Config, src: str, out_png: str, options: list[str] | None = None) -> dict:
@@ -61,7 +92,6 @@ def render(cfg: Config, src: str, out_png: str, options: list[str] | None = None
     blender = cfg.tool("blender") or shutil.which("blender")
     if not uv or not blender:
         raise PrefabError("Rendering needs both uv and blender on PATH (or in the kit config tools section).")
-    import tempfile
     env = _env(cfg)
     opts = options or []
     with tempfile.TemporaryDirectory(prefix="poi-scene-") as scene:
@@ -172,7 +202,7 @@ def _register():
 
     @tool
     def poi_edit(operation: str, src: str, out: str, extra_args: list[str] | None = None) -> dict:
-        """Run an edit pass from prefab <src> to <out> base path: strip-sleepers, unlock-doors, remove-traps,
+        """Run an edit pass from prefab <src> to a fresh <out> base path: strip-sleepers, unlock-doors, remove-traps,
         remove-loot, blend-terrain, weather (extra_args e.g. ['--amount', '1.5'])."""
         return edit(_cfg(), operation, src, out, extra_args)
 

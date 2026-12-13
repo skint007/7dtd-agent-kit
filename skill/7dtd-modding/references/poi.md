@@ -37,8 +37,8 @@ its in-world name, and `Config/rwgmixer.xml` for spawn counts. `poi lint <mod>` 
 
 ## Edit passes
 
-`7dtd-kit poi edit <pass> <src> <out-base>`; each reads one prefab and writes another, copying the files it
-doesn't change:
+`7dtd-kit poi edit <pass> <src> <out-base>`; use a fresh output base for each pass. If any output file already
+exists, the kit stops before writing. It copies unchanged files, including sign libraries, to the new base.
 
 - `strip-sleepers`: sleeper blocks, sleeper volumes, trigger volumes that only wake them, clear/infested tags.
 - `remove-traps`: everything filed under SC_traps (mines, spikes removed; fake doors and plates swapped for the
@@ -59,8 +59,8 @@ Place on flat, empty ground (check with `prefabs_near` and `GetHeightAt`) and in
 author's own blocks when judging stability. The game stamps a prefab into a chunk when the chunk is generated,
 so reading heights or blocks at the spot first means it never appears there: pick the spot, restart the instance
 `--fresh`, then place before anything else (`prefab_place` returns `existing_chunks` and a warning). It
-removes the world's own trees and rocks from the lot first (bridge 0.1.1+); pass `y` to set the walking level on
-a slope. A client can only join a server of the same game version: after a game update run
+clears trees and rocks only in new chunks. Bridge 0.1.2 stops before clearing anything if a chunk in the lot
+is being generated. Pick a fresh spot in that case. Pass `y` to set the walking level on a slope. A client can only join a server of the same game version: after a game update run
 `7dtd-kit server install --dir <server>` before testing.
 
 ## Renders

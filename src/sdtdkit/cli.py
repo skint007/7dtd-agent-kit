@@ -458,7 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = po.add_parser("edit", help="Run an edit pass: strip-sleepers, unlock-doors, remove-traps, remove-loot, blend-terrain, weather")
     c.add_argument("operation")
     c.add_argument("src")
-    c.add_argument("out", help="Output base path (no extension)")
+    c.add_argument("out", help="Fresh output base path (no extension)")
     c.add_argument("extra", nargs=argparse.REMAINDER)
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("design", help="Design checks against vanilla: chairs/desks, wall furniture, stairs, false floors, "

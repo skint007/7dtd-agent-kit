@@ -42,7 +42,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata, find, xml_props
+from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, xml_props
 
 # Block families, by name. Measured on v3.4 vanilla POIs (see references/poi-design.md).
 DEBRIS = re.compile(r"^(garbage_decor|bloodDecor|glassBroken|rubble|cntTrashPile|rubbishDecor|newspaperDecor|glassDebris|gore|"
@@ -121,7 +121,14 @@ class _Grid:
                         d = child_offset((ox, oy, oz), r)
                         c = (int(x) + d[0], int(y) + d[1], int(z) + d[2])
                         if self.inb(*c):
-                            if self.parent.setdefault(c, (int(x), int(y), int(z))) != (int(x), int(y), int(z)):
+                            parent = (int(x), int(y), int(z))
+                            other = self.parent.setdefault(c, parent)
+                            if other != parent:
+                                # Vanilla trailer sections share the last row of child cells.
+                                ox_, oy_, oz_ = other
+                                if (n == self.name_id(int(self.type[oz_, oy_, ox_])) == "semiFlatbedFront"
+                                        and r == self.rot[oz_, oy_, ox_] and abs(x - ox_) + abs(z - oz_) == 3):
+                                    continue
                                 self.shared.append(c)
         ins = base.with_name(base.name + ".ins")
         self.inside = np.zeros((self.sz, self.sy, self.sx), bool)
@@ -977,8 +984,13 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
                 seen.add(c)
                 q.append(c)
     doors, walls = {}, Counter()
-    while q and len(seen) < 900:
+    escaped = False
+    while q:
         c = q.popleft()
+        # A large warehouse can still be enclosed. Stop only when the flood reaches open space at the edge.
+        if c[0] in (0, g.sx - 1) or c[2] in (0, g.sz - 1) or c[1] == g.sy - 1:
+            escaped = True
+            break
         for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
             nb = (c[0] + d[0], c[1] + d[1], c[2] + d[2])
             if not g.inb(*nb) or nb in seen or not y0 <= nb[1] <= y0 + 3:
@@ -1002,9 +1014,12 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
         while y + 1 < g.sy and g.passable(x, y + 1, z, doors=False):
             y += 1
         tops.append(y)
-    ys = [c[1] for c in seen] + [sorted(tops)[len(tops) // 2] if tops else y0]
+    ceiling = sorted(tops)[len(tops) // 2] if tops else y0
+    # Tall courtyard walls can contain the four-layer flood even when most columns reach the sky.
+    escaped = escaped or ceiling == g.sy - 1
+    ys = [c[1] for c in seen] + [ceiling]
     hero = [c for c in cells if "LootChestHero" in g.name(*c)]      # the stash, wherever the biggest cluster is
-    return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), _cells=seen, room_cells=len(seen), open=len(seen) >= 900, doors=list(doors.values()),
+    return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), _cells=seen, room_cells=len(seen), open=escaped, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),
                 extent=dict(x=(min(xs), max(xs)), z=(min(zs), max(zs)), y=(min(ys), max(ys))))
 
@@ -1014,7 +1029,7 @@ SPILL_LAYERS = 3       # a loot room's sleeper box reaching this many layers pas
                        # covers the room above or below (vanilla tier 3-5: 4 of 91 loot rooms)
 
 
-def _loot_volume(props: dict, loot: dict) -> dict | None:
+def _loot_volume(props: dict, loot: dict, g: _Grid | None = None) -> dict | None:
     """The sleeper volume the loot room lies in: how it wakes, and how much of its box lies outside the room.
     A volume wakes when a player steps into its box or makes a noise inside it, so a box that also covers the
     corridor or antechamber wakes the loot room from out there."""
@@ -1024,11 +1039,28 @@ def _loot_volume(props: dict, loot: dict) -> dict | None:
     sizes = [tuple(int(v) for v in s.split(",")) for s in props.get("SleeperVolumeSize", "").split("#") if s.strip()]
     flags = [int(x, 16) for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()]
     fired = [x.strip() for x in props.get("SleeperVolumeTriggeredBy", "").split("#")]
-    at = loot["at"]
-    inside = [i for i, (s0, sz) in enumerate(zip(starts, sizes)) if all(s0[k] <= at[k] < s0[k] + sz[k] for k in range(3))]
-    if not inside:
-        return dict(volume=None)
-    i = min(inside, key=lambda i: sizes[i][0] * sizes[i][1] * sizes[i][2])
+
+    def contains(i, cell):
+        return all(starts[i][k] <= cell[k] < starts[i][k] + sizes[i][k] for k in range(3))
+
+    indices = range(min(len(starts), len(sizes)))
+    inside = [i for i in indices if contains(i, loot["at"])]
+    if inside:
+        i = min(inside, key=lambda i: sizes[i][0] * sizes[i][1] * sizes[i][2])
+    else:
+        # Boxes often stop short of a chest against the wall. Ignore boxes that merely clip the room.
+        room_cells = loot.get("_cells", set())
+        footprint = {(x, z) for x, _, z in room_cells}
+        sleepers = {c for c in room_cells if g and g.gd.props(g.name(*c)).get("Class") == "Sleeper"}
+        candidates = []
+        for i in indices:
+            overlap = len({(x, z) for x, y, z in room_cells if contains(i, (x, y, z))})
+            spawns = sum(contains(i, c) for c in sleepers)
+            if spawns or (overlap and 2 * overlap >= len(footprint)):
+                candidates.append((spawns, overlap, i))
+        if not candidates:
+            return dict(volume=None)
+        i = max(candidates)[2]
     (x0, y0, z0), (sx, sy, sz) = starts[i], sizes[i]
     ex, ez, ey = loot["extent"]["x"], loot["extent"]["z"], loot["extent"]["y"]
     room = lambda x, z: ex[0] - 1 <= x <= ex[1] + 1 and ez[0] - 1 <= z <= ez[1] + 1       # the room and its walls
@@ -1156,9 +1188,9 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                     wrecks += 1
                     if back and not to:
                         away.append((x, y, z))
-        elif tr["kind"] == "model" and DEBRIS.match(n) and g.traits(g.name(x, y - 1, z))["stair"]:
+        elif tr["kind"] == "model" and DEBRIS.match(n) and not furnish.clear_of_steps(g, x, y, z):
             on_stairs.append((x, y, z))
-        elif tr["kind"] == "model" and WALL_DECOR.match(n) and not n.startswith("pictureDesk") and r < 4:   # not a desk photo
+        elif tr["kind"] == "model" and WALL_DECOR.match(n) and not n.startswith(("pictureDesk", "signExit")) and r < 4:
             back = fronts.back_at(n, r)
             if back:
                 dx, dz = STEP[back]
@@ -1212,7 +1244,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                                      "each piece to lean on its solid neighbours.", cells=away[:20]))
     if on_stairs:
         findings.append(dict(check="debris-on-stairs", severity="warn",
-                             message=f"{len(on_stairs)} pieces of floor junk sit on stair steps, where they catch a player's "
+                             message=f"{len(on_stairs)} pieces of floor junk sit on steps or landings, where they catch a player's "
                                      "feet. Keep stairs, ramps and the cell at their head and foot clear "
                                      "(furnish.clear_of_steps; furnish.dress_room and scatter do).", cells=on_stairs[:20]))
     if blocked:
@@ -1426,13 +1458,13 @@ DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
           "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct",
           "loot_room_containers") + DETAIL
-BAND = 8        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
+BAND = 9        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
     """p25 / median / p75 of the design figures over vanilla POIs of a tier (cached; first run takes a few minutes)."""
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"
-    stamp = int(poi_dir.stat().st_mtime)
+    stamp = _vanilla_stamp(poi_dir)
     from . import catalog
     cache = cfg.cache_dir / "poi" / f"design-tier{tier}-{stamp}-d{catalog.MEASURE}-b{BAND}.json"
     if cache.is_file() and not refresh:
@@ -1530,7 +1562,6 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     s.update(g_stats)
     findings += g_find
     loot = _loot_room(g, gates)
-    (loot or {}).pop("_cells", None)
     if loot:
         theme = " ".join([props.get("Tags", ""), props.get("ThemeTags", ""), base.name])
         vault = any(d["name"].startswith(("vaultDoor", "vaultHatch")) for d in loot["doors"])
@@ -1557,8 +1588,9 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                          "fetch satchel when a quest picks it and the rest turn into purses, backpacks and "
                                          "small piles, which is most of what a player finds to search on the way in. Set "
                                          "them down a room apart, on the route and in its dead ends.", cells=near[:20]))
-    volume = _loot_volume(props, loot) if loot else None
+    volume = _loot_volume(props, loot, g) if loot else None
     if loot:
+        loot.pop("_cells")
         loot["sleeper_volume"] = volume
     # a "trigger" volume has no sleepers until its channel fires (SleeperVolume.IsTriggerAndNoRespawn), so its box wakes nobody
     if (volume and volume.get("volume") is not None and volume["wakes"] not in ("passive", "trigger")
