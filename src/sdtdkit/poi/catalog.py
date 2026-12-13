@@ -58,7 +58,7 @@ WINDOW = re.compile(r"(?i)window")
 NOT_WINDOW = re.compile(r"(?i)trim|curtain|blind|shutter|awning|sill|drapes")
 SLEEPER = re.compile(r"(?i)sleeper|^cntQuest|^spawn")
 TRIM = re.compile(r"trim|sill|shutter|awning|gutter", re.I)
-WINDOW_TRIM = re.compile(r"windowTrim|sill|shutter|awning", re.I)
+WINDOW_TRIM = re.compile(r"window.*trim|sill|shutter|awning", re.I)
 SIX = ("top", "bottom", "north", "west", "south", "east")
 VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0)}
 

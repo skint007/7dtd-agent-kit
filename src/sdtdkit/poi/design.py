@@ -1014,7 +1014,10 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
         while y + 1 < g.sy and g.passable(x, y + 1, z, doors=False):
             y += 1
         tops.append(y)
-    ys = [c[1] for c in seen] + [sorted(tops)[len(tops) // 2] if tops else y0]
+    ceiling = sorted(tops)[len(tops) // 2] if tops else y0
+    # Tall courtyard walls can contain the four-layer flood even when most columns reach the sky.
+    escaped = escaped or ceiling == g.sy - 1
+    ys = [c[1] for c in seen] + [ceiling]
     hero = [c for c in cells if "LootChestHero" in g.name(*c)]      # the stash, wherever the biggest cluster is
     return dict(containers=len(best), at=best[0], stash=sorted(set(best) | set(hero)), _cells=seen, room_cells=len(seen), open=escaped, doors=list(doors.values()),
                 steel_wall_pct=round(100 * steel / max(1, sum(walls.values()))),

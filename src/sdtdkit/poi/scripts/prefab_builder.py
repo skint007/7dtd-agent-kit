@@ -10,6 +10,7 @@ details.py the trim, mouldings, parapets and roofs (shape rotations come from sh
 exterior.py builds parking rows, sidewalks and entrances. Builder.stamp copies in one of the game's ready-made parts.
 The skill's references/poi-design.md says how to use them.
 """
+import copy
 import os
 import struct
 import uuid
@@ -306,6 +307,13 @@ class Builder:
         signs = {}
         for cell, (payload, sign) in sorted(self.canvases.items()):
             if sign is not None:
+                # Edited variants can reuse a GUID for different art in separate libraries.
+                guid = sign.attrib["guid"]
+                if guid in signs and ET.tostring(signs[guid]) != ET.tostring(sign):
+                    new_id = uuid.uuid5(uuid.UUID(guid), ET.tostring(sign, encoding="unicode"))
+                    sign = copy.deepcopy(sign)
+                    sign.set("guid", str(new_id))
+                    payload = payload[:2] + new_id.bytes_le + payload[18:]
                 signs[sign.attrib["guid"]] = sign
                 payload = payload[:2] + encode_string(os.path.basename(base)) + payload[2:]
             feature = struct.pack("<II", CANVAS, 4 + len(payload)) + payload
