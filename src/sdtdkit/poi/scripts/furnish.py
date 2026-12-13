@@ -109,7 +109,7 @@ def closes(b, x, y, z, side):
 def stair_backing(b, x, y, z):
     """A step or the solid fill under a flight that descends to the hanging's level.
     Stop at the foot of the flight so an upstairs stair cannot disqualify a wall downstairs."""
-    for h in range(y, min(y + 5, b.sy)):
+    for h in range(y, b.sy):
         n = b.name(x, h, z)
         if "stairs" in n.lower():
             r = b.rot(x, h, z)
