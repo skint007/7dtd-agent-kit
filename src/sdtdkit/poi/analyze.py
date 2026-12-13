@@ -3,6 +3,7 @@ a POI mod for the mistakes that keep it out of world generation or out of the ga
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -210,10 +211,21 @@ def _pct(values: list[float]) -> dict:
     return {"min": v[0], "p25": q(0.25), "median": q(0.5), "p75": q(0.75), "max": v[-1]}
 
 
+def _vanilla_stamp(poi_dir: Path) -> str:
+    """An in-place edit changes the file's timestamp, but leaves its directory timestamp alone."""
+    digest = hashlib.blake2b(digest_size=12)
+    with os.scandir(poi_dir) as files:
+        for entry in sorted(files, key=lambda f: f.name):
+            if entry.name.endswith((".tts", ".blocks.nim", ".xml", ".ins")):
+                st = entry.stat()
+                digest.update(f"{entry.name}:{st.st_size}:{st.st_mtime_ns}\n".encode())
+    return digest.hexdigest()
+
+
 def tier_spec(cfg: Config, tier: int, with_census: bool = True, refresh: bool = False) -> dict:
     """What the game's own POIs of one DifficultyTier look like: sizes, sleepers, quest types, loot."""
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"
-    stamp = int((poi_dir).stat().st_mtime)
+    stamp = _vanilla_stamp(poi_dir)
     cache = cfg.cache_dir / "poi" / f"tier{tier}-{stamp}-{int(with_census)}.json"
     if cache.is_file() and not refresh:
         return json.loads(cache.read_text())

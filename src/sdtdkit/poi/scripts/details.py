@@ -218,8 +218,7 @@ def course(b, x0, x1, z0, z1, y, shape="cubeTrimHalfSplit", strip=None):
                 continue
             rot = shapes.rot_facing(shape, side)
             tex = turn_paint(_tex(b, x, y, z), rot, b.rot(x, y, z))
-            if strip is not None:
-                tex = (tex & ~(0xFF << 8)) | ((strip & 0xFF) << 8)
+            tex = (tex & ~(0xFF << 8)) | (((strip or 0) & 0xFF) << 8)
             b.put(x, y, z, f"{mat}:{corner if x in (x0, x1) and z in (z0, z1) else shape}", rot, tex)
             done.append((x, y, z))
     return done

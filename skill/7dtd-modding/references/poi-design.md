@@ -164,7 +164,7 @@ Things the measuring settled, that a guess gets wrong:
 | `d.crown(b, x0, x1, z0, z1, y)` | Crown moulding round the room's top cells, with inside corners |
 | `d.course(b, x0, x1, z0, z1, y, shape)` | One course of the outside walls as a trim cube facing out: a plinth, a cornice |
 | `d.parapet(b, x0, x1, z0, z1, y)` | A low wall round a flat roof (default `cubeHalf`) |
-| `d.gable_roof(b, x0, x1, z0, z1, y, ridge, pitch)` | A pitched roof with eaves, ridge pieces and closed gable ends |
+| `d.gable_roof(b, x0, x1, z0, z1, y, ridge, pitch, ends="woodShapes")` | A pitched roof with eaves, ridge pieces and closed gable ends |
 | `d.put_toward(b, x, y, z, name, *sides)` / `d.put_facing(...)` | Any one shape, by where its bulk or its front goes |
 
 A one-thick wall has one bottom block: it can carry a baseboard inside or a plinth outside, not both. Paint
@@ -173,8 +173,9 @@ the pieces (`tex=paint(...)`) from the palette's paints for the part.
 **Ready-made parts.** The game ships about 600 small prefabs in `Data/Prefabs/Parts`: porches, sheds, rooftop
 clutter (`greeble_rooftop`), signs, fences, bus stops, doorways with trim, furniture groups, driveways.
 `7dtd-kit poi parts [search]` lists them with sizes, `poi render <part> x.png` shows one, and
-`b.stamp("part_porch_01", x, y, z, turns=0..3)` copies its blocks in, turned, and returns what fitted. It copies
-blocks only (no sleeper volumes or triggers) and keeps cells that are already taken unless `replace=True`.
+`b.stamp("part_porch_01", x, y, z, turns=0..3)` turns the part and returns what fitted. It copies blocks,
+water and sign canvases. Ship the generated `_signs.xml` beside the prefab. Sleeper volumes and triggers stay
+behind. Existing cells are kept unless you pass `replace=True`.
 
 **Built wrong, found by walking** (`poi design` flags each; vanilla tier 3 trips them in about 5 POIs of 106):
 `rail-across-walkway`, `wreck-facing-away`, `debris-on-stairs`, `hanging-over-door`, `loot-volume-wider-than-room`,

@@ -9,6 +9,17 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.5.1 (2026-12-12)
+
+- `poi edit` requires a fresh output base so a new TTS can't inherit another prefab's block map.
+- `Builder.stamp` keeps trailer sections that share cells, water, billboard canvases and grass rotations.
+  Edits keep local sign references when the prefab name changes.
+- `poi design` recognises exit signs, checks stair landings and distinguishes window frames from wall trim.
+  Large enclosed loot rooms and sleeper volumes that stop short of the chest now count.
+- Shape lookups include uncommon uses and give the correct placement name. Roof palettes read ridge slopes.
+  Editing a vanilla prefab in place refreshes the cache. Arch faces and unpainted trim bands are fixed.
+- AgentBridge 0.1.2 stops `prefab_place` before clearing trees if a chunk in the lot is being generated.
+
 ## 0.5.0 (2026-12-12)
 
 - `Builder.save` blends exposed paving into flat terrain at ground level. For existing POIs, run

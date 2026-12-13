@@ -31,13 +31,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata, find, xml_props
+from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, xml_props
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 5            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 6            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -57,8 +57,8 @@ THEMES = ("residential", "countryresidential", "commercial", "downtown", "indust
 WINDOW = re.compile(r"(?i)window")
 NOT_WINDOW = re.compile(r"(?i)trim|curtain|blind|shutter|awning|sill|drapes")
 SLEEPER = re.compile(r"(?i)sleeper|^cntQuest|^spawn")
-TRIM = re.compile(r"(?i)trim|sill|shutter|awning|gutter")        # what frames a window from outside
-INSIDE_TRIM = re.compile(r"(?i)crown|baseboard|molding|moulding|chairRail|wainscot")      # a room's mouldings don't
+TRIM = re.compile(r"trim|sill|shutter|awning|gutter", re.I)
+WINDOW_TRIM = re.compile(r"windowTrim|sill|shutter|awning", re.I)
 SIX = ("top", "bottom", "north", "west", "south", "east")
 VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0)}
 
@@ -107,10 +107,8 @@ class Names:
             row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
             row["plain"] = key == "cube"
             row["roofing"] = g is None or (vol is not None and vol >= 0.3) or max(g["cover"][0], g["cover"][1]) >= 0.9
-            # a thin piece set against the wall (windowTrim fills 1.5% of its cell, an awning 13%), not a wall
-            # block or slab with a band on it: a plinth under the windows is no frame
-            row["trim"] = ((bool(TRIM.search(key)) or "Trim" in (g or {}).get("cat", "")) and not INSIDE_TRIM.search(key)
-                           and (vol is None or vol < 0.25))
+            # Generic trim panels also run the full length of a wall, even under bare windows.
+            row["trim"] = bool(WINDOW_TRIM.search(key)) and (vol is None or vol < 0.25)
         elif shape == "ModelEntity":
             row["kind"] = MODEL
         else:
@@ -414,7 +412,20 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
                     if r < 24:
                         v, n = np.unique((sc.textures[cells & (sc.rot == r)] >> (8 * slots[int(r)][side])) & 0xFF, return_counts=True)
                         pc.update({int(a): int(b) for a, b in zip(v, n) if a})
-            if role in ("floor", "roof", "lot"):
+            if role == "roof":
+                # Upright ridges can have several slope paints and no visible top slot.
+                ridges = {int(i): geo[rows[int(i)]["key"]]["roof_slots"] for i in g
+                          if geo.get(rows[int(i)]["key"], {}).get("roof_slots")}
+                top = mask.copy()
+                for gid, faces in ridges.items():
+                    ridge = mask & (sc.gid == gid) & (sc.rot < 4)
+                    top[ridge] = False
+                    words = sc.textures[ridge]
+                    for face in faces:
+                        v, n = np.unique((words >> (8 * face)) & 0xFF, return_counts=True)
+                        pc.update({int(a): int(b) for a, b in zip(v, n) if a})
+                count(top, "top")
+            elif role in ("floor", "lot"):
                 count(mask, "top")
             elif role == "ceiling":
                 count(mask, "bottom")
@@ -425,6 +436,9 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
                 air = zones["out_air"] if out else zones["in_air"]
                 for side, (dz, dx) in (("south", (-1, 0)), ("west", (0, -1)), ("north", (1, 0)), ("east", (0, 1))):
                     count(mask & _shift(air, dz=dz, dx=dx, fill=out), side)
+            # A slab can be both a ceiling and a roof. Keep both uses for --where.
+            for gi, n in zip(g, c):
+                use[rows[int(gi)]["key"]]["where"][role] += int(n)
             for t in themes:
                 d = pal[t][role]
                 d["cells"] += int(mask.sum())
@@ -447,14 +461,9 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
         target = sc.struct
         if not target.any():
             continue
-        primary = np.zeros(sc.gid.shape, np.int8)
-        order = ("lot", "wall_out", "wall_out_base", "wall_out_top", "roof", "ceiling", "wall_in", "wall_in_top",
-                 "wall_in_base", "floor")
-        for k, role in enumerate(order, 1):
-            primary[roles[role]] = k
         cells = np.argwhere(target)
         cz, cy, cx = cells[:, 0], cells[:, 1], cells[:, 2]
-        cg, cr, cp = sc.gid[target], sc.rot[target], primary[target]
+        cg, cr = sc.gid[target], sc.rot[target]
         klass = np.full(sc.gid.shape, 3, np.int8)          # neighbour class: 0 air, 1 full block, 2 other shape, 3 rest
         klass[zones["space"]] = 0
         klass[sc.kind == FULL] = 1
@@ -469,9 +478,6 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
             per[row["key"]] += int(n)
         for (gi, rr), n in zip(*_pairs(np, cg, np.where(cr < 4, 0, np.where(cr < 8, 1, np.where(cr < 24, 2, 3))), 4)):
             use[rows[gi]["key"]]["rot"][("upright", "upside-down", "on a side", "diagonal")[rr]] += n
-        for (gi, pk), n in zip(*_pairs(np, cg, cp, len(order) + 1)):
-            if pk:
-                use[rows[gi]["key"]]["where"][order[pk - 1]] += n
         for key, n in per.items():
             u = use[key]
             u["pois"] += 1
@@ -514,7 +520,7 @@ def _tables(s: dict, geo: dict) -> dict:
     """The survey boiled down: per-shape usage and the per-theme palette."""
     use = {}
     for name, u in s["use"].items():
-        g = {"n": u["n"], "pois": u["pois"]}
+        g = {"n": u["n"], "pois": u["pois"], "where_counts": dict(u["where"])}
         if u["n"] >= 20:
             g["rot"] = dict(_top(u["rot"], 4, 0.01))
             g["mats"] = _top(u["mats"], 3, 0.05)
@@ -560,7 +566,7 @@ def _tables(s: dict, geo: dict) -> dict:
 
 
 def _cache(cfg: Config) -> Path:
-    stamp = int((_game(cfg) / "Data/Prefabs/POIs").stat().st_mtime)
+    stamp = _vanilla_stamp(_game(cfg) / "Data/Prefabs/POIs")
     return cfg.cache_dir / "poi" / f"vanilla-build-{MEASURE}-{stamp}.json"
 
 
@@ -603,7 +609,7 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
         for k in ("split", "edges"):
             if not g.get(k):
                 g.pop(k, None)
-        if not any(g.get("ends", ())) or all(e == 0xFFFF for e in g["ends"]):
+        if g["ends"] == ([0xFFFF] * 6 if min(g["cover"]) == 1 else [0] * 6):
             g.pop("ends", None)                             # nothing on any face, or a full cube: both are implied
         for k in ("lo", "hi", "cen", "cover"):
             g[k] = [int(c) if float(c).is_integer() else c for c in g[k]]
@@ -613,7 +619,8 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
     about = ("Every block shape at rotation 0, from the game's meshes: lo/hi bounding box in the unit cell (x east, y "
              "up, z north), vol share of the cell filled (null: open mesh), cen centre of mass, cover share of each cell "
              "face covered (top, bottom, north, west, south, east), split faces drawn from two texture slots, cat the "
-             "game's shape categories, edges the sides (S W N E) where a thin shape stands upright (a catwalk's rails), front "
+             "game's shape categories, roof_slots the local paint slots on upright ridge slopes, edges the sides "
+             "(S W N E) where a thin shape stands upright (a catwalk's rails), front "
              "the side it faces, ends the sixteenths of each cell face it closes (16-bit masks in cover order; left out "
              "for full cubes and shapes that touch no face), n placements in vanilla POIs and pois using it. "
              "Measured by sdtdkit.poi.catalog; rebuild: 7dtd-kit poi shapes --rebuild")
@@ -661,6 +668,7 @@ def shape_report(cfg: Config, name: str, render_png: str | None = None) -> dict:
         raise PrefabError(f"No shape {key!r} in the table." + (f" Close: {', '.join(close)}" if close else
                           " List them with `7dtd-kit poi shapes --search <text>`."))
     g = {**g, **vanilla(cfg)["use"].get(key, {})}
+    g.pop("where_counts", None)
     out = {"shape": key, **g}
     if "sides" in g:
         out["sides"] = {s: dict(zip(("full_block_pct", "other_shape_pct", "air_pct"), v)) for s, v in g["sides"].items()}
@@ -670,8 +678,9 @@ def shape_report(cfg: Config, name: str, render_png: str | None = None) -> dict:
         out["vanilla"] = (f"Vanilla POIs place it {g.get('n', 0)} times: too few to learn its usual place from. Render "
                           "it (--render) before relying on it.")
     out["rotations"] = _rotations(key, g)
-    out["note"] = ("Geometry is at rotation 0 (x east, y up, z north). Use any material: woodShapes:" + key +
-                   ", concreteShapes:" + key + " ... `poi examples " + key + " --render x.png` shows it in a vanilla POI.")
+    block = "woodShapes:" + key if key in _gamedata(cfg).shapes else key
+    out["note"] = (f"Geometry is at rotation 0 (x east, y up, z north). Place as {block}. "
+                   f"`poi examples {key} --render x.png` shows it in a vanilla POI.")
     if render_png:
         out["render"] = _render_shape(cfg, key, g, render_png)
     return out
@@ -710,10 +719,10 @@ def shape_list(cfg: Config, search: str | None = None, category: str | None = No
             continue
         if category and category.lower() not in g.get("cat", "").lower():
             continue
-        if where and not any(w[0] == where for w in g.get("where", [])):
+        placed = g.get("where_counts", {}).get(where, 0) if where else g.get("n", 0)
+        if where and not placed:
             continue
-        share = next((p for w, p in g.get("where", []) if w == where), 100) if where else 100
-        rows.append((round(g.get("n", 0) * share / 100), k, g))
+        rows.append((placed, k, g))
     rows.sort(key=lambda r: (-r[0], r[1]))
     cats = Counter(c for g in table.values() for c in g.get("cat", "").split(",") if c)
     return {"matched": len(rows), "shapes": [
@@ -809,5 +818,5 @@ def parts(cfg: Config, search: str | None = None, limit: int = 80) -> dict:
     return {"parts": len(names), "matched": len(rows), "list": rows[:limit],
             "kinds": dict(kinds.most_common(70)) if not search else None,
             "note": "size is x, y, z at turns=0. Look before stamping: `7dtd-kit poi render <part> out.png`. "
-                    "In a build script: b.stamp(\"<part>\", x, y, z, turns=0..3) copies its blocks in (not its "
-                    "sleeper volumes or triggers) and returns what fitted."}
+                    "In a build script: b.stamp(\"<part>\", x, y, z, turns=0..3) copies blocks, water and signs. "
+                    "It skips sleeper volumes and triggers and returns what fitted."}
