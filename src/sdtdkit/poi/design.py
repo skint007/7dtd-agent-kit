@@ -324,9 +324,16 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                     return False
         return True
 
-    def cube_divider(a, y, c):
-        return (g.name(a, y, c).endswith(":cube") and g.name(a, y + 1, c).endswith(":cube")
-                and not g.solid(a, y + 2, c))              # spare full-height room walls
+    def cube_divider(a, y, c, sx, sz):
+        if not all(g.name(a, h, c).endswith(":cube") for h in (y, y + 1)):
+            return False
+        # A room wall meets a ceiling that continues over both stalls. A free-standing divider stops short.
+        for h in range(y + 2, g.sy):
+            if not g.solid(a, h, c):
+                return True
+            if g.solid(a + sx, h, c + sz) and g.solid(a - sx, h, c - sz):
+                break
+        return False
 
     for (x, y, z), front in toilets.items():
         dx, dz = STEP[front]
@@ -337,7 +344,7 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                 if toilets[other] == front:
                     if not any(partition(*cell, along_x=bool(dx)) for cell in between):
                         exposed.update(((x, y, z), other))
-                    cubes.update(cell for cell in between if cube_divider(*cell))
+                    cubes.update(cell for cell in between if cube_divider(*cell, dz, -dx))
                 break
             between.append(other)
 
@@ -360,7 +367,7 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                         break
                     if d == 0 or not partition(a + sx, y, c + sz, along_x):
                         gaps.add((a, y, c))
-                elif neighbour and cube_divider(a, y, c):
+                elif neighbour and cube_divider(a, y, c, sx, sz):
                     cubes.add((a, y, c))
     findings = []
     if exposed:
