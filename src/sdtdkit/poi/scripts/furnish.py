@@ -515,7 +515,7 @@ def gated_door(b, door, source, back, index, source_name="keyRackWood01"):
 
 # ---- stairs and fire escapes ---------------------------------------------------------------------
 
-def blocked_approach(b, x, y, z):
+def blocked_approach(b, x, y, z, climb):
     """A player needs one clear cell with headroom before stepping onto the first tread."""
     for h in (y, y + 1):
         cell = kind(b, x, h, z)
@@ -524,6 +524,11 @@ def blocked_approach(b, x, y, z):
             n = b.name(*b.reserved[x, h, z])
         if cell == "door" and n.startswith("cnt"):          # an armoire, not a passage
             return True
+        if cell == "catwalk" and h > y:
+            return True
+        if ("RailOnly" in n or cell == "catwalk") and shapes.known(n) and b.rot(x, h, z) < 4:
+            if climb in shapes.edges(n, b.rot(x, h, z)):
+                return True                               # rail between the approach and the first tread
         if cell in ("block", "floor", "trap"):
             if h == y and shapes.known(n) and b.rot(x, h, z) < 24 and shapes.box(n, b.rot(x, h, z))[1][1] <= 0.2:
                 continue                                   # a thin plate underfoot
@@ -543,7 +548,7 @@ def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill=
     rot = CLIMB_ROT[climb]
     for w in range(width):                             # check every lane before cutting the upper floor
         foot = (x - dx + rx * w, y, z - dz + rz * w)
-        if blocked_approach(b, *foot):
+        if blocked_approach(b, *foot, climb):
             raise ValueError(f"Leave a clear space at {foot} before the bottom stair, including headroom")
     cut = []
     for i in range(steps):

@@ -557,7 +557,7 @@ def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         bx, bz = x - dx, z - dz
         if not g.traits(g.name(bx, y - 1, bz))["stair"] and not g.traits(g.name(bx, y, bz))["stair"]:
             flights += 1
-            if g.inb(bx, y, bz) and furnish.blocked_approach(view, bx, y, bz):
+            if g.inb(bx, y, bz) and furnish.blocked_approach(view, bx, y, bz, furnish.fronts.SIDES[r]):
                 blocked.append((bx, y, bz))
             # bottom step: is there anything to step up from? Only judged out of doors, where a hanging flight shows.
             if y > 1 and g.inb(bx, y, bz) and out[bz, y, bx] and g.passable(bx, y, bz):
@@ -1054,7 +1054,7 @@ def _loot_volume(props: dict, loot: dict, g: _Grid | None = None) -> dict | None
     """The sleeper volume the loot room lies in: how it wakes, and how much of its box lies outside the room.
     A volume wakes when a player steps into its box or makes a noise inside it, so a box that also covers the
     corridor or antechamber wakes the loot room from out there."""
-    if not props.get("SleeperVolumeStart") or loot.get("open"):
+    if not props.get("SleeperVolumeStart"):
         return None
     starts = [tuple(int(v) for v in s.split(",")) for s in props["SleeperVolumeStart"].split("#")]
     sizes = [tuple(int(v) for v in s.split(",")) for s in props.get("SleeperVolumeSize", "").split("#") if s.strip()]
@@ -1065,6 +1065,12 @@ def _loot_volume(props: dict, loot: dict, g: _Grid | None = None) -> dict | None
         return all(starts[i][k] <= cell[k] < starts[i][k] + sizes[i][k] for k in range(3))
 
     indices = range(min(len(starts), len(sizes)))
+    if loot.get("open"):
+        # There is no reliable room boundary outdoors. Match the stash itself, without a spill estimate.
+        hits = [(sum(contains(i, c) for c in loot["stash"]), -sizes[i][0] * sizes[i][1] * sizes[i][2], i)
+                for i in indices]
+        count, _, i = max(hits, default=(0, 0, None))
+        return dict(volume=i) if count else None
     inside = [i for i in indices if contains(i, loot["at"])]
     if inside:
         i = min(inside, key=lambda i: sizes[i][0] * sizes[i][1] * sizes[i][2])
@@ -1629,9 +1635,10 @@ def _pacing(tier, props, rooms, loot, volume):
     stats = dict(quiet_rooms=quiet, encounter_sizes=dict(Counter(active)), sleeper_spawn_max=sum(active),
                  tier_spawn_target=target, loot_spawn_max=stash, loot_spawn_target=peak)
     findings = []
-    # Higher tiers should have several larger encounters outside the stash.
+    # A short route can fall below the tier quota while still having plenty of variety.
+    mostly_small = 4 * small >= 3 * len(active)
     flat = len(active) >= 3 and (len(set(active)) == 1 or
-                                sum(n >= 3 for n in active) < LARGE_GROUPS[tier])
+                                mostly_small and len(active) - small < LARGE_GROUPS[tier])
     if flat or (len(rooms) >= 4 and quiet == 0):
         findings.append(dict(check="uniform-sleeper-pacing", severity="info",
                              message=f"{small} of {len(active)} groups have one or two spawns at most. "
@@ -1640,7 +1647,7 @@ def _pacing(tier, props, rooms, loot, volume):
                                      f"with about {target} spawns across the route."))
     ordinary = sorted(n for i, n in enumerate(maxima) if i != index and n > 0)
     typical = ordinary[len(ordinary) // 2] if ordinary else 0
-    if loot and not loot["open"] and (stash is None or stash < peak or stash <= typical):
+    if loot and (not loot["open"] or volume) and (stash is None or stash < peak or stash <= typical):
         findings.append(dict(check="light-loot-encounter", severity="info", cells=[loot["at"]],
                              message=f"The stash has {'no matching volume' if stash is None else f'a maximum of {stash} spawns'}. "
                                      f"Plan a stronger fight than a typical room, around {peak} at tier {tier}. "
@@ -1698,7 +1705,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
         loot.pop("_cells")
         loot["sleeper_volume"] = volume
     # a "trigger" volume has no sleepers until its channel fires (SleeperVolume.IsTriggerAndNoRespawn), so its box wakes nobody
-    if (volume and volume.get("volume") is not None and volume["wakes"] not in ("passive", "trigger")
+    if (volume and not loot["open"] and volume.get("volume") is not None and volume["wakes"] not in ("passive", "trigger")
             and (volume["outside_room_pct"] > 30 or volume["layers_outside_storey"] >= SPILL_LAYERS)):
         findings.append(dict(check="loot-volume-wider-than-room", severity="warn",
                              message=f"The sleeper volume round the loot room (start {volume['box']['start']}, size "
