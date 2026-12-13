@@ -85,12 +85,14 @@ exterior.parking_row(b, (4, 2, 10), "north", spaces=3, accessible=[2], weatherin
   of a crooked or broken one. Place cars and debris last.
 - The entrance adds a curb cell on each side of the clear brick width. Use `bollards=False` to omit the posts
   or `rounded=False` on a sidewalk for a straight curb. The helpers can pave level terrain or empty cells.
-  They check the whole placement, including the other half of every stop, before writing.
+  Leave two cells of headroom over the brick path and parking row. The helpers check clearance and
+  the other half of every stop before writing.
 
 Set `YOffset` to minus the number of ground layers. With a negative offset, `Builder.save` sets exposed
 cube and trim edges to density -100 beside flat terrain at `y = -YOffset - 1`. The asphalt stays at -128.
-It also blends a path that reaches the lot boundary between two terrain cells. Custom densities, water
-and marked interiors stay untouched. For deliberate hand-shaped joins use `b.save(base, blend_terrain=False)`.
+It also blends a path that reaches the lot boundary between two terrain cells. It skips paving next to
+slopes and leaves custom densities, water and marked interiors untouched. For deliberate hand-shaped
+joins use `b.save(base, blend_terrain=False)`.
 
 For `terrain-gap` on an existing prefab, run `7dtd-kit poi edit blend-terrain <src> <out>` with a fresh output
 base, then `poi design <out>`. This changes only density. Replace raised lines in the build script. Check

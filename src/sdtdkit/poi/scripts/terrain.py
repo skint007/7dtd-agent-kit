@@ -36,7 +36,8 @@ def unblended(blocks, density, names, inside, game, y, water=None):
         flat &= (water[:, y, :] == 0) & (water[:, y + 1, :] == 0)
 
     terrain = [i for i, n in names.items() if n.startswith("terr") and game.props(n).get("Shape") == "Terrain"]
-    surface = flat & np.isin(ids, terrain) & (density[:, y, :] == -128)
+    ground_terrain = np.isin(ids, terrain)
+    surface = flat & ground_terrain & (density[:, y, :] == -128)
     paving = [i for i, n in names.items() if n.endswith(":cube") or ":cubeTrim" in n]
 
     def adjacent(mask):
@@ -55,7 +56,9 @@ def unblended(blocks, density, names, inside, game, y, water=None):
         for left, right in zip(street, street[1:]):
             if right > left + 1 and path[left + 1:right].all():
                 edge[side][left + 1:right] = True
-    edge &= density[:, y, :] == 127
+    # One paving cell can touch both a level street and a bank. Its density shapes both.
+    slope = ground_terrain & ((density[:, y, :] != -128) | (density[:, y + 1, :] != 127))
+    edge &= (density[:, y, :] == 127) & ~adjacent(slope)
     return [(int(x), y, int(z)) for z, x in np.argwhere(edge)]
 
 

@@ -592,16 +592,17 @@ def _raised_stripes(g: _Grid, y: int):
 
     stripes = set()
     for dx, dz in ((1, 0), (0, 1)):
-        for x, z in plates:
-            if (x - dx, z - dz) in plates:
+        # A crossbar can join the ends of the stripes. Start each run after it.
+        narrow = {(x, z) for x, z in plates
+                  if (x + dz, z + dx) not in plates and (x - dz, z - dx) not in plates}
+        for x, z in narrow:
+            if (x - dx, z - dz) in narrow:
                 continue
             run = []
-            while (x, z) in plates:
-                if (x + dz, z + dx) in plates or (x - dz, z - dx) in plates:
-                    break
+            while (x, z) in narrow:
                 run.append((x, z))
                 x, z = x + dx, z + dz
-            if len(run) >= 3 and any(sum((a + gap * dz, b + gap * dx) in plates for a, b in run) >= 3
+            if len(run) >= 3 and any(sum((a + gap * dz, b + gap * dx) in narrow for a, b in run) >= 3
                                      for gap in (-5, -4, -3, -2, 2, 3, 4, 5)):
                 stripes.update(run)
     return [(x, y + 1, z) for x, z in sorted(stripes)]
