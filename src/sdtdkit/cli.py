@@ -464,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = po.add_parser("design", help="Design checks against vanilla: chairs/desks, wall furniture, stairs, false floors, "
                                      "banded paint on columns, loot room enclosure, gated doors, props facing the wall, "
                                      "seats facing away from tables, fridge access, bathroom stalls, medicine cabinet height, "
-                                     "indoor park benches, pictures on stairs, dressing per room, "
+                                     "indoor park benches, duplicate appliances, picture density, stair landings, fence gaps, sleeper pacing, "
                                      "terrain seams, raised parking stripes, exterior wear, and detail (share of plain cubes per part of the "
                                      "building, shapes in use, window trim)")
     c.add_argument("prefab")
