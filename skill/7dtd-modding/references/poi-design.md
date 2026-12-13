@@ -2,7 +2,7 @@
 
 A POI that loads and passes `poi compare` can still feel wrong: chairs lined up beside desks, cabinets standing
 in the open, a stair you have to jump off, a trap nobody can avoid, spotless walls. Everything below was either
-measured on v3.4 vanilla POIs or came from a player walking a generated POI and saying what felt off.
+measured on v3.4 and v3.5 vanilla POIs or came from a player walking a generated POI and saying what felt off.
 
 ## Workflow
 
@@ -11,7 +11,7 @@ measured on v3.4 vanilla POIs or came from a player walking a generated POI and 
    `7dtd-kit poi palette <theme>` says what vanilla builds each part of such a building from (Shapes and detail,
    below): choose materials, shapes and paints from it before writing the first `fill`.
 2. Plan the **flow** first (below), as an ordered list of rooms and set pieces, then the floor plans.
-3. Build with `prefab_builder.Builder` plus `furnish` and `details` (all in the kit's `sdtdkit/poi/scripts`; run
+3. Build with `prefab_builder.Builder` plus `furnish`, `exterior` and `details` (all in the kit's `sdtdkit/poi/scripts`; run
    your script with that folder on `sys.path` and `SEVEN_DAYS_TO_DIE` set). Seed `random.Random(<prefab name>)` so
    a rebuild is identical. Cubes are the frame, not the finish: every room and every outside wall gets its
    detail pass (`details`), and parts worth having ready-made come from `Builder.stamp`.
@@ -30,6 +30,71 @@ measured on v3.4 vanilla POIs or came from a player walking a generated POI and 
    spot, restart `--fresh`, place first and look afterwards (`prefab_place` warns when chunks were already
    loaded). It clears the world's trees and rocks from the lot; a tree through a floor means an old bridge.
    Then have a person walk it: every finding in "Built wrong" below came from one walk-through.
+
+## Signs, mascots and custom objects
+
+Avoid pixel art unless the user asks for it. If you're drawing a picture one painted cell at a time, stop
+and look for a better shape. Swapping cubes for thin plates still leaves a grid of squares.
+
+**Lettering.** Look through `7dtd-kit poi parts sign` for a suitable sign or frame. For custom words, use
+one vanilla letter shape per character. This example mounts four yellow letters on the south face of a
+blue signboard. Leave the row in front of the board free for the letters.
+
+```python
+import details
+from prefab_builder import paint
+
+b.fill(3, 3, 2, 8, 5, 2, "woodShapes:cube", tex=paint(153))
+for i, letter in enumerate("putt"):
+    details.put_facing(b, 4 + i, 4, 1, f"corrugatedMetalShapes:signLetter_{letter}", "south", tex=paint(152))
+```
+
+For other walls, lay the word out left to right as a player facing the sign would read it. Check that
+the first letter is on the player's left and the letters sit against the board.
+
+**Props and mascots.** Look for an existing model with `7dtd-kit vanilla search` or a ready-made assembly
+with `7dtd-kit poi parts`. For a custom build, use `7dtd-kit poi shapes --search` to find individual pieces.
+For a mini golf pirate, give the hat a projecting brim made of plates, use wedges for the sides of the coat
+and a narrow pole for the peg leg. Give the figure a back and a base. If the face would need a wall of
+colored squares, simplify it or use a custom model when the project allows one. See `references/props.md`.
+If only the pirate theme matters, try a broken mast with a lantern and a weathered chest beside the hole.
+
+Check the approach from the street, then walk past at eye level. Can you read the sign? Does the figure
+still look like the same object from the side? A good score for shape variety in `poi design` can't
+answer either question.
+
+## Parking and ground edges
+
+Use `exterior` for a storefront like Mo Power Electronics (`store_electronics_02`). Keep the drive aisle and the
+approach to the door clear. Start at the street end of each piece, on the left as you face the building.
+Use walking height for y. Width runs to your right and depth runs toward the building.
+
+```python
+import exterior
+
+# On a lot with YOffset -2, ground is y=1 and feet are at y=2. The building starts at z=19.
+exterior.sidewalk(b, (3, 2, 15), "north", width=12, depth=4)
+exterior.entrance(b, (15, 2, 14), "north", width=5, depth=5)
+exterior.parking_row(b, (4, 2, 10), "north", spaces=3, accessible=[2], weathering=0.2)
+```
+
+- Reserve `3 * spaces + 1` cells across and 5 deep. Flat white `concreteShapes:roadPaintDashCNTR` lines
+  divide the bays. Raised plates leave a step and trigger `raised-parking-stripes` in `poi design`.
+- Number bays from zero. Accessible spaces get blue stops and a two-cell-high sign one row beyond the
+  asphalt. Build the sidewalk first. `wheel_stops=False` omits stops. `weathering` is the chance per stop
+  of a crooked or broken one. Place cars and debris last.
+- The entrance adds a curb cell on each side of the clear brick width. Use `bollards=False` to omit the posts
+  or `rounded=False` on a sidewalk for a straight curb. The helpers can pave level terrain or empty cells.
+  They check the whole placement, including the other half of every stop, before writing.
+
+Set `YOffset` to minus the number of ground layers. With a negative offset, `Builder.save` sets exposed
+cube and trim edges to density -100 beside flat terrain at `y = -YOffset - 1`. The asphalt stays at -128.
+It also blends a path that reaches the lot boundary between two terrain cells. Custom densities, water
+and marked interiors stay untouched. For deliberate hand-shaped joins use `b.save(base, blend_terrain=False)`.
+
+For `terrain-gap` on an existing prefab, run `7dtd-kit poi edit blend-terrain <src> <out>` with a fresh output
+base, then `poi design <out>`. This changes only density. Replace raised lines in the build script. Check
+the join in the game client because the offline renderer draws terrain as cubes.
 
 ## Shapes and detail
 

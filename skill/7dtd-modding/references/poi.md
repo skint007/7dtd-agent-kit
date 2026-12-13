@@ -11,7 +11,8 @@ Quest tags need content: `clear`/`infested` need sleeper volumes, `fetch` a ques
 a generator setup. Build geometry in the game's prefab editor or with scripts: `scripts/prefab_builder.py`
 (`Builder`: blocks with multi-block children, paint per face, sleeper volumes, trigger groups, writes .tts/.nim/
 .xml/.ins) and `scripts/furnish.py` (desks, stairs, fire escapes, smashed walls, windows, room dressing, a route
-walker), `scripts/details.py` (window trim, baseboards, crown, plinths, parapets, pitched roofs) and
+walker), `scripts/details.py` (window trim, baseboards, crown, plinths, parapets, pitched roofs),
+`scripts/exterior.py` (parking rows, sidewalks and entrances) and
 `Builder.stamp` (copies in one of the game's ready-made parts). `references/poi-design.md` says how to lay one
 out and how to keep it from being a box of cubes; `poi design` checks the result.
 
@@ -44,6 +45,8 @@ doesn't change:
   plain block; pit covers filled). Reports barbed wire and sensors.
 - `remove-loot`: treasure-room blocks and valuable containers (swaps for trader display versions).
 - `unlock-doors`: clears the locked flag (legacy meta bit and composite door records).
+- `blend-terrain`: set the density of exposed cube and curb edges beside flat terrain to -100. Needs a negative
+  `YOffset`. Use a new output base and check with `poi design`. Blocks, paint and custom densities stay intact.
 - `weather [--amount 1.0]`: worn paint patches, chipped trim, rubble, cracks; deterministic per prefab.
 
 Chain them by passing each output as the next input. Verify with `poi info` (census) and a render.
@@ -63,5 +66,5 @@ a slope. A client can only join a server of the same game version: after a game 
 ## Renders
 
 `7dtd-kit poi render <prefab> <out.png> [--from 135 --pitch 35 --ymax 6 --size 1600x1000]`: the game's real models
-and textures (UnityPy + Blender, ~20 s; the first run extracts and caches game assets). It does not draw damage
-cracks or mines. Use it to check orientation by eye, and show the user pictures while you work.
+and textures (UnityPy + Blender, ~20 s; the first run extracts and caches game assets). It draws terrain as cubes.
+Check paving seams in the client. It also skips damage cracks and mines. Use it to check orientation by eye, and show the user pictures while you work.

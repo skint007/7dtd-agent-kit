@@ -749,7 +749,7 @@ def kind(b, x, y, z):
             return "free"                                 # the rail half of a 1x2x1 railed stair
     p = b.game.props(n)
     cls = p.get("Class")
-    if n == "air" or cls == "Sleeper" or cls == "Light" or "RailOnly" in n or n.startswith(WALK_THROUGH):
+    if n == "air" or cls in ("Sleeper", "Light") or "RailOnly" in n or n.startswith(WALK_THROUGH) or n.endswith(":roadPaintDashCNTR"):
         return "free"
     if n.startswith("corrugatedMetalShapes:catwalkV2") or n.startswith("steelShapes:catwalkV2") and "RailOnly" not in n:
         return "catwalk"

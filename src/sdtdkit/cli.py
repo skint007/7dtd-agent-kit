@@ -455,7 +455,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = po.add_parser("lint", help="Check a POI mod folder or prefab")
     c.add_argument("path")
     c.set_defaults(fn=cmd_poi)
-    c = po.add_parser("edit", help="Run an edit pass: strip-sleepers, unlock-doors, remove-traps, remove-loot, weather")
+    c = po.add_parser("edit", help="Run an edit pass: strip-sleepers, unlock-doors, remove-traps, remove-loot, blend-terrain, weather")
     c.add_argument("operation")
     c.add_argument("src")
     c.add_argument("out", help="Output base path (no extension)")
@@ -464,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = po.add_parser("design", help="Design checks against vanilla: chairs/desks, wall furniture, stairs, false floors, "
                                      "banded paint on columns, loot room enclosure, gated doors, props facing the wall, "
                                      "seats facing away from tables, dressing per room, "
-                                     "exterior wear, and detail (share of plain cubes per part of the "
+                                     "terrain seams, raised parking stripes, exterior wear, and detail (share of plain cubes per part of the "
                                      "building, shapes in use, window trim)")
     c.add_argument("prefab")
     c.add_argument("--tier", type=int)

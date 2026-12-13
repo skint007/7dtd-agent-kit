@@ -9,6 +9,14 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.5.0 (2026-12-12)
+
+- `Builder.save` blends exposed paving into flat terrain at ground level. For existing POIs, run
+  `7dtd-kit poi edit blend-terrain <src> <out>` to repair the edges without replacing blocks.
+- `exterior.py` builds parking rows with flat white lines, wheel stops and accessible spaces, plus sidewalks
+  with yellow curbs and brick entrances with bollards. `poi design` reports terrain gaps and raised parking stripes.
+- The POI guide shows how to build signs with vanilla letters and give mascots depth without pixel art.
+
 ## 0.4.2 (2026-12-11)
 
 More from walking the same tier 1 house, again with a `poi design` check for each:

@@ -81,6 +81,7 @@ class Prefab:
             new = np.where(child, (old & 0x7FFF) | CHILD_MASK, new) | (old & DECAL_MASK)
             self.blocks = np.where(old == 0, 0, new).astype("<u4")
         pos += 4 * n
+        self.density_offset = pos
         self.density = np.frombuffer(data, "i1", n, pos).reshape(shape).copy()
         pos += n
         self.damage = np.frombuffer(data, "<u2", n, pos).reshape(shape).copy()

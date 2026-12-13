@@ -8,6 +8,7 @@ Each check is measured against the game's own POIs, so its thresholds come from 
   - false floors (trap doors): a trap group that splits a floor with no way round it, so a careful player can't
     avoid it
   - dressing: floor debris and wall decor per room and overall, against the vanilla band of the tier
+  - ground: unblended paving edges and raised parking stripes on asphalt
   - exterior wear: share of the outside surface made of destroyed/broken shapes, broken windows, lot debris
   - paint direction: banded paints (trim, baseboard, wainscot, garage door) run up a 1-wide column, where vanilla
     only ever runs them sideways
@@ -94,6 +95,8 @@ class _Grid:
         p = Prefab(str(base.with_name(base.name + ".tts")))
         self.sx, self.sy, self.sz = p.sx, p.sy, p.sz
         self.raw = p.blocks
+        self.density = p.density
+        self.water = p.water
         self.damage = p.damage
         self.textures = p.textures
         self.tail = p.tail
@@ -195,7 +198,7 @@ class _Grid:
                     kind = "solid"
                 walk = (cls == "Sleeper" or bool(DEBRIS.match(n)) and kind == "model" or p.get("IsTerrainDecoration") == "true"
                         or (collide is not None and "movement" not in collide) or WALL_DECOR.match(n) is not None
-                        or cls == "Light" or "RailOnly" in n)   # edge rails: the cell itself can be stood in
+                        or cls == "Light" or "RailOnly" in n or n.endswith(":roadPaintDashCNTR"))   # edge rails: the cell itself can be stood in
                 t = dict(kind=kind, walk=walk, door=p.get("BlockTag") == "Door" or "door" in n.lower() and cls != "TrapDoor",
                          trap=cls == "TrapDoor", ladder=cls == "Ladder", stair="stairs" in n.lower() and "Spiral" not in n,
                          hollow="stairsHollow" in n and "Filler" not in n,
@@ -569,6 +572,59 @@ def _rooms_and_dressing(g: _Grid) -> dict:
                 loose_loot_inside=int((g.inside & is_loose).sum()),
                 quest_containers_inside=int((g.inside & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
                 _n=n_arr, _solid=solid)
+
+
+def _raised_stripes(g: _Grid, y: int):
+    """Repeated narrow runs on asphalt. A single plate or a continuous platform isn't a parking row."""
+    from .scripts import shapes
+
+    plates = set()
+    for i, name in g.nim.items():
+        if name.split(":")[-1] not in ("plate", "plateHalf", "plateQuarter"):
+            continue
+        for z, x in g.np.argwhere(g.type[:, y + 1, :] == i):
+            x, z = int(x), int(z)
+            if g.name(x, y, z) != "terrAsphalt":
+                continue
+            rot = int(g.rot[z, y + 1, x])
+            if rot < 24 and shapes.box(name, rot)[1][1] < 0.2:
+                plates.add((x, z))
+
+    stripes = set()
+    for dx, dz in ((1, 0), (0, 1)):
+        for x, z in plates:
+            if (x - dx, z - dz) in plates:
+                continue
+            run = []
+            while (x, z) in plates:
+                if (x + dz, z + dx) in plates or (x - dz, z - dx) in plates:
+                    break
+                run.append((x, z))
+                x, z = x + dx, z + dz
+            if len(run) >= 3 and any(sum((a + gap * dz, b + gap * dx) in plates for a, b in run) >= 3
+                                     for gap in (-5, -4, -3, -2, 2, 3, 4, 5)):
+                stripes.update(run)
+    return [(x, y + 1, z) for x, z in sorted(stripes)]
+
+
+def _ground_findings(g: _Grid) -> list:
+    from .scripts import terrain
+
+    y = terrain.ground_layer(g.yoffset, g.sy)
+    if y is None:
+        return []
+    findings = []
+    edges = terrain.unblended(g.raw, g.density, g.nim, g.inside, g.gd, y, g.water)
+    if edges:
+        findings.append(dict(check="terrain-gap", severity="warn", cells=edges[:20],
+                             message=f"{len(edges)} paving cells meet flat terrain at air density. The terrain "
+                                     "can dip away from the edge. Run `poi edit blend-terrain <src> <out>`."))
+    stripes = _raised_stripes(g, y)
+    if stripes:
+        findings.append(dict(check="raised-parking-stripes", severity="warn", cells=stripes[:20],
+                             message=f"{len(stripes)} raised plates form parallel lines on asphalt. For parking "
+                                     "use exterior.parking_row or concreteShapes:roadPaintDashCNTR with white paint."))
+    return findings
 
 
 def _exterior(g: _Grid, n_arr, solid) -> dict:
@@ -1312,7 +1368,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     bare = m.pop("_bare")
     margins = m.pop("_margins")
     band = vanilla_band(cfg, t, refresh)
-    findings = list(m["findings"])
+    findings = list(m["findings"]) + _ground_findings(g)
     s = m["stats"]
     findings += _detail_findings(cfg, s, band, t, props, bare)
     g_stats, g_find, gates = _gates(g, _trigger_records(g))

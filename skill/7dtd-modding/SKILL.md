@@ -42,13 +42,18 @@ If `configured` is false or `problems` names a path:
   `furnish.face` / `furnish.back_to` or `7dtd-kit poi facing <block>`, never from one table. Vanilla structure is
   under half plain cubes: pick blocks from `poi palette <theme>`, look a shape up with `poi shape <name>`, build
   trim, mouldings and roofs with `details.py`, take ready-made pieces from `poi parts`, and get shape rotations
-  from `shapes.rot_toward` / `rot_facing`, never by trial. Run
+  from `shapes.rot_toward` / `rot_facing`, never by trial. Use `exterior.parking_row` for flat road paint and
+  wheel stops, `exterior.sidewalk` and `exterior.entrance` for flush paving. Set a negative `YOffset` so
+  `Builder.save` blends the edges. For an existing POI use `poi edit blend-terrain <src> <out>`. Run
   `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
   chairs facing away from their table, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
   where the theme has none, bare rooms, a spotless outside, walls, ceilings and roofs left as plain cubes, windows
   without trim, pictures hung off the wall or under a cupboard, a closet sunk into the floor or out in a room, windows hard
   against a door, nothing to search until the loot room and too much in it)
   against the vanilla band of the tier.
+- Signs and custom objects: avoid pixel art unless the user asks for it. Use vanilla `signLetter_*` shapes
+  for lettering. Build props and mascots from recognizable parts with depth. Check them at player height
+  from the front and side. See "Signs, mascots and custom objects" in `references/poi-design.md`.
 - New block models (props: machines, furniture, anything vanilla lacks): read `references/props.md` before the first
   model. It has the bar (worn, varied, original, dead screens), the steps (`7dtd-kit props new/art/build/scan/icons/
   bundle`), the block XML template, and the in-game checks.
