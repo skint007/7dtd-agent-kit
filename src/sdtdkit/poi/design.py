@@ -1,6 +1,6 @@
 """Design checks for a POI: the things a player notices that a load check never will.
 
-Each check is measured against the game's own POIs, so its thresholds come from vanilla rather than taste:
+The checks combine measurements of vanilla POIs with problems players spotted during walkthroughs.
   - furniture: chairs beside desks instead of at them, wall furniture (file cabinets, single shelves, fridges,
     cupboards) standing in the open with nothing behind it
   - stairs: flights whose top step runs into a block face (the player has to jump), flights whose bottom step
@@ -18,7 +18,8 @@ Each check is measured against the game's own POIs, so its thresholds come from 
     reached through the door they open
   - built wrong (each found by a player walking a scripted POI): a rail between two cells of a catwalk, wreckage
     with its bulk toward open air, floor junk on stair steps, a hanging across a door, over shelves or off the
-    hollow side of a half wall or under a cupboard, a prop vanilla hangs standing on the floor, a modular closet
+    hollow side of a half wall, on stair supports or under a cupboard, a blocked fridge, exposed toilets,
+    stall gaps or cube dividers, indoor groups of park benches, a prop vanilla hangs standing on the floor, a modular closet
     piece out in a room, a window's side strip cut short by the crown moulding, a window hard against a door or
     a corner, a loot room whose sleeper volume
     reaches out into the corridor
@@ -288,12 +289,121 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
 KNOCKED = re.compile(r"(?i)fallen|leaning|folded|broken")
 
 
-def _facing(g: _Grid) -> tuple[dict, list]:
+def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
+    """Look along a row of toilets for privacy and across each stall door for missing or bulky partitions."""
+    import shapes
+    from .facing import STEP
+    exposed, gaps, cubes = set(), set(), set()
+
+    def partition(a, y, c, along_x, jamb=None):
+        # A post, or a panel turned across the stall, leaves the side open.
+        for h in (y, y + 1):
+            n = g.name(a, h, c)
+            if not g.inb(a, h, c):
+                return False
+            px, py, pz = g.parent.get((a, h, c), (a, h, c))
+            r = int(g.rot[pz, py, px])
+            if n.startswith(("bathroomStallSupport", "bathroomStallWall")):
+                runs_x = r % 2 == (1 if n == "bathroomStallWall" else 0)
+                if runs_x != along_x:
+                    return False
+            elif not g.solid(a, h, c):
+                return False
+            elif shapes.known(n) and r < 24:
+                lo, hi = shapes.box(n, r)
+                axis = 0 if along_x else 2
+                if hi[1] - lo[1] < 0.8:
+                    return False
+                if jamb:
+                    # A continuous side wall can meet the door directly or via a narrow corner trim piece.
+                    if hi[2 - axis] - lo[2 - axis] >= 0.8:
+                        continue
+                    if all(hi[i] >= 0.95 if sign > 0 else lo[i] <= 0.05 for i, sign in zip((0, 2), jamb)):
+                        continue
+                if hi[axis] - lo[axis] < 0.8:
+                    return False
+        return True
+
+    def cube_divider(a, y, c, sx, sz):
+        if not all(g.name(a, h, c).endswith(":cube") for h in (y, y + 1)):
+            return False
+        # A room wall meets a ceiling that continues over both stalls. A free-standing divider stops short.
+        for h in range(y + 2, g.sy):
+            if not g.solid(a, h, c):
+                return True
+            if g.solid(a + sx, h, c + sz) and g.solid(a - sx, h, c - sz):
+                break
+        return False
+
+    for (x, y, z), front in toilets.items():
+        dx, dz = STEP[front]
+        between = []
+        for distance in range(1, 4):
+            other = (x + distance * dz, y, z - distance * dx)
+            if other in toilets:
+                if toilets[other] == front:
+                    if not any(partition(*cell, along_x=bool(dx)) for cell in between):
+                        exposed.update(((x, y, z), other))
+                    cubes.update(cell for cell in between if cube_divider(*cell, dz, -dx))
+                    # A missing door can leave a hole between a shared panel and its front post.
+                    for a, _, c in between:
+                        if (g.name(a, y, c) == "bathroomStallWall"
+                                and not g.name(a + dx, y, c + dz).startswith("bathroomStallSupport")
+                                and g.name(a + 2 * dx, y, c + 2 * dz).startswith("bathroomStallSupport")
+                                and not partition(a + dx, y, c + dz, along_x=bool(dx))):
+                            gaps.add((a + dx, y, c + dz))
+                break
+            between.append(other)
+
+    for (x, y, z), r in doors.items():
+        dx, dz = BACK[r]                                  # from the door towards the tank
+        depth = next((d for d in (2, 1, 3) if (x + d * dx, y, z + d * dz) in toilets), 0)
+        if depth:
+            rear = (x + (depth + 1) * dx, y, z + (depth + 1) * dz)
+            if not partition(*rear, along_x=bool(dz)):
+                gaps.add(rear)
+        for side in (-1, 1):
+            sx, sz = side * dz, -side * dx
+            neighbour = any(doors.get((x + k * sx, y, z + k * sz)) == r for k in (2, 3))
+            for d in range(depth + 1):
+                a, c = x + sx + d * dx, z + sz + d * dz
+                # A room wall can close an end. Between stalls, a two-high stack of cubes is a bulky divider.
+                along_x = bool(sx) if d == 0 else bool(dx)
+                jamb = None
+                if d == 0 and (not neighbour or g.solid(a, y + 2, c)) and partition(a + dx, y, c + dz, bool(dx)):
+                    jamb = (dx - sx, dz - sz)
+                if not partition(a, y, c, along_x, jamb):
+                    # Vanilla pairs doors and sometimes leaves extra elbow room between the post and a side wall.
+                    if d == 0 and doors.get((a, y, c)) == r:
+                        break
+                    if d == 0 or not partition(a + sx, y, c + sz, along_x):
+                        gaps.add((a, y, c))
+                elif neighbour and cube_divider(a, y, c, sx, sz):
+                    cubes.add((a, y, c))
+    findings = []
+    if exposed:
+        findings.append(dict(check="exposed-toilets", severity="warn", cells=sorted(exposed)[:20],
+                             message=f"{len(exposed)} toilets sit side by side without a partition. Give each a private "
+                                     "room or use furnish.stall_row against a solid wall."))
+    if gaps:
+        findings.append(dict(check="stall-gap", severity="warn", cells=sorted(gaps)[:20],
+                             message=f"Gaps in bathroom stalls ({len(gaps)} cells). Fit bathroomStallSupport beside each "
+                                     "door and run bathroomStallWall panels back to a solid wall behind the toilet."))
+    if cubes:
+        findings.append(dict(check="stall-cube-divider", severity="warn", cells=sorted(cubes)[:20],
+                             message=f"Found {len(cubes)} full-block divider positions between stalls. Use bathroomStallWall "
+                                     "and shared bathroomStallSupport pieces in furnish.stall_row."))
+    return dict(exposed_toilets=len(exposed), stall_gaps=len(gaps), stall_cube_dividers=len(cubes)), findings
+
+
+def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     """Props turned the wrong way, judged by each prop's own front (fronts.json): wall props (toilets, sinks, TVs,
     cabinets, hangings) with their front against a wall and their back to the room, and seats beside a table that
     face another way."""
     import fronts
+    import furnish
     from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
+    toilets, stall_doors, low_medicine, blocked_fridges = {}, {}, [], []
     np = g.np
     backwards, away, wall_props, seats, on_floor, closets, in_open = [], [], 0, 0, [], 0, []
 
@@ -312,15 +422,25 @@ def _facing(g: _Grid) -> tuple[dict, list]:
                 in_open.append((x, y, z))
         # the floor, not a counter top or a ledge along a wall: someone could stand beside it, level with it, and
         # nowhere beside it is the floor a step lower
-        if (fronts.off_floor(n) and g.solid(x, y - 1, z) and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())
+        if ((n.startswith(furnish.MEDICINE) or fronts.off_floor(n)) and g.solid(x, y - 1, z)
+                and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())
                 and not any(stand(x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
-            on_floor.append((x, y, z, n))
+            if n.startswith(furnish.MEDICINE):
+                low_medicine.append((x, y, z))
+            else:
+                on_floor.append((x, y, z, n))
         if r > 3:
             continue
+        if n == "bathroomStallDoor":
+            stall_doors[x, y, z] = r
         v = fronts.info(n)
         f = fronts.facing_at(n, r) if v else None
         if not f:
             continue
+        if n.startswith("cntToilet"):
+            toilets[x, y, z] = f
+        if n.startswith(furnish.FRIDGES) and furnish.fridge_blocked(view, x, y, z, f):
+            blocked_fridges.append((x, y, z))
         if SEAT.search(n) and not NOT_SEAT.search(n):
             if KNOCKED.search(n):
                 continue              # fallen / folded chairs lie any way
@@ -341,7 +461,16 @@ def _facing(g: _Grid) -> tuple[dict, list]:
     stats = {"wall_props": wall_props, "wall_props_backwards": len(backwards), "seats_at_tables": seats,
              "seats_facing_away": len(away), "hung_props_on_floor": len(on_floor), "modular_closets": closets,
              "modular_closets_in_the_open": len(in_open)}
-    findings = []
+    bathroom_stats, findings = _bathrooms(g, toilets, stall_doors)
+    stats.update(bathroom_stats, medicine_on_floor=len(low_medicine), blocked_fridges=len(blocked_fridges))
+    if blocked_fridges:
+        findings.append(dict(check="fridge-blocked", severity="warn", cells=blocked_fridges[:20],
+                             message=f"Blocked fridge fronts ({len(blocked_fridges)}). Leave a clear aisle "
+                                     "one cell wide and two high between the fridge doors and the bar or counter."))
+    if low_medicine:
+        findings.append(dict(check="medicine-on-floor", severity="warn", cells=low_medicine[:20],
+                             message=f"Medicine cabinets or pill cases at floor level ({len(low_medicine)}). Use "
+                                     "furnish.back_to one cell higher, over a sink, counter or clear floor."))
     if in_open:
         findings.append(dict(check="closet-in-the-open", severity="warn",
                              message=f"{len(in_open)} of {closets} modular closet pieces stand out in a room. The block is "
@@ -549,16 +678,22 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     below = np.zeros_like(solid)
     below[:, 1:, :] = solid[:, :-1, :]
     floor = g.inside & ~solid & below
-    rooms = []
+    rooms, bench_groups = [], []
+    has_benches = any(n.startswith("parkBench") for n in g.nim.values())
     for y in range(1, g.sy - 1):
         lvl = floor[:, y, :] & ~np.vectorize(lambda n: g.traits(n).get("door", False))(n_arr[:, y, :])
-        if lvl.sum() < 12:
+        if lvl.sum() < (3 if has_benches else 12):
             continue
         lab = _components(lvl)
         groups = {}
         for (x, z), k in lab.items():
             groups.setdefault(k, []).append((x, z))
         for cells in groups.values():
+            if has_benches:
+                benches = [(x, y, z) for x, z in cells if n_arr[z, y, x].startswith("parkBench")
+                           and (x, y, z) not in g.parent]
+                if len(benches) >= 3:
+                    bench_groups.append(benches)
             if len(cells) < 16:
                 continue
             deb = sum(1 for x, z in cells if is_debris[z, y, x])
@@ -571,7 +706,7 @@ def _rooms_and_dressing(g: _Grid) -> dict:
                 wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
                 loose_loot_inside=int((g.inside & is_loose).sum()),
                 quest_containers_inside=int((g.inside & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
-                _n=n_arr, _solid=solid)
+                bench_groups=bench_groups, _n=n_arr, _solid=solid)
 
 
 def _raised_stripes(g: _Grid, y: int):
@@ -756,6 +891,9 @@ class _WalkView:
     def name(self, x, y, z):
         return self.g.name(x, y, z) or "air"
 
+    def rot(self, x, y, z):
+        return int(self.g.rot[z, y, x])
+
 
 def _xml_channels(g: _Grid) -> tuple[set, set]:
     """Channels fired by trigger volumes and listened on by sleeper volumes (prefab XML)."""
@@ -907,16 +1045,18 @@ WRECK = re.compile(r"Destroyed|brickDestroyed|cubeTrimDestroyed")
 OPPOSITE4 = {"north": "south", "south": "north", "east": "west", "west": "east"}
 
 
-def _built_wrong(g: _Grid) -> tuple[dict, list]:
+def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     """Pieces put down the wrong way round or in the way, each found by a player walking a scripted POI: a rail
     between two cells of a walkway, wreckage facing into the hole it was broken out of, floor junk on a stair,
     a hanging across a door."""
     import fronts
+    import furnish
     import shapes
     from .facing import STEP
     np = g.np
     rails, wrecks, away, on_stairs, over_door = [], 0, [], [], []
     overlap, beside, blocked, unrailed, hangings, doors, edges_open, off_wall, crowded = [], [], [], [], 0, 0, 0, [], []
+    stair_hangings = []
     holes = {}                                             # stairwell hole cell -> [(floor cell beside it, unrailed?)]
 
     def opening(x, y, z):                                  # a window, a door, or nothing where a wall should be
@@ -1027,6 +1167,8 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                     over_door.append((x, y, z))
                 elif key.startswith(("picture", "painting", "signBulletin", "poster", "signPoster", "wallClock", "wallMirror")):
                     hangings += 1
+                    if any(furnish.stair_backing(view, cx + dx, cy, cz + dz) for cx, cy, cz in cells):
+                        stair_hangings.append((x, y, z))
                     for cx, cy, cz in cells:               # the wall behind it must close its face toward it
                         w = (cx + dx, cy, cz + dz)
                         m, wr = g.name(*w), int(g.rot[w[2], w[1], w[0]]) if g.inb(*w) else 0
@@ -1045,7 +1187,7 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                  debris_on_stairs=len(on_stairs), hangings_over_doors=len(over_door),
                  multiblock_halves_in_blocks=len(overlap), doors=doors, doors_blocked=len(blocked), hangings=hangings,
                  hangings_beside_openings=len(beside), hangings_off_wall=len(off_wall), hangings_crowded=len(crowded),
-                 stair_edges=edges_open,
+                 hangings_on_stairs=len(stair_hangings), stair_edges=edges_open,
                  stair_edges_unrailed=len(unrailed))
     findings = []
     if overlap:
@@ -1111,6 +1253,10 @@ def _built_wrong(g: _Grid) -> tuple[dict, list]:
                                      "them with a cell of plain wall either side, toward the middle of the stretch "
                                      "(furnish.hang refuses otherwise; furnish.tidy moves them).",
                              cells=beside[:20]))
+    if stair_hangings:
+        findings.append(dict(check="hanging-on-stairs", severity="warn", cells=stair_hangings[:20],
+                             message=f"Wall decorations on steps or their solid supports ({len(stair_hangings)}). Move them "
+                                     "to a plain wall. furnish.hang skips stair supports and furnish.tidy clears them."))
     if off_wall:
         findings.append(dict(check="hanging-off-wall", severity="warn",
                              message=f"{len(off_wall)} of {hangings} pictures, posters, boards, clocks and mirrors have no wall "
@@ -1219,8 +1365,9 @@ def measure(cfg: Config, base: Path) -> dict:
     s_stats, s_find = _stairs(g)
     t_stats, t_find = _traps(g)
     p_stats, p_find = _paint_columns(g)
-    o_stats, o_find = _facing(g)
-    w_stats, w_find = _built_wrong(g)
+    view = _WalkView(g)
+    o_stats, o_find = _facing(g, view)
+    w_stats, w_find = _built_wrong(g, view)
     k_stats, k_find = _window_frames(g)
     margins = _window_margins(g)
     k_stats.update(window_side_edges=margins["edges"], window_edges_at_doors=len(margins["door"]),
@@ -1235,9 +1382,15 @@ def measure(cfg: Config, base: Path) -> dict:
             if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity"))
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
+    benches = d["bench_groups"]
+    if benches:
+        w_find.append(dict(check="indoor-park-benches", severity="info", cells=[c for group in benches for c in group][:20],
+                           message=f"Review indoor rooms with three or more park benches ({len(benches)} found). "
+                                   "For a waiting area, use indoor chairs facing reception, a side table and a clear aisle."))
     fl = max(1, d["floor_cells"])
     loose = d["loose_loot"]
-    stats = dict(floor_cells=d["floor_cells"], debris=d["debris"], debris_per_100_floor=round(100 * d["debris"] / fl, 1),
+    stats = dict(rooms_with_park_benches=len(benches), floor_cells=d["floor_cells"], debris=d["debris"],
+                 debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
                  loose_loot=loose, loose_loot_inside=d["loose_loot_inside"], quest_containers_inside=d["quest_containers_inside"], loose_loot_per_100_floor=round(100 * loose / fl, 1),
                  **ext, **f_stats, **s_stats, **t_stats, **p_stats, **o_stats, **w_stats, **k_stats)

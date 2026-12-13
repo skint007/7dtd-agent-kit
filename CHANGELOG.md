@@ -9,6 +9,15 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.6.0 (2026-12-12)
+
+- `poi design` now points out blocked fridges, exposed toilets, gaps and bulky dividers in stalls,
+  pictures on stair supports and medicine cabinets at floor level. It also suggests reviewing rooms
+  with groups of outdoor benches.
+- `furnish.stall_row` builds complete stalls with shared partitions. `face` and `back_to` catch blocked
+  fridges and low medicine cabinets during placement. `hang` skips stair supports and `tidy` removes
+  decorations hung on them.
+
 ## 0.5.0 (2026-12-12)
 
 - `Builder.save` blends exposed paving into flat terrain at ground level. For existing POIs, run

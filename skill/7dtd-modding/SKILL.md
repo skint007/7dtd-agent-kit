@@ -44,7 +44,10 @@ If `configured` is false or `problems` names a path:
   trim, mouldings and roofs with `details.py`, take ready-made pieces from `poi parts`, and get shape rotations
   from `shapes.rot_toward` / `rot_facing`, never by trial. Use `exterior.parking_row` for flat road paint and
   wheel stops, `exterior.sidewalk` and `exterior.entrance` for flush paving. Set a negative `YOffset` so
-  `Builder.save` blends the edges. For an existing POI use `poi edit blend-terrain <src> <out>`. Run
+  `Builder.save` blends the edges. For an existing POI use `poi edit blend-terrain <src> <out>`.
+  Leave a working aisle behind bars, build public bathrooms with `furnish.stall_row`, mount medicine
+  cabinets one cell above foot level and keep art off stair supports. Choose indoor seating for waiting
+  rooms. Check these again after dressing, including the `indoor-park-benches` advisory. Run
   `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
   chairs facing away from their table, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
   where the theme has none, bare rooms, a spotless outside, walls, ceilings and roofs left as plain cubes, windows
