@@ -3,11 +3,13 @@
 The checks combine measurements of vanilla POIs with problems players spotted during walkthroughs.
   - furniture: chairs beside desks instead of at them, wall furniture (file cabinets, single shelves, fridges,
     cupboards) standing in the open with nothing behind it
-  - stairs: flights whose top step runs into a block face (the player has to jump), flights whose bottom step
+  - pacing: quiet rooms, encounter sizes and stash guards by tier
+  - stairs: blocked approaches, missing landings, flights whose top step runs into a block face, flights whose bottom step
     hangs in the air, hollow stair shapes sitting on full cubes (a triangular notch shows on the side)
   - false floors (trap doors): a trap group that splits a floor with no way round it, so a careful player can't
     avoid it
-  - dressing: floor debris and wall decor per room and overall, against the vanilla band of the tier
+  - dressing: matching appliances, picture density, floor debris and wall decor per room and overall
+  - fences: visible gaps between a straight panel and a post
   - ground: unblended paving edges and raised parking stripes on asphalt
   - exterior wear: share of the outside surface made of destroyed/broken shapes, broken windows, lot debris
   - paint direction: banded paints (trim, baseboard, wainscot, garage door) run up a 1-wide column, where vanilla
@@ -522,8 +524,10 @@ def _full_block(g: _Grid, x, y, z) -> bool:
     return g.solid(x, y, z) and not FULL_BLOCKISH.search(n.split(":")[-1])
 
 
-def _stairs(g: _Grid) -> tuple[dict, list]:
+def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
+    import furnish
     np = g.np
+    blocked, gaps = [], []
     out = g.outside()
     jump, hanging, notch = [], [], []
     flights = 0
@@ -546,9 +550,15 @@ def _stairs(g: _Grid) -> tuple[dict, list]:
             # top step: the cell ahead at the same height should be the landing
             if g.passable(x + dx, y, z + dz) and _full_block(g, x + dx, y + 1, z + dz):
                 jump.append((x, y, z))
+            elif (g.passable(x + dx, y, z + dz) and g.passable(x + dx, y - 1, z + dz)
+                  and _full_block(g, x + 2 * dx, y, z + 2 * dz)
+                  and g.passable(x + 2 * dx, y + 1, z + 2 * dz)):
+                gaps.append((x + dx, y, z + dz))
         bx, bz = x - dx, z - dz
         if not g.traits(g.name(bx, y - 1, bz))["stair"] and not g.traits(g.name(bx, y, bz))["stair"]:
             flights += 1
+            if g.inb(bx, y, bz) and furnish.blocked_approach(view, bx, y, bz):
+                blocked.append((bx, y, bz))
             # bottom step: is there anything to step up from? Only judged out of doors, where a hanging flight shows.
             if y > 1 and g.inb(bx, y, bz) and out[bz, y, bx] and g.passable(bx, y, bz):
                 gap, yy = 0, y - 1
@@ -565,6 +575,12 @@ def _stairs(g: _Grid) -> tuple[dict, list]:
             if below.endswith(":cube"):
                 notch.append((x, y, z))
     findings = []
+    if blocked:
+        findings.append(dict(check="stair-bottom-blocked", severity="error", cells=blocked[:20],
+                             message="Leave one clear cell with headroom before the first step across the full width of the stairs."))
+    if gaps:
+        findings.append(dict(check="stair-landing-gap", severity="warn", cells=gaps[:20],
+                             message="A one-cell gap separates the top step from the deck. Extend the landing at the step's height."))
     if jump:
         findings.append(dict(check="stair-top-needs-jump", severity="error",
                              message=f"{len(jump)} flights end with the top step facing a block one higher: the player has to "
@@ -582,7 +598,7 @@ def _stairs(g: _Grid) -> tuple[dict, list]:
                                      "step's side. Vanilla puts stairsFilledVerticalUV on cubes, or stairsHollow on "
                                      "rampInclineFiller.",
                              cells=notch[:20]))
-    return {"stair_flights": flights}, findings
+    return dict(stair_flights=flights, blocked_stair_approaches=len(blocked), stair_landing_gaps=len(gaps)), findings
 
 
 def _walk_level(g: _Grid, y: int, use_traps: bool):
@@ -705,9 +721,14 @@ def _rooms_and_dressing(g: _Grid) -> dict:
                 continue
             deb = sum(1 for x, z in cells if is_debris[z, y, x])
             wd = sum(1 for x, z in cells for dy in (0, 1, 2) if y + dy < g.sy and is_wall[z, y + dy, x])
+            pictures = [(x, h, z) for x, z in cells for h in range(y, min(y + 3, g.sy))
+                        if (x, h, z) not in g.parent and n_arr[z, h, x].startswith(("picture", "painting"))
+                        and not n_arr[z, h, x].startswith("pictureDesk")]
             xs = [c[0] for c in cells]
             zs = [c[1] for c in cells]
-            rooms.append(dict(y=y, x=(min(xs), max(xs)), z=(min(zs), max(zs)), floor=len(cells), debris=deb, wall_decor=wd))
+            sleepers = sum(n_arr[z, y, x].startswith("sleeper") for x, z in cells)
+            rooms.append(dict(pictures=pictures, sleeper_sites=sleepers, y=y, x=(min(xs), max(xs)), z=(min(zs), max(zs)),
+                              floor=len(cells), debris=deb, wall_decor=wd))
     total_floor = int(floor.sum())
     return dict(floor_cells=total_floor, debris=int((floor & is_debris).sum()),
                 wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
@@ -1077,6 +1098,24 @@ WRECK = re.compile(r"Destroyed|brickDestroyed|cubeTrimDestroyed")
 OPPOSITE4 = {"north": "south", "south": "north", "east": "west", "west": "east"}
 
 
+def _fence_gaps(g: _Grid, x, y, z, name, rot):
+    """A bar panel on the cell edge can miss a narrow post even in the next occupied cell."""
+    import shapes
+    lo, hi = shapes.box(name, rot)
+    for sign in (-1, 1):
+        dx, dz = (sign, 0) if hi[0] - lo[0] > hi[2] - lo[2] else (0, sign)
+        c = (x + dx, y, z + dz)
+        post = g.name(*c)
+        if not post.split(":")[-1].lower().startswith(("pillar", "pole", "post")) or not shapes.known(post):
+            continue
+        r = int(g.rot[c[2], c[1], c[0]])
+        if r < 24:
+            low, high = shapes.box(post, r)
+            offset = (dx, 0, dz)
+            if (low + offset > hi + 0.02).any() or (lo > high + offset + 0.02).any():
+                yield c
+
+
 def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     """Pieces put down the wrong way round or in the way, each found by a player walking a scripted POI: a rail
     between two cells of a walkway, wreckage facing into the hole it was broken out of, floor junk on a stair,
@@ -1089,6 +1128,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     rails, wrecks, away, on_stairs, over_door = [], 0, [], [], []
     overlap, beside, blocked, unrailed, hangings, doors, edges_open, off_wall, crowded = [], [], [], [], 0, 0, 0, [], []
     stair_hangings = []
+    fence_gaps, duplicates = set(), set()
     holes = {}                                             # stairwell hole cell -> [(floor cell beside it, unrailed?)]
 
     def opening(x, y, z):                                  # a window, a door, or nothing where a wall should be
@@ -1142,6 +1182,10 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         r = int(g.rot[z, y, x])
         key = n.split(":")[-1]
         tr = g.traits(n)
+        if r < 4 and key in ("bars", "barsCentered", "fence", "fenceCentered", "fencePicketFull"):
+            fence_gaps.update(_fence_gaps(g, x, y, z, n, r))
+        if other := furnish.matching_appliance(view, x, y, z, n, r):
+            duplicates.update(((x, y, z), other))
         if (g.gd.props(n).get("BlockTag") == "Door" and not n.startswith("cnt") and tr["kind"] == "model"
                 and (g.gd.multidim(n) or (1, 1, 1))[1] == 2):                                  # armoires are tagged Door too
             doors += 1
@@ -1199,7 +1243,8 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                     over_door.append((x, y, z))
                 elif key.startswith(("picture", "painting", "signBulletin", "poster", "signPoster", "wallClock", "wallMirror")):
                     hangings += 1
-                    if any(furnish.stair_backing(view, cx + dx, cy, cz + dz) for cx, cy, cz in cells):
+                    if any(furnish.over_stairs(view, cx, cy, cz) or furnish.stair_backing(view, cx + dx, cy, cz + dz)
+                           for cx, cy, cz in cells):
                         stair_hangings.append((x, y, z))
                     for cx, cy, cz in cells:               # the wall behind it must close its face toward it
                         w = (cx + dx, cy, cz + dz)
@@ -1215,13 +1260,22 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                         beside.append((x, y, z))
                     if any((cx, cy + 1, cz) not in cells and furniture(g.name(cx, cy + 1, cz)) for cx, cy, cz in cells):
                         crowded.append((x, y, z))              # under a cupboard or a shelf
-    stats = dict(rails_across_walkway=len(rails), wreck_pieces_by_a_wall=wrecks, wreck_pieces_facing_away=len(away),
+    stats = dict(fence_post_gaps=len(fence_gaps), duplicate_appliances=len(duplicates),
+                 rails_across_walkway=len(rails), wreck_pieces_by_a_wall=wrecks, wreck_pieces_facing_away=len(away),
                  debris_on_stairs=len(on_stairs), hangings_over_doors=len(over_door),
                  multiblock_halves_in_blocks=len(overlap), doors=doors, doors_blocked=len(blocked), hangings=hangings,
                  hangings_beside_openings=len(beside), hangings_off_wall=len(off_wall), hangings_crowded=len(crowded),
                  hangings_on_stairs=len(stair_hangings), stair_edges=edges_open,
                  stair_edges_unrailed=len(unrailed))
     findings = []
+    if fence_gaps:
+        findings.append(dict(check="fence-post-gap", severity="warn", cells=sorted(fence_gaps)[:20],
+                             message=f"Fence panels miss {len(fence_gaps)} post cells. Use full-width square posts or "
+                                     "keep the panels continuous and put columns behind them."))
+    if duplicates:
+        findings.append(dict(check="duplicate-appliance", severity="info", cells=sorted(duplicates)[:20],
+                             message="Matching appliances stand together facing the same way. Keep intentional banks, "
+                                     "otherwise replace the spare with a counter or leave space."))
     if overlap:
         findings.append(dict(check="multiblock-overlaps", severity="error",
                              message=f"{len(overlap)} cells hold a block, or the half of another, where the other half of a "
@@ -1287,7 +1341,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                              cells=beside[:20]))
     if stair_hangings:
         findings.append(dict(check="hanging-on-stairs", severity="warn", cells=stair_hangings[:20],
-                             message=f"Wall decorations on steps or their solid supports ({len(stair_hangings)}). Move them "
+                             message=f"Wall decorations over steps, at their foot or on their supports ({len(stair_hangings)}). Move them "
                                      "to a plain wall. furnish.hang skips stair supports and furnish.tidy clears them."))
     if off_wall:
         findings.append(dict(check="hanging-off-wall", severity="warn",
@@ -1394,10 +1448,10 @@ def _window_margins(g: _Grid) -> dict:
 def measure(cfg: Config, base: Path) -> dict:
     g = _Grid(cfg, base)
     f_stats, f_find = _furniture(g)
-    s_stats, s_find = _stairs(g)
+    view = _WalkView(g)
+    s_stats, s_find = _stairs(g, view)
     t_stats, t_find = _traps(g)
     p_stats, p_find = _paint_columns(g)
-    view = _WalkView(g)
     o_stats, o_find = _facing(g, view)
     w_stats, w_find = _built_wrong(g, view)
     k_stats, k_find = _window_frames(g)
@@ -1414,6 +1468,11 @@ def measure(cfg: Config, base: Path) -> dict:
             if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity"))
     d = _rooms_and_dressing(g)
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
+    art = [r["pictures"] for r in d["rooms"] if len(r["pictures"]) > (r["floor"] + 79) // 80]
+    if art:
+        w_find.append(dict(check="picture-heavy-room", severity="info", cells=[c for group in art for c in group][:20],
+                           message=f"{len(art)} rooms exceed one picture per 80 floor cells rounded up. "
+                                   "Keep intentional galleries. Leave some walls bare elsewhere."))
     benches = d["bench_groups"]
     if benches:
         w_find.append(dict(check="indoor-park-benches", severity="info", cells=[c for group in benches for c in group][:20],
@@ -1421,7 +1480,7 @@ def measure(cfg: Config, base: Path) -> dict:
                                    "For a waiting area, use indoor chairs facing reception, a side table and a clear aisle."))
     fl = max(1, d["floor_cells"])
     loose = d["loose_loot"]
-    stats = dict(rooms_with_park_benches=len(benches), floor_cells=d["floor_cells"], debris=d["debris"],
+    stats = dict(picture_heavy_rooms=len(art), rooms_with_park_benches=len(benches), floor_cells=d["floor_cells"], debris=d["debris"],
                  debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
                  loose_loot=loose, loose_loot_inside=d["loose_loot_inside"], quest_containers_inside=d["quest_containers_inside"], loose_loot_per_100_floor=round(100 * loose / fl, 1),
@@ -1546,6 +1605,41 @@ def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, b
     return out
 
 
+def _pacing(tier, props, rooms, loot, volume):
+    """Volume limits describe possible encounters. Markers are alternate sites, not extra zombies."""
+    from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS
+    groups = props.get("SleeperVolumeGroup", "").split(",")
+    maxima = [int(s) if s.strip().isdigit() else 0 for s in groups[2::3]]
+    active = [n for n in maxima if n > 0]
+    if tier not in SLEEPER_TARGETS or not active:
+        return {}, []
+    target, peak = SLEEPER_TARGETS[tier]
+    quiet = sum(r["sleeper_sites"] == 0 for r in rooms)
+    small = sum(n <= 2 for n in active)
+    index = volume.get("volume") if volume else None
+    stash = maxima[index] if index is not None and index < len(maxima) else None
+    stats = dict(quiet_rooms=quiet, encounter_sizes=dict(Counter(active)), sleeper_spawn_max=sum(active),
+                 tier_spawn_target=target, loot_spawn_max=stash, loot_spawn_target=peak)
+    findings = []
+    # Higher tiers should have several larger encounters outside the stash.
+    flat = len(active) >= 4 and (len(set(active)) == 1 or
+                                sum(n >= 3 for n in active) < LARGE_GROUPS[tier])
+    if flat or (len(rooms) >= 4 and quiet == 0):
+        findings.append(dict(check="uniform-sleeper-pacing", severity="info",
+                             message=f"{small} of {len(active)} groups have one or two spawns at most. "
+                                     f"{quiet} of {len(rooms)} indoor rooms have no normal sleeper sites. "
+                                     f"Vary the groups and leave some rooms quiet. Use sleeper_plan for tier {tier} "
+                                     f"with about {target} spawns across the route."))
+    ordinary = sorted(n for i, n in enumerate(maxima) if i != index and n > 0)
+    typical = ordinary[len(ordinary) // 2] if ordinary else 0
+    if loot and not loot["open"] and (stash is None or stash < peak or stash <= typical):
+        findings.append(dict(check="light-loot-encounter", severity="info", cells=[loot["at"]],
+                             message=f"The stash has {'no matching volume' if stash is None else f'a maximum of {stash} spawns'}. "
+                                     f"Plan a stronger fight than a typical room, around {peak} at tier {tier}. "
+                                     "Fit the volume to the room and check its normal spawn sites."))
+    return stats, findings
+
+
 def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: bool = False) -> dict:
     base = find(cfg, name_or_path)
     props = xml_props(base)
@@ -1589,6 +1683,9 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                          "small piles, which is most of what a player finds to search on the way in. Set "
                                          "them down a room apart, on the route and in its dead ends.", cells=near[:20]))
     volume = _loot_volume(props, loot, g) if loot else None
+    pacing, advice = _pacing(t, props, m["rooms"], loot, volume)
+    s.update(pacing)
+    findings += advice
     if loot:
         loot.pop("_cells")
         loot["sleeper_volume"] = volume
@@ -1614,7 +1711,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     for k, label, hint in (
         ("debris_per_100_floor", "floor debris", "scatter garbage_decor1-3, newspaperDecor01-04, rubbishDecor, bloodDecor, "
                                                  "glassBroken_* under windows, cntTrashPile*, rubblePile* under damage"),
-        ("wall_decor_per_100_floor", "wall decor", "pictures, wall clocks, posters, exit signs, bulletin boards, conduit and pipes"),
+        ("wall_decor_per_100_floor", "wall decor", "exit signs, bulletin boards, clocks, conduit and pipes where they fit"),
         ("loose_loot_per_100_floor", "things to search lying about (not furniture, not the stash)",
          "cntTrashPile01-09, cntBagsRandomLootHelper, cntClothesPileFloor01, cntCoolerRandomLootHelper, sports bags and "
          "luggage, in houses laundry baskets and shoe piles, spread over the rooms (furnish.dress_room puts some in "

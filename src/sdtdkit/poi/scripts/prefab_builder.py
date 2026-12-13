@@ -34,6 +34,58 @@ FACING = {"north": 0, "east": 1, "south": 2, "west": 3}         # rotation that 
 SLEEPER_TRIGGER = {"active": 0, "passive": 1, "attack": 2, "trigger": 3, "wander": 4}   # the low bits of a volume's flags
 
 
+# V3.5 clear POIs by tier: median sum of volume maxima, then the target for the stash
+# (median largest encounter, raised to three at tier 1 so it stands out from pairs).
+SLEEPER_TARGETS = {1: (8, 3), 2: (15, 3), 3: (23, 4), 4: (42, 5), 5: (110, 7)}
+
+
+# Lower quartile of the number of groups of three or more, with at least the stash itself.
+LARGE_GROUPS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 14}
+
+
+def sleeper_plan(tier, capacities, rng, *, loot_room=-1, total=None):
+    """Plan maximum spawns for rooms in route order. Capacities are usable normal spawn sites,
+    excluding infested extras. Zero means quiet: omit that volume and its markers. Pass a seeded
+    random.Random. The loot room defaults to the last room. No blocks or volumes are changed."""
+    if tier not in SLEEPER_TARGETS or not capacities or not -len(capacities) <= loot_room < len(capacities):
+        raise ValueError("Use tier 1-5 and choose a loot room in the route")
+    budget, peak = SLEEPER_TARGETS[tier]
+    if total is not None:
+        budget = total
+    loot_room %= len(capacities)
+    if any(not isinstance(c, int) or c < 0 for c in capacities) or not isinstance(budget, int) or budget < peak:
+        raise ValueError(f"Use nonnegative integer capacities and a total of at least {peak}")
+    if capacities[loot_room] < peak:
+        raise ValueError(f"Leave at least {peak} normal spawn sites in the tier {tier} loot room")
+    counts = [0] * len(capacities)
+    counts[loot_room] = peak
+    left = budget - peak
+    # Reserve roughly a quarter of the route for quiet rooms, preferring small spaces.
+    order = [i for i, c in enumerate(capacities) if c and i != loot_room]
+    rng.shuffle(order)
+    order.sort(key=lambda i: min(capacities[i], peak - 1), reverse=True)
+    # With a long route, don't spend the entire budget on one sleeper per room.
+    bursts = min(LARGE_GROUPS[tier] - 1, sum(capacities[i] >= 3 for i in order), left // 3)
+    active = order[:min(left - 2 * bursts, len(capacities) - 1 - len(capacities) // 4)]
+    if sum(min(capacities[i], peak - 1) for i in active) < left:
+        raise ValueError("Add more spawn sites or reduce total to keep quiet rooms and a stronger loot room")
+    for j, i in enumerate(active):
+        counts[i] = 3 if j < bursts else 1
+        left -= counts[i]
+    # Mix singles, pairs and bursts. Backfill only when the first pass undershoots the budget.
+    rng.shuffle(active)
+    for i in active:
+        limit = min(capacities[i], peak - 1)
+        extra = min(left, rng.randrange(limit - counts[i] + 1))
+        counts[i] += extra
+        left -= extra
+    for i in active:
+        extra = min(left, min(capacities[i], peak - 1) - counts[i])
+        counts[i] += extra
+        left -= extra
+    return counts
+
+
 def paint(all=None, **faces):
     """A texture word: one paint id (painting.xml) per face. paint(64) paints every face; paint(2, top=75)."""
     word = 0

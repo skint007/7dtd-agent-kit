@@ -216,6 +216,43 @@ Vanilla POIs are a route, not a floor plan. Players expect:
   someone who falls (or climbs down on purpose) can carry on. Wall-to-wall false floors read as unfair:
   `poi design` flags any group 3+ blocks across that splits a floor with no way round.
 
+## Encounter pacing
+
+List rooms and outdoor encounters in route order. Give each a capacity based on normal sleeper sites
+you can fit on reachable floor. Use zero for a quiet reception area, washroom or breather after a fight.
+Count infested-only spots separately. Pick the loot room explicitly if it comes before an exit corridor.
+
+```python
+from prefab_builder import sleeper_plan
+
+# Seed rng with the prefab name. Each entry in areas holds the bounds of one encounter.
+counts = sleeper_plan(2, [1, 2, 2, 2, 0, 0, 1, 1, 1, 2, 3], rng)
+for i, (area, count) in enumerate(zip(areas, counts, strict=True)):
+    if not count:
+        continue
+    boss = i == len(counts) - 1
+    b.sleeper_volume(*area, "GroupGenericZombie", count, count, boss=boss, priority=boss,
+                     trigger="attack" if boss else "active")
+```
+
+Place normal sleeper blocks only in occupied areas. Check `len(b.sleepers_in(v)) >= v["smax"]` before
+adding infested markers. Give each group alternate sites, keep its box in one room and walk the route.
+The planner returns maxima. A smaller minimum permits variation between runs.
+
+| Tier | Total maximum | Stash group |
+| --- | ---: | ---: |
+| 1 | 8 | 3 |
+| 2 | 15 | 3 |
+| 3 | 23 | 4 |
+| 4 | 42 | 5 |
+| 5 | 110 | 7 |
+
+Totals are medians for V3.5 clear POIs. The stash target uses the median largest group, raised from two
+to three in tier 1. Pass `total=` to adjust for a small or large route. The planner reserves about a
+quarter of areas as quiet and refuses budgets that exceed the remaining capacity. `poi design` checks
+group maxima and counts indoor floor areas of at least 16 cells without normal sleeper sites. These are
+planning estimates. A marker can be one of several possible spawn points.
+
 ## Loot room
 
 The loot room fits the building. Vanilla tier 3: only 15 of 106 POIs have a vault door anywhere and about 5 put
@@ -356,7 +393,9 @@ that had a clear aisle when placed.
 - Give a waiting room a reception point and indoor chairs with a clear route to the desk. Add a side
   table or water cooler. `indoor-park-benches` asks for a review at three park benches in one indoor
   room. Keep them when they fit the setting, such as a covered public concourse.
-- Use `furnish.hang` for pictures. It skips both steps and the solid blocks under a flight.
+- `face` and `back_to` reject identical neighbouring kitchen appliances facing the same way. Use
+  `allow_pair=True` for a commercial pair. `duplicate-appliance` is advisory when reading a saved prefab.
+- Use `furnish.hang` for pictures. It skips the steps, their solid supports and the approach at the foot.
   `hanging-on-stairs` marks these on a saved build.
 
 Give each toilet privacy. A single toilet can have its own room. For three stalls against the north wall,
@@ -374,6 +413,13 @@ Check `exposed-toilets`, `stall-gap` and `stall-cube-divider` on hand-built bath
 door and look down the row from both ends for missing panels.
 
 ## Stairs and walkways
+
+- Leave one cell of approach with two clear cells of height across the full width. `stair_flight`
+  checks this before making a cut. Check again after furnishing with `poi design`.
+  `stair-bottom-blocked` marks obstructions. `stair-landing-gap` marks a missing block before the deck.
+- A thin bar panel can run along the cell edge while a narrow pillar sits in the middle. Check
+  `fence-post-gap` for separated bounds. Use square full-width posts or continue the panels in front
+  of columns. Render the join at walking height to check curved posts.
 
 - Solid stairs: `concreteShapes:stairsFilledVerticalUV` (the most used in vanilla) on full cubes. `stairsHollow`
   has a sloped underside: on a cube it leaves a triangular notch on every step's side; vanilla puts it on
@@ -399,6 +445,11 @@ door and look down the row from both ends for missing panels.
   with two of its pieces standing out over the hole.
 
 ## Dressing
+
+`dress_room` tries one hanging per seven candidate wall spots, with no minimum. It places at most one
+picture per 80 free floor cells rounded up per call. Call it once per room. Use `wall_every=0` to skip
+hangings in utility areas. `picture-heavy-room` counts complete pictures once, including wide paintings.
+A low wall decor count can also mean missing exit signs, clocks or vents. Only add what fits the room.
 
 Bands for tier 3 (from `poi design`, per 100 floor cells): floor debris p25 2.7 / median 4.6 / p75 8.0; wall
 decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once set-piece rubble is counted.

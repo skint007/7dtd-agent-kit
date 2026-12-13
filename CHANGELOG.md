@@ -9,6 +9,15 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.7.0 (2026-12-12)
+
+- Plan tier 1 to 5 encounters with `prefab_builder.sleeper_plan`. It leaves quiet rooms, varies group sizes
+  and reserves the largest group for the stash. `poi design` reports repetitive groups and light loot rooms.
+- `poi design` checks for fence panels missing their posts, gaps before a deck and walls at the foot of stairs.
+  `stair_flight` checks the approach before building. `hang` and `tidy` keep pictures off the stairs.
+- `dress_room` hangs fewer pictures. `face` and `back_to` check adjacent appliances. Set `allow_pair=True`
+  for an intentional pair. Saved builds get advice on repeated appliances and picture density.
+
 ## 0.6.1 (2026-12-12)
 
 - `poi edit` requires a fresh output base so a new TTS can't inherit another prefab's block map.
