@@ -55,6 +55,12 @@ def edit(cfg: Config, operation: str, src: str, out: str, extra: list[str] | Non
         if p.returncode == 0 and s.is_file() and not d.exists():
             shutil.copy2(s, d)
             copied.append(d.name)
+    if p.returncode == 0 and base.name != out_base.name and Path(f"{base}_signs.xml").is_file():
+        from .scripts.tts import Prefab, read_nim
+        dest = Path(f"{out_base}.tts")
+        prefab = Prefab(dest)
+        _, nim = read_nim(f"{out_base}.blocks.nim")
+        dest.write_bytes(prefab.rename_sign_library(nim, base.name, out_base.name))
     return {"ok": p.returncode == 0, "operation": operation, "from": str(base), "to": str(out_base),
             "copied_unchanged": copied, "output": (p.stdout + p.stderr).strip().splitlines()[-40:]}
 
