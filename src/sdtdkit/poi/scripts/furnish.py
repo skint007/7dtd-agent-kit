@@ -3,7 +3,7 @@ that don't need a jump, fire escapes with their rails on the outside, smashed wa
 still stands, knocked-out and boarded windows, doors a key rack or switch opens, room dressing that keeps stairs
 and doors clear, and a route walker that proves the intended path works and the shortcuts don't.
 
-Every convention here was measured on v3.4 vanilla POIs (see the skill's references/poi-design.md). Coordinates
+These conventions come from v3.4 and v3.5 vanilla POIs and player feedback (see the skill's references/poi-design.md). Coordinates
 are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "west".
 
     from prefab_builder import Builder
@@ -106,12 +106,24 @@ def closes(b, x, y, z, side):
     return shapes.covers(name, rot, side) >= 0.9
 
 
+def stair_backing(b, x, y, z):
+    """A step or the solid fill under a flight. A descending neighbour distinguishes a flight from
+    the first step of an unrelated staircase on the floor above."""
+    for h in range(y, min(y + 5, b.sy)):
+        n = b.name(x, h, z)
+        if "stairs" in n.lower():
+            return h == y or any("stairs" in b.name(x + dx, h - 1, z + dz).lower() for dx, dz in STEP.values())
+        if not solid(b, x, h, z):
+            break
+    return False
+
+
 def plain_wall(b, x, y, z, face=None):
     """A wall block with nothing in it: not a window, a door or a gap. face: the side of it something is to hang
     on, which the block must close (closes)."""
     n = b.name(x, y, z)
     return (b.inb(x, y, z) and solid(b, x, y, z) and "window" not in n.lower() and "oor" not in n
-            and (face is None or closes(b, x, y, z, face)))
+            and (face is None or closes(b, x, y, z, face)) and not stair_backing(b, x, y, z))
 
 
 def fills_cell(b, x, y, z):
@@ -294,15 +306,39 @@ def by_door(b, x, y, z):
 
 # ---- furniture -----------------------------------------------------------------------------------
 
+MEDICINE = ("cntMedicineCabinet", "cntPillCase")
+FRIDGES = ("cntFridge", "cntRetroFridge")
+
+
+def fridge_blocked(b, x, y, z, front):
+    """Keep a standing space in front of an upright fridge, even when the bar is only one block high."""
+    dx, dz = STEP[front]
+    a, c = x + dx, z + dz
+    for h in (y, y + 1):
+        if kind(b, a, h, c) not in ("floor", "block"):
+            continue
+        n = b.name(a, h, c)
+        if n.startswith(("calendar", "curtain", "sign", "decoSodaCan")) or "LootPile" in n:
+            continue
+        if shapes.known(n) and b.rot(a, h, c) < 24:
+            lo, hi = shapes.box(n, b.rot(a, h, c))
+            if hi[1] + h - y <= 0.2 or min(hi[0] - lo[0], hi[2] - lo[2]) <= 0.15:
+                continue                                   # floor plates and thin wall trim
+        return True
+    return False
+
+
 def _not_on_floor(b, x, y, z, name):
     """Raise when a prop vanilla keeps off the floor would stand on it (fronts.off_floor): a modular closet's
     garment bag hangs from its rail, and set on the floor it sinks through it."""
     v = fronts.off_floor(name)
     # the floor, not a counter top, a mantel or a ledge along a wall: someone could stand right beside it on the
     # same level, and nowhere beside it is the floor a step lower
-    if (v and solid(b, x, y - 1, z)
+    if ((v or name.startswith(MEDICINE)) and solid(b, x, y - 1, z)
             and any(standable(b, x + dx, y, z + dz) and solid(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())
             and not any(standable(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
+        if name.startswith(MEDICINE):
+            raise ValueError(f"{name} at {(x, y, z)} would stand on the floor. Mount it one cell higher over a sink or clear floor.")
         raise ValueError(f"{name} at {(x, y, z)} would stand on the floor, where vanilla has "
                          f"{'the blocks with its model' if v.get('pooled') else 'it'} in {v['floor']} of {v['n']} "
                          f"placements (usually {v['usual']}): put it higher")
@@ -321,26 +357,64 @@ def _in_a_closet(b, x, y, z, name):
                              "Build the recess first, or use an armoire or a dresser")
 
 
+def _place_prop(b, x, y, z, name, rot, tex):
+    _not_on_floor(b, x, y, z, name)
+    _in_a_closet(b, x, y, z, name)
+    if name.startswith(FRIDGES) and (front := fronts.facing_at(name, rot)) and fridge_blocked(b, x, y, z, front):
+        raise ValueError(f"{name} at {(x, y, z)} needs a clear aisle one cell wide in front")
+    b.put(x, y, z, name, rot, tex)
+
+
 def face(b, x, y, z, name, toward, tex=0):
     """Put a prop so it faces `toward` (a seat toward its table, a TV or vending machine toward the room). Looks up
     the prop's own front (fronts.json); raises UnknownFront for props vanilla can't vouch for, and ValueError for
-    one vanilla keeps off the floor set down on it or a modular closet piece out in the open."""
-    _not_on_floor(b, x, y, z, name)
-    _in_a_closet(b, x, y, z, name)
-    b.put(x, y, z, name, fronts.rot_facing(name, toward), tex)
+    a blocked fridge, a wall prop set on the floor or a modular closet piece out in the open."""
+    _place_prop(b, x, y, z, name, fronts.rot_facing(name, toward), tex)
 
 
 def back_to(b, x, y, z, name, side, tex=0):
     """Put a prop with its back to `side` (toilets, sinks, cabinets, shelves, TVs, hangings), refusing open air
-    there, the floor under a prop vanilla keeps off it (a modular closet hangs one cell up) and a modular closet
+    there, a blocked fridge, the floor under a prop vanilla keeps off it and a modular closet
     piece outside a recess. `side` may be a pair of adjacent sides for corner pieces (couchModernCorner)."""
-    _not_on_floor(b, x, y, z, name)
-    _in_a_closet(b, x, y, z, name)
     for s in (side if isinstance(side, (tuple, list)) else (side,)):
         dx, dz = STEP[s]
         if b.is_air(x + dx, y, z + dz):
             raise ValueError(f"{name} at {(x, y, z)} would have open air behind it ({s})")
-    b.put(x, y, z, name, fronts.rot_back_to(name, side), tex)
+    _place_prop(b, x, y, z, name, fronts.rot_back_to(name, side), tex)
+
+
+def stall_row(b, x, y, z, back, count):
+    """Build complete bathroom stalls against an existing wall. Start at the first toilet, facing
+    the back wall, then work right. Allow 2*count+1 wide, 3 deep and 3 high, plus an aisle in front."""
+    if count < 1:
+        raise ValueError("A stall row needs at least one toilet")
+    dx, dz = STEP[back]
+    rot = fronts.SIDES.index(back)
+    plan = []
+    for i in range(-1, 2 * count):
+        cx, cz = x + i * dz, z - i * dx
+        if not all(plain_wall(b, cx + dx, h, cz + dz, OPPOSITE[back]) for h in (y, y + 1)):
+            raise ValueError(f"Stall row needs a back wall at {(cx + dx, y, cz + dz)}")
+        for depth in range(3):
+            a, c = cx - depth * dx, cz - depth * dz
+            if not free_floor(b, a, y, c) or not b.inb(a, y + 2, c) or not b.is_air(a, y + 2, c):
+                raise ValueError(f"Stall row needs three clear cells over a floor at {(a, y, c)}")
+            if i % 2:
+                if depth == 2:
+                    end = "Left" if i == -1 else "Right" if i == 2 * count - 1 else ""
+                    plan.append((a, y, c, "bathroomStallSupport" + end, rot))
+                else:
+                    plan.append((a, y, c, "bathroomStallWall", (rot + 2) % 4))
+                    plan.append((a, y + 2, c, "bathroomStallCTRBeam", (rot + 1) % 4))
+            elif depth == 0:
+                plan.append((a, y, c, "cntToilet03", fronts.rot_back_to("cntToilet03", back)))
+            elif depth == 2:
+                if not standable(b, a - dx, y, c - dz):
+                    raise ValueError(f"Stall door at {(a, y, c)} needs a clear aisle in front")
+                plan.append((a, y, c, "bathroomStallDoor", rot))
+                plan.append((a, y + 2, c, "bathroomStallSCTRBeam", rot))
+    for placement in plan:
+        b.put(*placement)
 
 
 def desk(b, rng, x, y, z, open_side, chair="officeChair01Black", monitor=False, name="cntDeskMetalGreyRandomLootHelper"):
@@ -604,7 +678,7 @@ def _recentre(b, x, y, z):
 def tidy(b, toward=None, barricaded=()):
     """A last pass over a finished build, for the mistakes players noticed walking scripted POIs: takes floor
     junk off stairs, ramps and catwalks and the cells at their head and foot; takes down hangings that have a
-    door, a window, shelves, the hollow side of a half-thick wall or nothing behind any of their cells, and moves
+    door, a window, shelves, stair fill, the hollow side of a half-thick wall or nothing behind any of their cells, and moves
     those jammed against a window or door frame to
     the middle of their stretch of wall; removes furniture standing right in front of or behind a door (list the
     door cells you barricaded on purpose in `barricaded`); turns every destroyed piece so its faces agree with what
