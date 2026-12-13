@@ -351,6 +351,10 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
     for (x, y, z), r in doors.items():
         dx, dz = BACK[r]                                  # from the door towards the tank
         depth = next((d for d in (2, 1, 3) if (x + d * dx, y, z + d * dz) in toilets), 0)
+        if depth:
+            rear = (x + (depth + 1) * dx, y, z + (depth + 1) * dz)
+            if not partition(*rear, along_x=bool(dz)):
+                gaps.add(rear)
         for side in (-1, 1):
             sx, sz = side * dz, -side * dx
             neighbour = any(doors.get((x + k * sx, y, z + k * sz)) == r for k in (2, 3))
@@ -376,8 +380,8 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                                      "room or use furnish.stall_row against a solid wall."))
     if gaps:
         findings.append(dict(check="stall-gap", severity="warn", cells=sorted(gaps)[:20],
-                             message=f"Gaps beside doors or along stall walls ({len(gaps)} cells). Fit bathroomStallSupport "
-                                     "beside each door and continue bathroomStallWall back to the wall behind the toilet."))
+                             message=f"Gaps in bathroom stalls ({len(gaps)} cells). Fit bathroomStallSupport beside each "
+                                     "door and run bathroomStallWall panels back to a solid wall behind the toilet."))
     if cubes:
         findings.append(dict(check="stall-cube-divider", severity="warn", cells=sorted(cubes)[:20],
                              message=f"Found {len(cubes)} full-block divider positions between stalls. Use bathroomStallWall "
