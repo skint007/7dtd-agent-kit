@@ -7,7 +7,8 @@ hold for those: rotation r puts the back on 0 south, 1 west, 2 north, 3 east), b
 clocks and beds face south, booth benches east, corner couches have two backs. Use fronts.rot_facing /
 fronts.rot_back_to (or furnish.face / furnish.back_to), which look up each prop's own front. furnish.py holds the furniture, stair, fire-escape, damage and dressing helpers built on this;
 details.py the trim, mouldings, parapets and roofs (shape rotations come from shapes.py, never from a table here);
-Builder.stamp copies in one of the game's ready-made parts. The skill's references/poi-design.md says how to use them.
+exterior.py builds parking rows, sidewalks and entrances. Builder.stamp copies in one of the game's ready-made parts.
+The skill's references/poi-design.md says how to use them.
 """
 import os
 import struct
@@ -17,6 +18,7 @@ import numpy as np
 
 from tts import Prefab, read_nim, write_nim, ROT_SHIFT, CHILD_MASK
 from gamedata import GAME, GameData
+import terrain
 from poi_edit import child_offset
 
 FACES = ("top", "bottom", "north", "west", "south", "east")   # paint byte order in the texture word
@@ -322,7 +324,8 @@ class Builder:
         L.append("</prefab>")
         return "\n".join(L) + "\n"
 
-    def save(self, base):
+    def save(self, base, *, blend_terrain=True):
+        """Blend exposed paving at YOffset on the output copy. Pass blend_terrain=False for hand-shaped edges."""
         p = Prefab.__new__(Prefab)
         p.version = 19
         p.sx, p.sy, p.sz = self.sx, self.sy, self.sz
@@ -332,6 +335,10 @@ class Builder:
             x, y, z = c
             blocks[z, y, x] = 0
         p.blocks, p.density, p.damage, p.textures = blocks, self.density, self.damage, self.textures
+        y = terrain.ground_layer(dict(self.props).get("YOffset"), self.sy)
+        if blend_terrain and y is not None:
+            p.density = self.density.copy()
+            terrain.blend(blocks, p.density, self.names, self.inside, self.game, y)
         p.water = np.zeros_like(self.damage)
         p.tail = struct.pack("<h", 0) + self._trigger_tail()    # no stored tile entities; trigger records
         p.save(base + ".tts")

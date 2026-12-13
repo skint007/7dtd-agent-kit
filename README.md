@@ -114,6 +114,7 @@ than the kit. It reads `CHANGELOG.md` from GitHub at most once a day and nothing
 7dtd-kit poi info bank_02
 7dtd-kit poi lint ./my-poi-mod
 7dtd-kit poi edit strip-sleepers bank_02 ./out/bank_02_base
+7dtd-kit poi edit blend-terrain ./out/my_poi ./out/repaired  # blend paving edges at ground level
 7dtd-kit poi render bank_02 bank.png --from 135 --pitch 35
 7dtd-kit poi design ./out/my_poi               # furniture, facing, stairs, traps, loot room, gated doors, paint, wear, plain-cube parts vs vanilla
 7dtd-kit poi palette residential               # what vanilla builds each part of a building from (materials, shapes, paints, props)
@@ -176,7 +177,7 @@ play session can't overlap. On Windows the client window shows (no hidden mode).
   inventory, quests) still does not run without one.
 - POI tools read and edit prefabs and check them; building geometry is still the prefab editor's or your
   scripts' job. The detail helpers cover the common assemblies (window trim, baseboards, crown, plinths,
-  parapets, gable roofs), not every shape; the rest is `poi shape` plus `details.put_toward`.
+  parapets, gable roofs, sidewalks, entrances and parking rows); the rest is `poi shape` plus `details.put_toward`.
 - Block-model bundles carry Direct3D 11, Vulkan and OpenGL shaders: no macOS (Metal). Their shader is opaque, so
   screens and lights don't glow and there is no glass.
 

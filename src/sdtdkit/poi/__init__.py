@@ -19,6 +19,7 @@ EDIT_PASSES = {
     "unlock-doors": ("unlock_doors.py", "Clear the locked flag on every door (legacy meta bit and composite door records)."),
     "remove-traps": ("remove_traps.py", "Remove or defuse every block the game files under SC_traps (reports barbed wire/sensors)."),
     "remove-loot": ("remove_loot.py", "Remove treasure-room blocks and valuable loot containers (swaps for trader display twins)."),
+    "blend-terrain": ("terrain.py", "Blend exposed paving into level terrain at the prefab ground layer."),
     "weather": ("weather.py", "Wear walls down: worn paint patches, chipped trim, rubble, cracks (deterministic per prefab)."),
 }
 
@@ -112,7 +113,7 @@ def _register():
         on cubes, false floors with no way round, banded paints (trim, baseboard) run up a column, a loot room
         behind a vault door or steel walls where the theme has none, gated doors (key racks / switches) that are
         unwired or locked in behind their own door, props facing the wall with their back to the room, seats
-        facing away from their table, floor debris / wall decor per room, exterior wear and broken
+        facing away from their table, terrain seams, raised parking stripes, floor debris / wall decor per room, exterior wear and broken
         windows, and detail: the share of plain cubes overall and per part of the building, shapes in use and
         window trim, each with what vanilla builds there. First call per tier measures vanilla (a few minutes),
         then it's cached."""
@@ -170,7 +171,7 @@ def _register():
     @tool
     def poi_edit(operation: str, src: str, out: str, extra_args: list[str] | None = None) -> dict:
         """Run an edit pass from prefab <src> to <out> base path: strip-sleepers, unlock-doors, remove-traps,
-        remove-loot, weather (extra_args e.g. ['--amount', '1.5'])."""
+        remove-loot, blend-terrain, weather (extra_args e.g. ['--amount', '1.5'])."""
         return edit(_cfg(), operation, src, out, extra_args)
 
     @tool
