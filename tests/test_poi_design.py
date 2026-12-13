@@ -424,3 +424,34 @@ def test_rooms_all_one_size_are_flagged():
     assert varied["share"] <= SAME_ROOM_MAX_PCT and varied["distinct"] == 4
     assert _room_sizes([room(8, 8)] * 3)["share"] == 0            # too few rooms to judge
     assert _room_sizes([room(8, 8)] * 4 + [room(2, 3)])["rooms"] == 4   # closets under 16 cells don't count
+
+
+def test_review_round_one_cases(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import fronts
+    # chairs in tandem: block-shaped wooden chairs and unfolded folding chairs count
+    for chair in ("woodChair1", "chairFoldingMetalUnfoldedBlack"):
+        b = _room(Builder, paint)
+        r = fronts.rot_facing(chair, "north")
+        b.put(5, 1, 5, chair, r)
+        b.put(5, 1, 6, chair, r)
+        assert "chair-behind-chair" in _findings(cfg, b, tmp_path, chair), chair
+    # a piano with wall behind one half only is refused
+    b = _room(Builder, paint)
+    b.put(4, 1, 13, "concreteShapes:cube")             # backing for one cell of a piano standing at z = 12
+    with pytest.raises(ValueError):
+        for x in range(2, 13):
+            for side in ("north",):
+                cells = f.covered_cells(b, x, 1, 12, "piano", fronts.rot_back_to("piano", side))
+                if any(c[0] == 4 for c in cells) and len(cells) > 1:
+                    f.back_to(b, x, 1, 12, "piano", side)
+                    raise AssertionError("accepted")
+    # stepped audience rows are rows
+    b = _room(Builder, paint, sx=20, sz=20, sy=12)
+    r = fronts.rot_facing("theaterSeatDownFullRed", "south")
+    for row, (z, y) in enumerate(((6, 1), (8, 2), (10, 3))):
+        if y > 1:
+            b.fill(3, 1, z, 9, y - 1, z + 1, "concreteShapes:cube")
+        for x in range(4, 9):
+            b.put(x, y, z, "theaterSeatDownFullRed", r)
+    assert "theater-seat-outside-rows" not in _findings(cfg, b, tmp_path, "stepped")

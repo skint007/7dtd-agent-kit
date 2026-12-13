@@ -275,9 +275,11 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
     free, total, pianos = [], 0, []
     for z, y, x in np.argwhere(g.type != 0):
         n = g.name_id(int(g.type[z, y, x]))
-        if n == "piano" and (r := int(g.rot[z, y, x])) < 4:
+        if n == "piano" and (r := int(g.rot[z, y, x])) < 4 and (int(x), int(y), int(z)) not in g.parent:
             dx, dz = BACK[r]
-            if g.passable(x + dx, y, z + dz):
+            cells = [(int(x), int(y), int(z))] + [c for c, par in g.parent.items() if par == (int(x), int(y), int(z))]
+            if any(c[1] == y and (c[0] + dx, c[1], c[2] + dz) not in cells and g.passable(c[0] + dx, c[1], c[2] + dz)
+                   for c in cells):
                 pianos.append((int(x), int(y), int(z)))
         if not AGAINST_WALL.match(n):
             continue
@@ -304,7 +306,7 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
     return stats, findings
 
 
-KNOCKED = re.compile(r"(?i)fallen|leaning|folded|broken")
+KNOCKED = re.compile(r"(?i)fallen|leaning|(?<!un)folded|broken")
 
 
 def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
@@ -436,7 +438,7 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                 and g.name(x, y + 1, z).startswith(("planted", "tree", "grass"))
                 and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())):
             soil.append((x, y, z))
-        if g.traits(n)["kind"] != "model":
+        if g.traits(n)["kind"] != "model" and not CHAIR.match(n):     # woodChair1 and co. are block shapes
             continue
         if n.startswith("cntModularCloset"):               # the inside of a reach-in closet: walls or more of it round it
             closets += 1
@@ -504,7 +506,7 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     for (x, y, z), front in theater.items():
         dx, dz = STEP[front]
         across = any(theater.get((x + i * dz, y, z - i * dx)) == front for i in (-1, 1))
-        rows = any(theater.get((x + i * dx, y, z + i * dz)) == front for i in (-3, -2, 2, 3))
+        rows = any(theater.get((x + i * dx, y + k, z + i * dz)) == front for i in (-3, -2, 2, 3) for k in (-1, 0, 1))
         if not (across and rows):
             stray.append((x, y, z))
     stats.update(beds_off_wall=len(beds), chairs_in_tandem=len(tandem), theater_seats=len(theater),
@@ -601,7 +603,8 @@ def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         ahead, ahead_up = g.name(x + dx, y, z + dz), g.name(x + dx, y + 1, z + dz)
         if not thin and not g.traits(ahead)["stair"] and not g.traits(ahead_up)["stair"]:
             # top step: the cell ahead at the same height should be the landing
-            if g.solid(x + dx, y, z + dz) and any(_full_block(g, x + dx, h, z + dz) for h in (y + 1, y + 2)):
+            if g.solid(x + dx, y, z + dz) and any(_full_block(g, x + dx, h, z + dz) or not g.passable(x + dx, h, z + dz)
+                                                  for h in (y + 1, y + 2)):
                 # A wall ahead is fine if a player can turn onto a landing or another flight.
                 def side_exit(a, c):
                     if g.traits(g.name(a, y + 1, c))["stair"]:
@@ -1284,7 +1287,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             if any(furniture(g.name(cx + dx, cy, cz + dz)) and roomy(cx + dx, cy, cz + dz)
                    for dx, dz in sides for cx, cy, cz in floor):
                 blocked.append((x, y, z))
-            elif any(g.passable(cx + dx, cy, cz + dz) and furniture(g.name(cx + 2 * dx, cy, cz + 2 * dz))
+            elif any(g.passable(cx + dx, cy, cz + dz) and any(furniture(g.name(cx + 2 * dx, cy + h, cz + 2 * dz)) for h in (0, 1))
                      and roomy(cx + dx, cy, cz + dz) for dx, dz in sides for cx, cy, cz in floor):
                 approaches.append((x, y, z))
         if tr["stair"] and (g.passable(x, y + 1, z) or g.parent.get((x, y + 1, z)) == (x, y, z)):
@@ -1553,7 +1556,7 @@ def _room_sizes(rooms: list) -> dict:
     if len(big) < SAME_ROOM_MIN_ROOMS:
         return dict(rooms=len(big), distinct=len(dims), size=None, share=0)
     size, n = dims.most_common(1)[0]
-    return dict(rooms=len(big), distinct=len(dims), size=size, share=round(100 * n / len(big)))
+    return dict(rooms=len(big), distinct=len(dims), size=size, share=round(100 * n / len(big)), over=n * 100 > SAME_ROOM_MAX_PCT * len(big))
 
 
 def measure(cfg: Config, base: Path) -> dict:
@@ -1590,7 +1593,7 @@ def measure(cfg: Config, base: Path) -> dict:
                            message=f"Review indoor rooms with three or more park benches ({len(benches)} found). "
                                    "For a waiting area, use indoor chairs facing reception, a side table and a clear aisle."))
     sizes = _room_sizes(d["rooms"])
-    if sizes["share"] > SAME_ROOM_MAX_PCT:
+    if sizes.get("over"):
         w_find.append(dict(check="repeated-room-size", severity="warn", size=sizes["size"],
                            message=f"{sizes['share']}% of the {sizes['rooms']} rooms are {sizes['size'][0]}x{sizes['size'][1]} "
                                    f"({sizes['distinct']} room sizes in all). Vanilla quest POIs with 4 or more rooms never "

@@ -420,6 +420,9 @@ def matching_appliance(b, x, y, z, name, rot):
 def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
     if name.startswith(BEDS) and not bed_backed(b, covered_cells(b, x, y, z, name, rot), fronts.facing_at(name, rot)):
         raise ValueError(f"{name} at {(x, y, z)} needs a wall across the whole headboard")
+    if name == "piano" and not bed_backed(b, [c for c in covered_cells(b, x, y, z, name, rot) if c[1] == y],
+                                          fronts.facing_at(name, rot)):
+        raise ValueError(f"{name} at {(x, y, z)} needs a wall behind both halves")
     _not_on_floor(b, x, y, z, name)
     _in_a_closet(b, x, y, z, name)
     if not allow_pair and matching_appliance(b, x, y, z, name, rot):
@@ -888,6 +891,8 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_s
             continue
         n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
         if n in PICTURES and not pictures:
+            continue
+        if keep_clear and any((cx, cz) in keep_clear for cx, _, cz in covered_cells(b, x, hy, z, n, fronts.rot_back_to(n, side))):
             continue
         if hang(b, x, hy, z, n, side):                    # False: a two-wide one that would cross a door or window
             used.add((x, z))
