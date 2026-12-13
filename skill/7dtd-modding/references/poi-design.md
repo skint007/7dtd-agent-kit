@@ -342,6 +342,37 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
 | Anything else vanilla keeps off the floor | `fronts.off_floor(name)` says where it usually is (151 props: closets, shelf and armoire tops, curtains, range hoods, ceiling lights). `furnish.face` / `back_to` refuse the floor for them. |
 | Ceiling lights (`recessedLight`) | In the cell under the slab, rotation 2. |
 
+### Room layout
+
+Leave enough space to use the furniture. Check each room from its doorway and at standing height after
+the last dressing pass. Run `poi design` on the saved prefab, since a bar added late can block a fridge
+that had a clear aisle when placed.
+
+- Leave the cell directly in front of each upright fridge clear at foot and head height. A bar needs
+  a working aisle between the fridges and the counter. Put stools on the customer side. `furnish.face`
+  and `back_to` check the front when known. The saved check is `fridge-blocked`.
+- Mount `cntMedicineCabinet*` and `cntPillCase*` with `furnish.back_to` at `y + 1` when the player
+  stands at `y`. A sink, counter or open space goes below. Check `medicine-on-floor`.
+- Give a waiting room a reception point and indoor chairs with a clear route to the desk. Add a side
+  table or water cooler. `indoor-park-benches` asks for a review at three park benches in one indoor
+  room. Keep them when they fit the setting, such as a covered public concourse.
+- Use `furnish.hang` for pictures. It skips both steps and the solid blocks under a flight.
+  `hanging-on-stairs` marks these on a saved build.
+
+Give each toilet privacy. A single toilet can have its own room. For three stalls against the north wall,
+build the floor and wall first, then run this before placing clutter or sleepers.
+
+```python
+# First toilet at (5, 1, 9), wall at z=10. The row runs east as you face the wall.
+furnish.stall_row(b, 5, 1, 9, back="north", count=3)
+```
+
+Allow `2 * count + 1` cells across, three deep and three high. Here the stalls occupy x=4..10 and z=7..9.
+Keep z=6 clear for the aisle. The helper checks space before placing any blocks. It fits thin
+`bathroomStallWall` panels, posts on both sides of each door, shared center posts and overhead beams.
+Check `exposed-toilets`, `stall-gap` and `stall-cube-divider` on hand-built bathrooms. Walk through each
+door and look down the row from both ends for missing panels.
+
 ## Stairs and walkways
 
 - Solid stairs: `concreteShapes:stairsFilledVerticalUV` (the most used in vanilla) on full cubes. `stairsHollow`
@@ -393,7 +424,7 @@ decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once s
 - Furniture runs along walls stop at doors. A row of cabinets across a back door is not a barricade
   (`furnish.blocked_doors(b)`; `tidy` clears them unless you list the door in `barricaded`).
 - End every build script with `furnish.tidy(b)`: it takes junk off steps, takes down hangings with a door, a
-  window, shelves, a hollow wall face or nothing behind them and slides those jammed against a frame, under a
+  window, shelves, stair supports, a hollow wall face or nothing behind them and slides those jammed against a frame, under a
   cupboard, beside furniture or too near a door to the middle of their wall, clears
   furniture from in front of doors, and turns wreckage to fit what stands. It only removes, turns and slides
   along a wall, so a seeded build keeps its layout.

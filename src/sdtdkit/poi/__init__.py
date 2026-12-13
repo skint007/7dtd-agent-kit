@@ -125,7 +125,9 @@ def _register():
         on cubes, false floors with no way round, banded paints (trim, baseboard) run up a column, a loot room
         behind a vault door or steel walls where the theme has none, gated doors (key racks / switches) that are
         unwired or locked in behind their own door, props facing the wall with their back to the room, seats
-        facing away from their table, terrain seams, raised parking stripes, floor debris / wall decor per room, exterior wear and broken
+        facing away from their table, blocked fridges, toilet privacy and stall construction, low medicine cabinets,
+        indoor park benches, art on stair supports, terrain seams, raised parking stripes, floor debris and wall
+        decor per room, exterior wear and broken
         windows, and detail: the share of plain cubes overall and per part of the building, shapes in use and
         window trim, each with what vanilla builds there. First call per tier measures vanilla (a few minutes),
         then it's cached."""
