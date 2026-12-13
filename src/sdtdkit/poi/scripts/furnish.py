@@ -107,8 +107,8 @@ def closes(b, x, y, z, side):
 
 
 def stair_backing(b, x, y, z):
-    """A step or the solid fill under a flight. A descending neighbour distinguishes a flight from
-    the first step of an unrelated staircase on the floor above."""
+    """A step or the solid fill under a flight that descends to the hanging's level.
+    Stop at the foot of the flight so an upstairs stair cannot disqualify a wall downstairs."""
     for h in range(y, min(y + 5, b.sy)):
         n = b.name(x, h, z)
         if "stairs" in n.lower():
@@ -116,8 +116,8 @@ def stair_backing(b, x, y, z):
             if r > 3:                                      # turned on its side or upside down as trim
                 return False
             dx, dz = STEP[fronts.SIDES[r]]
-            return h == y or ("stairs" in b.name(x - dx, h - 1, z - dz).lower()
-                              and b.rot(x - dx, h - 1, z - dz) == r)
+            return all("stairs" in b.name(x - i * dx, h - i, z - i * dz).lower()
+                       and b.rot(x - i * dx, h - i, z - i * dz) == r for i in range(1, h - y + 1))
         if not solid(b, x, h, z):
             break
     return False
@@ -320,9 +320,12 @@ def fridge_blocked(b, x, y, z, front):
     dx, dz = STEP[front]
     a, c = x + dx, z + dz
     for h in (y, y + 1):
-        if kind(b, a, h, c) not in ("floor", "block"):
-            continue
         n = b.name(a, h, c)
+        if n == "child":
+            n = b.name(*b.reserved[a, h, c])
+        cell = kind(b, a, h, c)
+        if cell not in ("floor", "block") and not (cell == "door" and n.startswith("cnt")):
+            continue                                       # a cabinet door is not a passage
         if n.startswith(("calendar", "curtain", "sign", "decoSodaCan")) or "LootPile" in n:
             continue
         if shapes.known(n) and b.rot(a, h, c) < 24:
