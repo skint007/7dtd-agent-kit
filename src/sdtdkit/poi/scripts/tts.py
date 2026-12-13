@@ -128,10 +128,11 @@ class Prefab:
         raw = np.packbits(flags.astype("u1"), bitorder="little")
         return struct.pack("<i", raw.size) + raw.tobytes()
 
-    def canvas_records(self, nim):
+    def canvas_records(self):
         """Yield the position, record and feature offsets, and TEFeatureCanvas payload for each canvas."""
         if self.version < 19 or not self.tail:
             return
+        marker = struct.pack("<BI", 1, CANVAS)
         pos = 2
         for _ in range(struct.unpack_from("<h", self.tail)[0]):
             start = pos
@@ -139,30 +140,37 @@ class Prefab:
             pos += 3 + length
             if kind != 25:  # TileEntityComposite
                 continue
-            cell = struct.unpack_from("<iii", self.tail, start + 5)
-            if not nim.get(self.type(*cell), "").startswith("signCanvas"):
+            # Signs, decals and flags all save a single canvas feature after a variable-length owner.
+            # Match the feature count, type and size instead of guessing from the block name.
+            match = self.tail.find(marker, start + 3, pos)
+            if match < 0:
                 continue
-            # The owner field varies in older records. Canvas is the sole feature on a sign block.
-            feature = self.tail.rfind(struct.pack("<I", CANVAS), start + 3, pos)
-            if feature < 0 or feature + 4 + struct.unpack_from("<I", self.tail, feature + 4)[0] != pos:
-                raise ValueError(f"Unsupported canvas record at {cell}")
-            yield cell, start, feature, self.tail[feature + 8:pos]
+            feature = match + 1
+            if feature + 8 > pos or feature + 4 + struct.unpack_from("<I", self.tail, feature + 4)[0] != pos:
+                continue
+            cell = struct.unpack_from("<iii", self.tail, start + 5)
+            payload = self.tail[feature + 8:pos]
+            version = struct.unpack_from("<H", self.tail, start + 3)[0]
+            if version < 18:  # older features used their tile entity's version, without a local prefix
+                payload = struct.pack("<H", version) + payload
+            yield cell, start, feature, payload
 
-    def rename_sign_library(self, nim, old, new):
+    def rename_sign_library(self, old, new):
         """Retarget local canvases after an edit. Keep every unrelated byte of the source file."""
         before, after = encode_string(old), encode_string(new)
         delta = len(after) - len(before)
         tail = bytearray(self.tail)
-        for _, start, feature, payload in reversed(list(self.canvas_records(nim))):
+        for _, start, feature, payload in reversed(list(self.canvas_records())):
             if not payload[2:].startswith(before):
                 continue
-            # Tile entity v18 has an extra int32 before the composite header. Both size markers
-            # and the outer record length include the library name.
+            # Tile entity versions have different headers. All three lengths include the library name.
             version = struct.unpack_from("<H", tail, start + 3)[0]
-            for fmt, offset in (("<h", start), ("<I", start + (31 if version <= 18 else 27)), ("<I", feature + 4)):
+            header = start + 25 + (4 if version <= 18 else 0) + (2 if version >= 18 else 0)
+            library = feature + 8 + (2 if version >= 18 else 0)
+            for fmt, offset in (("<h", start), ("<I", header), ("<I", feature + 4)):
                 size = struct.unpack_from(fmt, tail, offset)[0]
                 struct.pack_into(fmt, tail, offset, size + delta)
-            tail[feature + 10:feature + 10 + len(before)] = after
+            tail[library:library + len(before)] = after
         return self.raw[:len(self.raw) - len(self.tail)] + tail
 
     def tobytes(self):

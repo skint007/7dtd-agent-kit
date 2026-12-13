@@ -61,11 +61,10 @@ def edit(cfg: Config, operation: str, src: str, out: str, extra: list[str] | Non
                 shutil.copy2(s, d)
                 copied.append(d.name)
         if p.returncode == 0 and base.name != out_base.name and Path(f"{base}_signs.xml").is_file():
-            from .scripts.tts import Prefab, read_nim
+            from .scripts.tts import Prefab
             dest = Path(f"{staged}.tts")
             prefab = Prefab(dest)
-            _, nim = read_nim(f"{staged}.blocks.nim")
-            dest.write_bytes(prefab.rename_sign_library(nim, base.name, out_base.name))
+            dest.write_bytes(prefab.rename_sign_library(base.name, out_base.name))
         if p.returncode == 0:
             published = []
             try:

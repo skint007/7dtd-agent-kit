@@ -43,13 +43,13 @@ def paint(all=None, **faces):
     return word
 
 
-def _canvases(src, base, nim):
+def _canvases(src, base):
     ref = encode_string(os.path.basename(base))
     signs = {}
     if os.path.isfile(base + "_signs.xml"):
         signs = {uuid.UUID(s.attrib["guid"]).bytes_le: s for s in ET.parse(base + "_signs.xml").findall("sign")}
     canvases = {}
-    for cell, _, _, payload in src.canvas_records(nim):
+    for cell, _, _, payload in src.canvas_records():
         sign = None
         if payload[2:].startswith(ref):
             guid = payload[2 + len(ref):2 + len(ref) + 16]
@@ -212,7 +212,7 @@ class Builder:
         meta = np.uint32(0xBFE00000)                        # meta bits (locked, open, variants) and the decal flag ride along
         placed, skipped, unknown = 0, [], set()
         mine = set()  # parents already placed by this stamp
-        canvases = _canvases(src, base, nim)
+        canvases = _canvases(src, base)
 
         def destination(sx, sy, sz):
             dx, _, dz = shapes.turn_offset((int(sx), 0, int(sz)), k)
