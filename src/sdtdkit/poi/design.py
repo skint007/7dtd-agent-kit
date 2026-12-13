@@ -1106,7 +1106,8 @@ def _fence_gaps(g: _Grid, x, y, z, name, rot):
         dx, dz = (sign, 0) if hi[0] - lo[0] > hi[2] - lo[2] else (0, sign)
         c = (x + dx, y, z + dz)
         post = g.name(*c)
-        if not post.split(":")[-1].lower().startswith(("pillar", "pole", "post")) or not shapes.known(post):
+        key = shapes.key(post)
+        if not key.lower().startswith(("pillar", "pole", "post")) or not shapes.known(post):
             continue
         r = int(g.rot[c[2], c[1], c[0]])
         if r < 24:
@@ -1114,6 +1115,13 @@ def _fence_gaps(g: _Grid, x, y, z, name, rot):
             offset = (dx, 0, dz)
             if (low + offset > hi + 0.02).any() or (lo > high + offset + 0.02).any():
                 yield c
+            elif r < 8 and key in ("pillar100", "pillar100Open", "pillar100Destroyed", "pillar50Corner", "pillar50CornerDestroyed"):
+                # A round post can touch the cell boundary well away from the end of the panel.
+                centre = (low + high) / 2 + offset
+                delta = centre - centre.clip(lo, hi)
+                radius = max(high[0] - low[0], high[2] - low[2]) / 2
+                if delta[0] ** 2 + delta[2] ** 2 > (radius + 0.02) ** 2:
+                    yield c
 
 
 def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
@@ -1622,7 +1630,7 @@ def _pacing(tier, props, rooms, loot, volume):
                  tier_spawn_target=target, loot_spawn_max=stash, loot_spawn_target=peak)
     findings = []
     # Higher tiers should have several larger encounters outside the stash.
-    flat = len(active) >= 4 and (len(set(active)) == 1 or
+    flat = len(active) >= 3 and (len(set(active)) == 1 or
                                 sum(n >= 3 for n in active) < LARGE_GROUPS[tier])
     if flat or (len(rooms) >= 4 and quiet == 0):
         findings.append(dict(check="uniform-sleeper-pacing", severity="info",

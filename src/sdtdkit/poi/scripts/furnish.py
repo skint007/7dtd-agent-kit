@@ -126,6 +126,8 @@ def stair_backing(b, x, y, z):
 def over_stairs(b, x, y, z):
     """Keep the steps and the space at the foot clear of wall art at eye height."""
     for h in (y, y - 1, y - 2):
+        if h < y and closes(b, x, h, z, "top"):
+            break                                          # a floor separates the art from the flight below
         if "stairs" in b.name(x, h, z).lower() and b.rot(x, h, z) < 4:
             return True
         for r, side in enumerate(fronts.SIDES):
@@ -382,7 +384,7 @@ def _in_a_closet(b, x, y, z, name):
 
 # Appliance pairs can be intentional in commercial kitchens. Don't apply this to modular
 # cabinets, seats, lockers, sinks or other fixtures routinely placed in rows.
-APPLIANCES = FRIDGES + ("cntMicrowave", "cntStove", "cntwallOven", "cntCoffeeMaker", "cntToaster")
+APPLIANCES = FRIDGES + ("cntDishwasher", "cntMicrowave", "cntStove", "cntwallOven", "cntCoffeeMaker", "cntToaster")
 
 
 def matching_appliance(b, x, y, z, name, rot):
@@ -515,7 +517,18 @@ def gated_door(b, door, source, back, index, source_name="keyRackWood01"):
 
 def blocked_approach(b, x, y, z):
     """A player needs one clear cell with headroom before stepping onto the first tread."""
-    return any(kind(b, x, h, z) in ("block", "floor") for h in (y, y + 1))
+    for h in (y, y + 1):
+        cell = kind(b, x, h, z)
+        n = b.name(x, h, z)
+        if n == "child":
+            n = b.name(*b.reserved[x, h, z])
+        if cell == "door" and n.startswith("cnt"):          # an armoire, not a passage
+            return True
+        if cell in ("block", "floor", "trap"):
+            if h == y and shapes.known(n) and b.rot(x, h, z) < 24 and shapes.box(n, b.rot(x, h, z))[1][1] <= 0.2:
+                continue                                   # a thin plate underfoot
+            return True
+    return False
 
 
 def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill="concreteShapes:cube", tex=0, headroom=3,

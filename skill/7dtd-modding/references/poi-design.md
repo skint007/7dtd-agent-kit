@@ -418,8 +418,8 @@ door and look down the row from both ends for missing panels.
   checks this before making a cut. Check again after furnishing with `poi design`.
   `stair-bottom-blocked` marks obstructions. `stair-landing-gap` marks a missing block before the deck.
 - A thin bar panel can run along the cell edge while a narrow pillar sits in the middle. Check
-  `fence-post-gap` for separated bounds. Use square full-width posts or continue the panels in front
-  of columns. Render the join at walking height to check curved posts.
+  `fence-post-gap` for separated bounds and gaps at round pillars. Use square full-width posts or continue
+  the panels in front of columns. Render the join at walking height to check irregular shapes.
 
 - Solid stairs: `concreteShapes:stairsFilledVerticalUV` (the most used in vanilla) on full cubes. `stairsHollow`
   has a sloped underside: on a cube it leaves a triangular notch on every step's side; vanilla puts it on
