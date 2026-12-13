@@ -315,7 +315,9 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                 if hi[1] - lo[1] < 0.8:
                     return False
                 if jamb:
-                    # Vanilla also joins a side wall to the end door with a quarter block or thin door trim.
+                    # A continuous side wall can meet the door directly or via a narrow corner trim piece.
+                    if hi[2 - axis] - lo[2 - axis] >= 0.8:
+                        continue
                     if all(hi[i] >= 0.95 if sign > 0 else lo[i] <= 0.05 for i, sign in zip((0, 2), jamb)):
                         continue
                 if hi[axis] - lo[axis] < 0.8:
@@ -349,7 +351,9 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                 a, c = x + sx + d * dx, z + sz + d * dz
                 # A room wall can close an end. Between stalls, a two-high stack of cubes is a bulky divider.
                 along_x = bool(sx) if d == 0 else bool(dx)
-                jamb = (dx - sx, dz - sz) if d == 0 and not neighbour else None
+                jamb = None
+                if d == 0 and (not neighbour or g.solid(a, y + 2, c)) and partition(a + dx, y, c + dz, bool(dx)):
+                    jamb = (dx - sx, dz - sz)
                 if not partition(a, y, c, along_x, jamb):
                     # Vanilla pairs doors and sometimes leaves extra elbow room between the post and a side wall.
                     if d == 0 and doors.get((a, y, c)) == r:
