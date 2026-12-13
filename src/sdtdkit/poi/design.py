@@ -291,12 +291,30 @@ KNOCKED = re.compile(r"(?i)fallen|leaning|folded|broken")
 
 def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
     """Look along a row of toilets for privacy and across each stall door for missing or bulky partitions."""
+    import shapes
     from .facing import STEP
     exposed, gaps, cubes = set(), set(), set()
 
-    def partition(a, y, c):
-        return all(g.solid(a, h, c) or g.name(a, h, c).startswith(("bathroomStallSupport", "bathroomStallWall"))
-                   for h in (y, y + 1))
+    def partition(a, y, c, along_x):
+        # A post, or a panel turned across the stall, leaves the side open.
+        for h in (y, y + 1):
+            n = g.name(a, h, c)
+            if not g.inb(a, h, c):
+                return False
+            px, py, pz = g.parent.get((a, h, c), (a, h, c))
+            r = int(g.rot[pz, py, px])
+            if n.startswith(("bathroomStallSupport", "bathroomStallWall")):
+                runs_x = r % 2 == (1 if n == "bathroomStallWall" else 0)
+                if runs_x != along_x:
+                    return False
+            elif not g.solid(a, h, c):
+                return False
+            elif shapes.known(n) and r < 24:
+                lo, hi = shapes.box(n, r)
+                axis = 0 if along_x else 2
+                if hi[axis] - lo[axis] < 0.8 or hi[1] - lo[1] < 0.8:
+                    return False
+        return True
 
     def cube_divider(a, y, c):
         return (g.name(a, y, c).endswith(":cube") and g.name(a, y + 1, c).endswith(":cube")
@@ -309,7 +327,7 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
             other = (x + distance * dz, y, z - distance * dx)
             if other in toilets:
                 if toilets[other] == front:
-                    if not any(partition(*cell) for cell in between):
+                    if not any(partition(*cell, along_x=bool(dx)) for cell in between):
                         exposed.update(((x, y, z), other))
                     cubes.update(cell for cell in between if cube_divider(*cell))
                 break
@@ -324,11 +342,14 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
             for d in range(depth + 1):
                 a, c = x + sx + d * dx, z + sz + d * dz
                 # A room wall can close an end. Between stalls, a two-high stack of cubes is a bulky divider.
-                if not partition(a, y, c):
+                along_x = bool(sx) if d == 0 else bool(dx)
+                # Where the door meets a room wall, the wall may run back along the stall instead.
+                end_wall = d == 0 and not neighbour and g.solid(a, y, c) and partition(a, y, c, along_x=bool(dx))
+                if not end_wall and not partition(a, y, c, along_x):
                     # Vanilla pairs doors and sometimes leaves extra elbow room between the post and a side wall.
                     if d == 0 and doors.get((a, y, c)) == r:
                         break
-                    if d == 0 or not partition(a + sx, y, c + sz):
+                    if d == 0 or not partition(a + sx, y, c + sz, along_x):
                         gaps.add((a, y, c))
                 elif neighbour and cube_divider(a, y, c):
                     cubes.add((a, y, c))
@@ -634,20 +655,20 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     has_benches = any(n.startswith("parkBench") for n in g.nim.values())
     for y in range(1, g.sy - 1):
         lvl = floor[:, y, :] & ~np.vectorize(lambda n: g.traits(n).get("door", False))(n_arr[:, y, :])
-        if lvl.sum() < 12:
+        if lvl.sum() < (3 if has_benches else 12):
             continue
         lab = _components(lvl)
         groups = {}
         for (x, z), k in lab.items():
             groups.setdefault(k, []).append((x, z))
         for cells in groups.values():
-            if len(cells) < 16:
-                continue
             if has_benches:
                 benches = [(x, y, z) for x, z in cells if n_arr[z, y, x].startswith("parkBench")
                            and (x, y, z) not in g.parent]
                 if len(benches) >= 3:
                     bench_groups.append(benches)
+            if len(cells) < 16:
+                continue
             deb = sum(1 for x, z in cells if is_debris[z, y, x])
             wd = sum(1 for x, z in cells for dy in (0, 1, 2) if y + dy < g.sy and is_wall[z, y + dy, x])
             xs = [c[0] for c in cells]
@@ -1002,6 +1023,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     between two cells of a walkway, wreckage facing into the hole it was broken out of, floor junk on a stair,
     a hanging across a door."""
     import fronts
+    import furnish
     import shapes
     from .facing import STEP
     np = g.np

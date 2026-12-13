@@ -112,7 +112,12 @@ def stair_backing(b, x, y, z):
     for h in range(y, min(y + 5, b.sy)):
         n = b.name(x, h, z)
         if "stairs" in n.lower():
-            return h == y or any("stairs" in b.name(x + dx, h - 1, z + dz).lower() for dx, dz in STEP.values())
+            r = b.rot(x, h, z)
+            if r > 3:                                      # turned on its side or upside down as trim
+                return False
+            dx, dz = STEP[fronts.SIDES[r]]
+            return h == y or ("stairs" in b.name(x - dx, h - 1, z - dz).lower()
+                              and b.rot(x - dx, h - 1, z - dz) == r)
         if not solid(b, x, h, z):
             break
     return False
@@ -322,8 +327,11 @@ def fridge_blocked(b, x, y, z, front):
             continue
         if shapes.known(n) and b.rot(a, h, c) < 24:
             lo, hi = shapes.box(n, b.rot(a, h, c))
-            if hi[1] + h - y <= 0.2 or min(hi[0] - lo[0], hi[2] - lo[2]) <= 0.15:
-                continue                                   # floor plates and thin wall trim
+            # Allow floor plates and trim at the sides or far edge, but not a plate across the fridge doors.
+            across, along = (0, 2) if dz else (2, 0)
+            far = lo[along] >= 0.85 if dx + dz > 0 else hi[along] <= 0.15
+            if hi[1] + h - y <= 0.2 or hi[across] <= 0.15 or lo[across] >= 0.85 or far:
+                continue
         return True
     return False
 
