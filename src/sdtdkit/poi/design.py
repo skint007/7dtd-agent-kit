@@ -295,7 +295,7 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
     from .facing import STEP
     exposed, gaps, cubes = set(), set(), set()
 
-    def partition(a, y, c, along_x):
+    def partition(a, y, c, along_x, jamb=None):
         # A post, or a panel turned across the stall, leaves the side open.
         for h in (y, y + 1):
             n = g.name(a, h, c)
@@ -312,7 +312,13 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
             elif shapes.known(n) and r < 24:
                 lo, hi = shapes.box(n, r)
                 axis = 0 if along_x else 2
-                if hi[axis] - lo[axis] < 0.8 or hi[1] - lo[1] < 0.8:
+                if hi[1] - lo[1] < 0.8:
+                    return False
+                if jamb:
+                    # Vanilla also joins a side wall to the end door with a quarter block or thin door trim.
+                    if all(hi[i] >= 0.95 if sign > 0 else lo[i] <= 0.05 for i, sign in zip((0, 2), jamb)):
+                        continue
+                if hi[axis] - lo[axis] < 0.8:
                     return False
         return True
 
@@ -343,9 +349,8 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
                 a, c = x + sx + d * dx, z + sz + d * dz
                 # A room wall can close an end. Between stalls, a two-high stack of cubes is a bulky divider.
                 along_x = bool(sx) if d == 0 else bool(dx)
-                # Where the door meets a room wall, the wall may run back along the stall instead.
-                end_wall = d == 0 and not neighbour and g.solid(a, y, c) and partition(a, y, c, along_x=bool(dx))
-                if not end_wall and not partition(a, y, c, along_x):
+                jamb = (dx - sx, dz - sz) if d == 0 and not neighbour else None
+                if not partition(a, y, c, along_x, jamb):
                     # Vanilla pairs doors and sometimes leaves extra elbow room between the post and a side wall.
                     if d == 0 and doors.get((a, y, c)) == r:
                         break
