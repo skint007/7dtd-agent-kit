@@ -1416,8 +1416,9 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                              message=f"{len(blocked)} of {doors} doors have furniture in the cell right in front of or "
                                      "behind them, on a side that opens into a room. Vanilla does this to 4% of its doors "
                                      "(a barricade); check each of these is meant, because a row of cabinets run along a "
-                                     "wall straight across a door is not. furnish.blocked_doors(b) lists them in a build "
-                                     "script and furnish.tidy clears them unless told to keep them.", cells=blocked[:20]))
+                                     "wall straight across a door is not. furnish.blocked_doors(b) lists the ones at floor level "
+                                     "in a build script and furnish.tidy clears those; move a cupboard hung at head height "
+                                     "in front of a door by hand.", cells=blocked[:20]))
     if roof_at_window:
         findings.append(dict(check="roof-through-window", severity="info", cells=roof_at_window[:20],
                              message="Sloped pieces sit indoors beside a window. Check whether a lower roof crosses "

@@ -515,3 +515,6 @@ def test_review_round_seven_catwalk_threshold(kit):
     b.put(8, 1, 0, "commercialDoorV2Grey", 0)
     b.put(8, 1, 1, f.WALK, 0)
     assert f.by_door(b, 8, 1, 2)                       # a catwalk is walked through, not a wall
+    b.put(8, 1, 1, "air")
+    b.put(8, 1, 1, f.RAIL_ONLY, 1)
+    assert f.by_door(b, 8, 1, 2)                       # nor is a rail standing on one edge of the cell
