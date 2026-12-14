@@ -992,7 +992,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     escaped = bool(loot.get("open"))
     if escaped:                                    # the room's flood ran out of a doorway: flood it again indoors
         y0 = min(c[1] for c in loot["_cells"]) if loot.get("_cells") else min(c[1] for c in loot["stash"])
-        todo = [(x + i, y0, z + j) for x, _, z in loot["stash"] for i, j in DIRS]
+        todo = [(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS]
         inner = set()
         while todo:
             c = todo.pop()
