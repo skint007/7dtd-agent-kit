@@ -427,3 +427,17 @@ def test_review_round_six_cases(kit, tmp_path):
     b.put(5, 1, 1, "cntDeskMetalGreyRandomLootHelper", 0)
     b.put(5, 2, 1, "decoComputerMonitorKeyboardMouse", 0)  # on the desk under the window: fine
     assert "prop-in-front-of-window" not in _checks(cfg, b, tmp_path, "desk")
+
+
+def test_review_round_seven_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    with pytest.raises(ValueError, match="inside corner"):
+        ex.fence(_ground(Builder), [(2, 2), (12, 2), (12, 12), (6, 12), (6, 8), (2, 8), (2, 2)], 1, openings=[(6, 9)])
+    assert lot_size_problem("gateway, nocheckpoint", 48, 58)[0] == "error"
+    b = _room(Builder, paint)
+    b.put(5, 2, 0, "woodShapes:window01", 0)
+    b.put(5, 1, 1, "cntDeskMetalGreyRandomLootHelper", 0)
+    f.face(b, 5, 2, 1, "decoComputerMonitorKeyboardMouse", "north")    # a monitor on the desk under the window
+    b.put(5, 2, 1, "air")
+    b.put(5, 2, 1, "tvSmallStand1x1", 0)                   # but a TV there blocks it
+    assert "prop-in-front-of-window" in _checks(cfg, b, tmp_path, "tvdesk")

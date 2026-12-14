@@ -314,7 +314,8 @@ def compare(cfg: Config, name_or_path: str, tier: int | None = None) -> dict:
 # rural districts (spawn_custom_size_prefabs in rwgmixer.xml) take anything bigger than the next lot size down, and
 # wilderness POIs are placed on open ground at any size. So a 48x58 commercial POI is never placed at all.
 LOT_SIZES = (25, 42, 60, 100)
-TOWN_DISTRICTS = {"commercial", "industrial", "residential", "downtown", "countrytown", "countryresidential", "oldwest"}
+TOWN_DISTRICTS = {"commercial", "industrial", "residential", "downtown", "countrytown", "countryresidential", "oldwest",
+                  "gateway"}
 
 
 def lot_tag_problem(tags: str) -> tuple[str, str] | None:

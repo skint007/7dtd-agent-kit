@@ -89,8 +89,8 @@ def windows_and_doors(g) -> tuple[dict, list]:
                 if g.inb(*c) and _blocks_view(g, m := g.name(*c)):
                     par = g.parent.get(c, c)
                     under = g.name(par[0], par[1] - 1, par[2])
-                    if g.traits(under)["kind"] == "model" or under.startswith("cnt"):
-                        continue                   # a monitor or a lamp on the desk under the sill
+                    if (g.traits(under)["kind"] == "model" or under.startswith("cnt")) and not m.startswith("tv"):
+                        continue                   # a monitor or a lamp on the desk under the sill (a TV still counts)
                     in_front.setdefault(par, (m, (x, y, z)))
         elif n.startswith("wallClock"):
             clocks += 1
@@ -657,6 +657,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 c = (x, y, z)
                 if g.inside[z, y, x] or not stand(c) or kind((x, y - 1, z)) != "floor" or c in shut_cells:
                     continue
+                if y > max(1, -g.yoffset) + 1 and not g.name(x, y - 1, z).startswith("terr"):
+                    break                          # a roof or a wall top reaching the lot line, not the ground
                 if any(not g.inb(x + i, y, z + j) and frozenset({c, (x + i, y, z + j)}) not in edges for i, j in DIRS):
                     starts.append(c)
                 break
@@ -683,6 +685,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             opened = {d for d in closed & set(gates) if furnish._reaches(view, got, gates[d])}
             closed -= opened
         got = walk(closed, off)
+        reach.closed = closed
         return got, next((c for c in got if c in target), None)
     seen, hit = reach()
     if hit is None:
@@ -707,6 +710,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         got, cell = reach(off)
         if cell is None:
             return None
+        # walk again from every outdoor cell it reached: the way in with the fewest steps indoors, not the shortest
+        out = [c for c in got if not g.inside[c[2], c[1], c[0]]]
+        got = furnish.walk(view, out, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
+                           off_limits=(lambda c: c in off) if off else None)
+        cell = next((c for c in got if c in target), None)
         steps, c = 0, cell
         while c is not None:
             steps += bool(g.inside[c[2], c[1], c[0]])

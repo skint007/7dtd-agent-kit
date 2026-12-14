@@ -526,7 +526,9 @@ def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
     _not_on_floor(b, x, y, z, name)
     _in_a_closet(b, x, y, z, name)
     cells = covered_cells(b, x, y, z, name, rot)
-    if not name.startswith(VIEW_OK) and (w := at_window(b, cells)):
+    under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
+    on_desk = (under.startswith("cnt") or b.game.props(under).get("Shape") == "ModelEntity") and not name.startswith("tv")
+    if not name.startswith(VIEW_OK) and not on_desk and (w := at_window(b, cells)):
         raise ValueError(f"{name} at {(x, y, z)} would stand in front of the window at {w}: put it on a plain stretch of "
                          "wall (a TV, a cabinet or boxes block the view in and out)")
     if name.startswith(MOUNTED) and (d := at_door(b, cells)):
