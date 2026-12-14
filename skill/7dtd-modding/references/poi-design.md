@@ -590,7 +590,10 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
   fence cells as the open cells they are.
 - **A door needs its wall.** A door with nothing either side is `door-in-the-open` (usually the wall was never
   built); a door or gate whose two sides a short walk joins without going through it is `door-walked-round` (a
-  gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door).
+  gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door). A diagonal roll-up gate
+  (`rollUpGate4x3DiagonalWhite`) closes the corner of a yard: its panel runs corner to corner of its 4x4
+  footprint (north-west to south-east turned 0 or 2, south-west to north-east turned 1 or 3), so the walls must
+  meet both ends of that diagonal.
 - **Leave room to move.** Furniture from wall to wall with one-cell lanes between rows and along the walls is
   `cramped-room` (furniture on 25-75% of the floor, 60% of the rest one cell wide, half of it single-file lanes;
   nearly one vanilla POI in four has such a room, counting block shelving). Keep a two-wide main aisle and two-wide walkways along walls; fewer

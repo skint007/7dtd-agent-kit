@@ -9,6 +9,12 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.2 (2026-12-14)
+
+- `door-walked-round` checks diagonal roll-up gates (`rollUpGate4x3DiagonalWhite`): the walls of a yard must meet
+  both ends of the panel, which runs corner to corner of the gate's 4x4 footprint. The route walker no longer
+  walks through one either. All 15 vanilla gates with somewhere to stand beside them pass.
+
 ## 0.12.1 (2026-12-14)
 
 - `loot-room-from-outside` ends the loot room at an open arch (one with a lintel, between wider spaces) and at
