@@ -16,6 +16,13 @@ walker), `scripts/details.py` (window trim, baseboards, crown, plinths, parapets
 `Builder.stamp` (copies in one of the game's ready-made parts). `references/poi-design.md` says how to lay one
 out and how to keep it from being a box of cubes; `poi design` checks the result.
 
+Blocks a mod adds (custom props): set `SDTDKIT_MODS` to the mod folder (several separated by the path separator)
+before a build script imports the kit's scripts, and `Builder`, `fronts` (a prop's `Place` gives its front) and
+the scripts know them. A prefab kept inside a mod folder (one with `ModInfo.xml` above it) brings that mod's
+blocks to `poi design`, `poi render` and the other `poi` commands by itself; for a prefab elsewhere export
+`SDTDKIT_MODS` before running them. Renders draw the models from the mod's own asset bundles
+(`#@modfolder:Resources/<bundle>.unity3d?<prefab>`).
+
 ## Looking things up in vanilla
 
 - `poi palette <theme> [--part <part>]`: materials, shapes, paints and props vanilla uses per part of a building.

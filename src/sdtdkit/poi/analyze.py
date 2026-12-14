@@ -30,9 +30,23 @@ def _gamedata(cfg: Config):
     os.environ["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
     from .scripts import gamedata
     gamedata.GAME = str(_game(cfg))
-    if not hasattr(_gamedata, "cache"):
+    key = os.environ.get("SDTDKIT_MODS", "")
+    if getattr(_gamedata, "key", None) != key:            # a prefab from another mod brings that mod's blocks
         _gamedata.cache = gamedata.GameData(str(_game(cfg)))
+        _gamedata.key = key
     return _gamedata.cache
+
+
+def use_mod_of(base: Path) -> Path | None:
+    """When a prefab lives inside a mod (a folder above it holds ModInfo.xml), add that mod to SDTDKIT_MODS so its
+    blocks are known to every check and render. Returns the mod folder."""
+    for parent in Path(base).absolute().parents:
+        if (parent / "ModInfo.xml").is_file():
+            mods = [p for p in os.environ.get("SDTDKIT_MODS", "").split(os.pathsep) if p]
+            if str(parent) not in mods:
+                os.environ["SDTDKIT_MODS"] = os.pathsep.join([*mods, str(parent)])
+            return parent
+    return None
 
 
 # --- finding prefabs --------------------------------------------------------------------------
@@ -51,14 +65,17 @@ def find(cfg: Config, name_or_path: str) -> Path:
     p = Path(name_or_path).expanduser()
     for cand in (p, p.with_suffix("") if p.suffix in (".tts", ".xml", ".nim", ".ins", ".mesh", ".jpg") else None):
         if cand is not None and cand.with_name(cand.name + ".tts").is_file():
+            use_mod_of(cand)
             return cand
     if p.suffix == ".tts" and p.is_file():
+        use_mod_of(p)
         return p.with_suffix("")
     hits = []
     for root in search_roots(cfg):
         hits += list(root.rglob(f"{p.name}.tts"))
     if not hits:
         raise PrefabError(f"No prefab {name_or_path!r} in the game's Data/Prefabs or any Mods/*/Prefabs.")
+    use_mod_of(hits[0])
     return hits[0].with_suffix("")
 
 

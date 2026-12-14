@@ -9,6 +9,13 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.0 (2026-12-14)
+
+- POI scripts and checks know blocks that mods add. `Builder`, `fronts` and the other scripts read the mods named
+  in `SDTDKIT_MODS`; a prefab kept inside a mod folder brings that mod's blocks to `poi design`, `poi render` and
+  the other `poi` commands without it. Renders draw a mod's props from its own asset bundles. Before, placing a
+  mod's prop failed with "unknown block" and renders left it out.
+
 ## 0.11.4 (2026-12-14)
 
 - `exterior.fence` checks that no two pieces claim one cell before it builds anything, so two wide custom gates
