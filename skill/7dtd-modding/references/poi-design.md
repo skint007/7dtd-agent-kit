@@ -212,8 +212,8 @@ rooms connect (a data center is a windowless box: one tall hall of rack rows rin
 loading dock, behind a guard gate and a two-door mantrap; a parcel hub is a long shed with truck docks down
 one side). Size each room for its job: a big open floor, a long corridor, small closets. A plan stamped from
 one repeated cell (every room 8x8) looks the same on every floor and in every POI of a pack, however it is
-dressed; `poi design` flags `repeated-room-size` when more than 60% of the rooms of 16 or more floor cells share
-one footprint (vanilla never does with 4 or more such rooms, and always has at least 3 sizes; rooms under 16
+dressed; `poi design` flags `repeated-room-size` when a plan has 4 or more rooms of 16 or more floor cells and more
+than 60% of them share one footprint (vanilla never does with 4 or more such rooms, and always has at least 3 sizes; rooms under 16
 floor cells, such as small closets, are left out of the count, but a 4x4 walk-in counts).
 
 Other ways to vary the route

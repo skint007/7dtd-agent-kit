@@ -279,7 +279,8 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
             dx, dz = BACK[r]
             cells = [(int(x), int(y), int(z))] + [c for c, par in g.parent.items() if par == (int(x), int(y), int(z))]
             if any(c[1] == y and (c[0] + dx, c[1], c[2] + dz) not in cells
-                   and g.traits(g.name(c[0] + dx, c[1], c[2] + dz))["kind"] not in ("solid", "terrain") for c in cells):
+                   and (g.traits(m := g.name(c[0] + dx, c[1], c[2] + dz))["kind"] not in ("solid", "terrain")
+                        or m.startswith("cnt")) for c in cells):
                 pianos.append((int(x), int(y), int(z)))
         if not AGAINST_WALL.match(n):
             continue

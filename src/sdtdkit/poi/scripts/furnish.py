@@ -340,10 +340,12 @@ def by_door(b, x, y, z):
             if n == "air":
                 continue
             tagged = b.game.props(n).get("BlockTag") == "Door"
-            if distance == 1 and ("oor" in n or tagged):
-                return True
-            door = not n.startswith("cnt") and (tagged or "oor" in n and "Trim" not in n)
-            if door and distance == 2 and (b.rot(*parent) % 2 == 0) == bool(dz):
+            if distance == 1:
+                if "oor" in n or tagged:
+                    return True
+                if solid(b, *cell):
+                    break                                  # a wall in between: a door beyond it is not this cell's
+            if tagged and not n.startswith("cnt") and (b.rot(*parent) % 2 == 0) == bool(dz):
                 return True
     return False
 

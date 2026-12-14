@@ -496,3 +496,13 @@ def test_review_round_four_cases(kit):
     b = _room(Builder, paint)
     b.put(8, 1, 0, "concreteShapes:doorTrim1mDouble", 0)
     assert not f.by_door(b, 8, 1, 2)                   # trim two cells away is no door
+
+
+def test_review_round_five_cases(kit):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    b.clear(8, 1, 0, 8, 2, 0)
+    b.put(8, 1, 0, "commercialDoorV2Grey", 0)
+    assert f.by_door(b, 8, 1, 2)                       # two cells straight through a door
+    b.fill(7, 1, 1, 9, 3, 1, "concreteShapes:cube")
+    assert not f.by_door(b, 8, 1, 2)                   # not past a wall that stands in between
