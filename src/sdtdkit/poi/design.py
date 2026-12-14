@@ -825,7 +825,8 @@ def _rooms_and_dressing(g: _Grid) -> dict:
                 wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
                 loose_loot_inside=int((g.inside & is_loose).sum()),
                 quest_containers_inside=int((g.inside & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
-                bench_groups=bench_groups, _n=n_arr, _solid=solid)
+                bench_groups=bench_groups, _n=n_arr, _solid=solid,
+                _levels=[y for y in range(1, g.sy - 1) if floor[:, y, :].sum() >= 12])   # floors cramped_rooms scans
 
 
 def _raised_stripes(g: _Grid, y: int):
@@ -1614,7 +1615,8 @@ def measure(cfg: Config, base: Path) -> dict:
     d = _rooms_and_dressing(g)
     from . import layout
     for check in (layout.windows_and_doors(g), layout.fences(g), layout.doors_walked_round(g),
-                  layout.cramped_rooms(g, d["rooms"]), layout.doors_and_their_ways(g), layout.on_flat_plates(g),
+                  layout.cramped_rooms(g, d["rooms"], d.pop("_levels")), layout.doors_and_their_ways(g),
+                  layout.on_flat_plates(g),
                   layout.bathrooms_without_floor(g), layout.window_glazing(g)):
         k_stats.update(check[0])
         k_find += check[1]

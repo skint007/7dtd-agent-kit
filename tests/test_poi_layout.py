@@ -858,6 +858,7 @@ def test_glazing_corners_uprights_and_tall_door_hangings(kit, tmp_path):
         b.put(11, y, 0, "glassBusinessBlock", 0)
         for z in range(1, 5):
             b.put(11, y, z, "woodShapes:window01", 1)
+    b.fill(11, 1, 5, 11, 4, 5, "concreteShapes:cube", 0, paint(2))   # the side wall the panes run into
     found = _checks(cfg, b, tmp_path, "corner")
     assert "glass-cube-windows" in found and "window-mixed-glazing" in found
     # a two-row display case on a counter with solid uprights at both ends (#37)
@@ -913,3 +914,35 @@ def test_plate_catwalk_bypass_and_urinal_rooms(kit, tmp_path):
     b = _bathroom(Builder, paint, 2, {(1, 1): "urinalCommercialMounted", (2, 1): "urinalCommercialMounted",
                                       (1, 2): "pedestalSink", (2, 2): "pedestalSink"})
     assert "bathroom-no-floor" in _checks(cfg, b, tmp_path, "urinals")
+
+
+def test_walk_gaps_review_round_one(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    # the #36 room through poi design's own floor levels, and three-high shelving in a tall room
+    for high, name in ((2, "aisles2"), (3, "aisles3")):
+        b = _room(Builder, paint, sx=10, sz=9)
+        b.fill(0, 5, 0, 9, 6, 8, "air")
+        for x in range(10):
+            for z in range(9):
+                if x in (0, 9) or z in (0, 8):
+                    b.fill(x, 5, z, x, 6, z, "concreteShapes:cube", 0, paint(2))
+        b.mark_inside(1, 1, 1, 8, 6, 7)
+        for z in (2, 4, 6):
+            for x in range(1, 9):
+                for y in range(1, 1 + high):
+                    d.put_toward(b, x, y, z, "woodShapes:cubeHalfBookshelfTriple", "north")
+        g = _grid(cfg, b, tmp_path, name)
+        dd = design._rooms_and_dressing(g)
+        assert layout.cramped_rooms(g, dd["rooms"], dd["_levels"])[0]["cramped_rooms"] == 1, name
+    # a wraparound display case on a counter: no wall, no window
+    b = _room(Builder, paint)
+    for x in range(3, 10):
+        for z in range(6, 9):
+            if z == 6 or x in (3, 9):
+                b.put(x, 1, z, "woodShapes:cube", 0)
+                for y in (2, 3):
+                    b.put(x, y, z, "glassBusinessBlock", 0)
+    assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "wrapcase")

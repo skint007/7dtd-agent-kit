@@ -595,11 +595,12 @@ def _spaces(g, y) -> list:
     floor = {(x, z) for x in range(g.sx) for z in range(g.sz)
              if g.inside[z, y, x] and air(x, y, z) and g.solid(x, y - 1, z)}
     high = {(x, z) for x in range(g.sx) for z in range(g.sz) if air(x, y + 2, z)}   # head room over anything
+    top = {(x, z) for x in range(g.sx) for z in range(g.sz) if air(x, y + 3, z)}    # over three-high shelving
     low = {(x, z) for x in range(g.sx) for z in range(g.sz) if air(x, y + 1, z)} - high   # under a low ceiling
 
     def joined(a, b_):                             # the same floor, the same air over head height, or the same
         return (a in floor and b_ in floor or a in high and b_ in high    # low space under a two-high ceiling
-                or a in low and b_ in low)
+                or a in top and b_ in top or a in low and b_ in low)
     out, seen = [], set()
     for start in sorted(floor):
         if start in seen:
@@ -609,7 +610,7 @@ def _spaces(g, y) -> list:
             c = todo.pop()
             for dx, dz in DIRS:
                 o = (c[0] + dx, c[1] + dz)
-                if o not in region and (o in floor or o in high or o in low) and joined(c, o):
+                if o not in region and (o in floor or o in high or o in top or o in low) and joined(c, o):
                     region.add(o)
                     todo.append(o)
         seen |= region
@@ -624,7 +625,7 @@ def _spaces(g, y) -> list:
             for dx, dz in DIRS:
                 for h2 in (h - 1, h, h + 1):
                     o = (x + dx, z + dz, h2)
-                    if (o not in reach and (o[0], o[1]) in region and y <= h2 <= y + 2
+                    if (o not in reach and (o[0], o[1]) in region and y <= h2 <= y + 3
                             and stands(o[0], o[1], h2)):
                         reach.add(o)
                         todo.append(o)
@@ -638,14 +639,16 @@ def _spaces(g, y) -> list:
     return out
 
 
-def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
+def cramped_rooms(g, rooms: list, levels=None) -> tuple[dict, list]:
     """Rooms filled so full that every way through is one cell wide (racks or shelves from wall to wall). Rooms are
-    found at each floor level of `rooms` by `_spaces`, which keeps block shelving inside the room it fills."""
+    found by `_spaces` at each floor level of `rooms` and `levels` (design's floor levels, so a floor that shelving
+    cuts into aisles too small to be rooms is scanned too); it keeps block shelving inside the room it fills."""
     import furnish
     from .design import _WalkView
     view = _WalkView(g)
     out = []
-    for r in (sp for y in sorted({r["y"] for r in rooms}) for sp in _spaces(g, y)):
+    levels = sorted(set(levels or ()) | {r["y"] for r in rooms})   # a floor split into small aisles has no room
+    for r in (sp for y in levels for sp in _spaces(g, y)):
         cells, y = r["_cells"], r["y"]
         if len(cells) < CRAMPED_ROOM or min(r["x"][1] - r["x"][0], r["z"][1] - r["z"][0]) < 3:
             continue
@@ -733,7 +736,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             # fence top, a car roof or a pilaster), not behind a fence panel on the lot line, not a shut door
             for y in range(max(1, -g.yoffset), g.sy - 1):       # not under the world's ground (YOffset)
                 c = (x, y, z)
-                if g.inside[z, y, x] or not stand(c) or kind((x, y - 1, z)) not in ("floor", "block") or c in shut_cells:
+                if (g.inside[z, y, x] or not stand(c) or c in shut_cells
+                        or kind(c) != "catwalk" and kind((x, y - 1, z)) not in ("floor", "block")):   # or a plate bridge
                     continue
                 if y > max(1, -g.yoffset) + 1 and not g.name(x, y - 1, z).startswith("terr"):
                     break                          # a roof or a wall top reaching the lot line, not the ground
@@ -1088,8 +1092,14 @@ def window_glazing(g) -> tuple[dict, list]:
             run = abs(stops[0][0] - stops[1][0]) + abs(stops[0][1] - stops[1][1]) - 1   # glass cells along the axis
             for ex, ez, k in stops:
                 lx, lz = ex - k * ax, ez - k * az  # the run's last glass: glazing turning a corner closes it too
-                corner = run >= 2 and any((lx + j * az, y, lz + j * ax) in cells
-                                          and (lx + 2 * j * az, y, lz + 2 * j * ax) in cells for j in (1, -1))
+                def turns(j):                      # glazing carrying on round the turn, two cells or more, to a jamb
+                    if (lx + j * az, y, lz + j * ax) not in cells or (lx + 2 * j * az, y, lz + 2 * j * ax) not in cells:
+                        return False
+                    tx, tz = lx + 2 * j * az, lz + 2 * j * ax
+                    while (tx, y, tz) in cells:
+                        tx, tz = tx + j * az, tz + j * ax
+                    return not g.inb(tx, y, tz) or jamb(tx, tz)
+                corner = run >= 2 and (turns(1) or turns(-1))
                 ends.append(not g.inb(ex, y, ez) or jamb(ex, ez) or corner)
             if all(ends):
                 return True
