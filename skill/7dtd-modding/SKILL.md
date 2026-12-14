@@ -50,8 +50,9 @@ If `configured` is false or `problems` names a path:
   from `shapes.rot_toward` / `rot_facing`, never by trial. Use `exterior.parking_row` for flat road paint and
   wheel stops, `exterior.sidewalk` and `exterior.entrance` for flush paving. Set a negative `YOffset` so
   `Builder.save` blends the edges. For an existing POI use `poi edit blend-terrain <src> <out>`.
-  Plan fights with `prefab_builder.sleeper_plan` before placing sleeper volumes. Leave quiet rooms in the
-  route and make the stash the strongest encounter. Keep a clear approach at each stair and connect its
+  Plan fights with `prefab_builder.sleeper_plan` before placing sleeper volumes, and pick how each room wakes
+  with `sleeper_wakes` (build its "trigger" rooms with `Builder.ambush`), never "active" everywhere. Leave quiet
+  rooms in the route and make the stash the strongest encounter. Keep a clear approach at each stair and connect its
   top to the deck. Use full-width posts where fence panels end. Avoid identical adjacent appliances and
   let `dress_room` leave some walls bare.
   Leave a working aisle behind bars, build public bathrooms with `furnish.stall_row`, mount medicine

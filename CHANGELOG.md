@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.8.0 (2026-12-13)
+## 0.9.0 (2026-12-13)
 
 - `poi design` compares door controls with 475 vanilla Clear POIs by tier. It flags dense switch routes,
   crowded door approaches, blocked top landings, indoor roof slopes beside windows and upright pianos away from walls.
@@ -19,6 +19,16 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   60% of them share one footprint, which no vanilla quest POI does, and reports `room_sizes` and `same_size_room_pct`.
 - `dress_room` accepts `keep_clear` for aisles. `gable_roof(skip_inside=True)` keeps overhangs out of marked rooms. Route checks on saved
   prefabs can walk narrow stairs with rails. The skill covers layout variety across a pack.
+
+## 0.8.0 (2026-12-13)
+
+- Rooms in scripted POIs no longer all wake the same way. `prefab_builder.sleeper_wakes` picks "active",
+  "attack", "trigger" or "wander" for each planned room to match vanilla's mix for the tier. `Builder.ambush`
+  builds a room that spawns when the player walks in and attacks. `Builder.free_channel` finds an unused
+  trigger channel. Before this, builds left nearly every room "active", so a careful player could walk up to
+  most sleepers at tiers 4 and 5.
+- `poi design` reports `sleepers-mostly-active` at tiers 4 and 5 when more rooms are "active" than in three
+  vanilla POIs out of four (a warning above nine in ten), and lists the wake types in its stats.
 
 ## 0.7.0 (2026-12-12)
 

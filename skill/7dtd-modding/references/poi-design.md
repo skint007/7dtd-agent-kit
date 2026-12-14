@@ -238,17 +238,36 @@ you can fit on reachable floor. Use zero for a quiet reception area, washroom or
 Count infested-only spots separately. Pick the loot room explicitly if it comes before an exit corridor.
 
 ```python
-from prefab_builder import sleeper_plan
+from prefab_builder import sleeper_plan, sleeper_wakes
 
 # Seed rng with the prefab name. Each entry in areas holds the bounds of one encounter.
 counts = sleeper_plan(2, [1, 2, 2, 2, 0, 0, 1, 1, 1, 2, 3], rng)
-for i, (area, count) in enumerate(zip(areas, counts, strict=True)):
+wakes = sleeper_wakes(2, counts, rng)
+for i, (area, count, wake) in enumerate(zip(areas, counts, wakes, strict=True)):
     if not count:
         continue
     boss = i == len(counts) - 1
-    b.sleeper_volume(*area, "GroupGenericZombie", count, count, boss=boss, priority=boss,
-                     trigger="attack" if boss else "active")
+    if wake == "trigger":      # spawns when the player walks in; pass entry= for a box just past the door
+        b.ambush(*area, "GroupGenericZombie", count, count, boss=boss, priority=boss)
+    else:
+        b.sleeper_volume(*area, "GroupGenericZombie", count, count, boss=boss, priority=boss, trigger=wake)
 ```
+
+Don't make every room "active". Active sleepers only wake on noise or on seeing the player, so a player
+who walks in carefully can reach most of them before they stir. Vanilla uses that for under half the
+rooms from tier 3 up. "attack" rooms go for whoever steps in. "trigger" rooms don't exist until the
+player walks into their trigger box, then spawn out of sight and attack. "wander" rooms wake and roam.
+`sleeper_wakes` deals the types out to match the tier. Pass `triggerable=` (room indices) when only
+some rooms can take an ambush, and the rest of the trigger share becomes "attack". `poi design` reports
+`sleepers-mostly-active` at tiers 4 and 5 when the share is above the vanilla band.
+
+| Tier | Active | Attack | Trigger | Wander |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 71% | 21% | 6% | 2% |
+| 2 | 57% | 35% | 5% | 3% |
+| 3 | 49% | 39% | 10% | 2% |
+| 4 | 43% | 38% | 16% | 3% |
+| 5 | 36% | 18% | 36% | 10% |
 
 Place normal sleeper blocks only in occupied areas. Check `len(b.sleepers_in(v)) >= v["smax"]` before
 adding infested markers. Give each group alternate sites, keep its box in one room and walk the route.
