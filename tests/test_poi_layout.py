@@ -1316,3 +1316,33 @@ def test_rollup_fake_front_is_not_in_the_open(kit, tmp_path):
     b.fill(1, 1, 8, 14, 5, 8, "concreteShapes:cube", 0, paint(2))
     b.put(6, 1, 7, "rollUpDoor3x3Grey", 0)                 # a fake loading-bay front against the solid wall
     assert "door-in-the-open" not in _checks(cfg, b, tmp_path, "fakebay")
+
+
+def test_diagonal_rollup_gate(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    # a walled yard with its north-east corner cut off by a locked diagonal roll-up gate (vanilla's use of them)
+    def yard(gap, rot=0):
+        b = _ground(Builder, 20, 20)
+        for x in range(2, 16):
+            for z in range(2, 16):
+                if x in (2, 15) or z in (2, 15):
+                    b.fill(x, 1, z, x, 2, z, "concreteShapes:cube", 0, paint(2))
+        b.clear(12, 1, 12, 15, 3, 15)
+        b.put(14, 1, 14, "rollUpGate4x3DiagonalWhite", rot)
+        b.lock(14, 1, 14)
+        if gap:
+            b.clear(2, 1, 8, 2, 2, 8)                      # a hole in the far wall: the gate gates nothing
+        return layout.doors_walked_round(_grid(cfg, b, tmp_path, f"diag{gap}{rot}"))
+    stats, findings = yard(False)
+    assert stats["doors_walked_round"] == 0 and stats["doors_in_the_open"] == 0
+    stats, findings = yard(True)
+    assert stats["doors_walked_round"] == 1, stats
+    stats, findings = yard(False, rot=1)                   # turned the other way, no wall meets either end of its panel
+    assert stats["doors_in_the_open"] == 1, stats
+    b = _ground(Builder, 20, 20)                           # standing alone, and diagonal door trim, which is no gate
+    b.put(10, 1, 10, "rollUpGate4x3DiagonalWhite", 0)
+    b.put(3, 1, 3, "corrugatedMetalShapes:doorTrimDiagonal", 0)
+    stats, findings = layout.doors_walked_round(_grid(cfg, b, tmp_path, "diagalone"))
+    assert stats["doors_in_the_open"] == 1 and stats["doors_walked_round"] == 0, stats
+
