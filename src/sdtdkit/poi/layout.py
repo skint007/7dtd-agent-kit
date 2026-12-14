@@ -850,15 +850,15 @@ def _arches(g, cells: set, y: int) -> set:
         while (hi[0] + i, hi[1] + j) in floor:
             hi = (hi[0] + i, hi[1] + j)
         return lo, hi
-    def closed(p, d, a, pier=True):               # two cells of wall past the run's end p, or a one-cell pier
-        q, r = (p[0] + d[0], p[1] + d[1]), (p[0] + 2 * d[0], p[1] + 2 * d[1])   # and the next opening past it
-        if not wall(*q) or wall(*r):
-            return wall(*q)
-        if not pier or r not in floor:
-            return False
+    def closed(p, d, a, piers=2):                 # 2: two cells of wall past the run's end p; 1: a one-cell pier and
+        q, r = (p[0] + d[0], p[1] + d[1]), (p[0] + 2 * d[0], p[1] + 2 * d[1])   # the next opening past it, two or
+        if not wall(*q) or wall(*r):                                            # three wide (an arcade of up to
+            return 2 * wall(*q)                                                 # three; not a row of posts)
+        if not piers or r not in floor:
+            return 0
         lo, hi = run(*r, a)
         far = hi if d[0] + d[1] > 0 else lo
-        return hi[0] - lo[0] + hi[1] - lo[1] + 1 <= ARCH_WIDE and closed(far, d, a, False)
+        return int(2 <= hi[0] - lo[0] + hi[1] - lo[1] + 1 <= ARCH_WIDE and bool(closed(far, d, a, piers - 1)))
     out = set()
     for a in ("x", "z"):
         i, j = (1, 0) if a == "x" else (0, 1)
@@ -866,7 +866,8 @@ def _arches(g, cells: set, y: int) -> set:
         for c in floor:
             lo, hi = run(*c, a)
             w = hi[0] - lo[0] + hi[1] - lo[1] + 1
-            if w <= ARCH_WIDE and closed(lo, (-i, -j), a) and closed(hi, (i, j), a):
+            ends = closed(lo, (-i, -j), a), closed(hi, (i, j), a)
+            if w <= ARCH_WIDE and all(ends) and (w >= 2 or ends == (2, 2)):
                 pinched[c] = ((lo[0] - i, lo[1] - j), (hi[0] + i, hi[1] + j))
         seen = set()
         for c in pinched:                          # each opening: pinched cells joined across the wall
@@ -1004,6 +1005,9 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     escaped = escaped or not target and bool(loot.get("open"))
     target = target or set(loot.get("_cells", set()))
+    if loot.get("open") and not escaped:           # found indoors: a stash on another floor is in it too, as before
+        target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] if abs(sy - y0) > 1 for i in (-1, 0, 1)
+                   for j in (-1, 0, 1) if g.inb(x + i, sy, z + j) and g.inside[z + j, sy, x + i]}
     if escaped:                                    # still nothing indoors to go by: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
@@ -1037,7 +1041,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
     if beyond and not escaped:                     # each space past an arch that's no other room is one on the way
-        lo, hi = min(c[1] for c in beyond) - 1, max(c[1] for c in beyond)    # rooms on this floor, not upstairs
+        lo = min(c[1] for c in beyond) - 1
+        hi = lo + 2                                # rooms on this floor, not upstairs or on a mezzanine
         left = {(x, z) for x, _, z in beyond} - {(x, z) for x, yy, z in set().union(*room_cells.values()) if lo <= yy <= hi}
         while left:
             part, todo = set(), [left.pop()]
@@ -1052,6 +1057,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 continue
             key = ("beyond", min(part))
             room_cells[key] = {c for c in beyond if (c[0], c[2]) in part}
+            room_cells[key] |= {(x, yy - 1, z) for x, yy, z in room_cells[key]}   # the floor a walk stands on
             big += [key] if len(part) >= 16 else []
             for c in room_cells[key]:              # over the loot room it was part of, if any
                 if index.get(c, key) == key or index[c] in loot_rooms:

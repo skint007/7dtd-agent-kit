@@ -1387,3 +1387,10 @@ def test_issue_47_loot_room_arches(kit, tmp_path):
     b.clear(10, 1, 2, 10, 2, 2)
     b.inside[:, 2:, :] = False
     assert not check(b, "flooronly")[1]
+    # an arcade of three openings between one-block piers
+    b = _gallery_lot(Builder, paint, 10)
+    b.fill(20, 1, 7, 20, 3, 7, "concreteShapes:cube", 0, paint(2))
+    for z0, z1 in ((4, 6), (8, 9), (11, 12)):
+        b.clear(20, 1, z0, 20, 3, z1)
+        b.mark_inside(20, 1, z0, 20, 3, z1)
+    assert not check(b, "arcade")[1]
