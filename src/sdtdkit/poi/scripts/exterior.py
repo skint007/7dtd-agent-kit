@@ -203,7 +203,7 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
     turns = {(x, z) for x, z, d_in, d_out in cells if d_in != d_out}
     inside = [i for i, (x, z, d_in, d_out) in enumerate(cells) if d_in != d_out and d_out == side[d_in]]
     beside = {(cells[j][0], cells[j][1]) for i in inside for j in (i - 1, (i + 1) % len(cells))}
-    if openings & beside:                                  # the runs meet at that corner's point: no end to post
+    if openings & (beside | {(cells[i][0], cells[i][1]) for i in inside}):                                  # the runs meet at that corner's point: no end to post
         raise ValueError(f"Keep openings off the cells beside an inside corner: {sorted(openings & beside)}")
     if gates & turns:
         raise ValueError(f"A gate can't go where the fence turns: {sorted(gates & turns)}")

@@ -509,9 +509,15 @@ def doors_walked_round(g) -> tuple[dict, list]:
                 o = next((o for o in (0, -1, 1) if walled(grp, a, o, any)), 0)   # half a wall: look for the way round
             n = (0, 1) if a == "x" else (1, 0)
             far, near = (1, -1) if o == 0 else (1, -2) if o == -1 else (-1, 2)
-            start = next(((c[0] + far * n[0], y, c[2] + far * n[1]) for c in sorted(grp)
-                          if stand(c[0] + far * n[0], y, c[2] + far * n[1], shut)), None)
-            goal = {(c[0] + near * n[0], y, c[2] + near * n[1]) for c in grp}
+            sides = [[(c[0] + k * n[0], y, c[2] + k * n[1]) for c in sorted(grp)] for k in (far, near)]
+            if not all(g.inb(*c) for c in sides[0]):
+                sides.reverse()
+            start = next((c for c in sides[0] if stand(*c, shut)), None)
+            goal = set(sides[1])
+            if "Gate" in g.name(*par):             # any other make of gate: like a chain-link one
+                outside = not all(g.inb(*c) for c in goal)
+                if (int(g.raw[par[2], par[1], par[0]]) >> 22) & 4:
+                    limit = None
         if start is None or not outside and not any(stand(*o, shut) for o in goal):
             continue
         closed = shut                              # every door shut: a way round, not through the next door along
@@ -711,7 +717,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         if cell is None:
             return None
         # walk again from every outdoor cell it reached: the way in with the fewest steps indoors, not the shortest
-        out = [c for c in got if not g.inside[c[2], c[1], c[0]]]
+        out = list(furnish.walk(view, starts, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
+                                off_limits=lambda c: g.inside[c[2], c[1], c[0]] or c in off))   # outdoors only: no courtyard
         got = furnish.walk(view, out, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
                            off_limits=(lambda c: c in off) if off else None)
         cell = next((c for c in got if c in target), None)

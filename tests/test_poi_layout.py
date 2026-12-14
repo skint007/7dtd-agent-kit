@@ -441,3 +441,9 @@ def test_review_round_seven_cases(kit, tmp_path):
     b.put(5, 2, 1, "air")
     b.put(5, 2, 1, "tvSmallStand1x1", 0)                   # but a TV there blocks it
     assert "prop-in-front-of-window" in _checks(cfg, b, tmp_path, "tvdesk")
+
+
+def test_review_round_eight_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    with pytest.raises(ValueError, match="inside corner"):
+        ex.fence(_ground(Builder), [(2, 2), (12, 2), (12, 12), (6, 12), (6, 8), (2, 8), (2, 2)], 1, openings=[(6, 8)])
