@@ -152,7 +152,7 @@ def plain_wall(b, x, y, z, face=None):
     """A wall block with nothing in it: not a window, a door or a gap. face: the side of it something is to hang
     on, which the block must close (closes)."""
     n = b.name(x, y, z)
-    return (b.inb(x, y, z) and solid(b, x, y, z) and "window" not in n.lower() and "oor" not in n
+    return (b.inb(x, y, z) and solid(b, x, y, z) and "window" not in n.lower() and not is_window(n) and "oor" not in n
             and (face is None or closes(b, x, y, z, face)) and not stair_backing(b, x, y, z))
 
 
@@ -253,8 +253,10 @@ VIEW_OK = ("curtain", "blind", "plant", "vine", "cobweb", "spiderWeb", "light", 
 
 
 def is_window(name):
+    """A window: a window shape, or a pane of glass block (shop-front glassBusinessBlock, glassBulletproofBlock)."""
     n = name.lower()
-    return "window" in n and not any(w in n for w in ("trim", "curtain", "blind", "shutter", "awning", "sill", "drapes"))
+    glass = n.startswith("glass") and n.endswith("block")
+    return (glass or "window" in n) and not any(w in n for w in ("trim", "curtain", "blind", "shutter", "awning", "sill", "drapes"))
 
 
 def at_window(b, cells):
@@ -972,7 +974,8 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_s
             if (x, z) in keep_clear or not (b.is_air(x, hy, z) and b.is_air(x, hy + 1, z)) or by_door(b, x, y, z):
                 continue
             for side, (dx, dz) in STEP.items():
-                if solid(b, x + dx, hy, z + dz) and solid(b, x + dx, hy + 1, z + dz) and "window" not in b.name(x + dx, hy, z + dz):
+                if (solid(b, x + dx, hy, z + dz) and solid(b, x + dx, hy + 1, z + dz)
+                        and not is_window(b.name(x + dx, hy, z + dz)) and not is_window(b.name(x + dx, hy + 1, z + dz))):
                     spots.append((x, z, side))
     rng.shuffle(spots)
     pictures = (len(cells) + 79) // 80

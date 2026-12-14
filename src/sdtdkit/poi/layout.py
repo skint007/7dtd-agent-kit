@@ -34,7 +34,8 @@ BYPASS_STEPS = 8       # a door whose sides are joined by a walk this short is a
 
 def _window(g, m):
     from .catalog import NOT_WINDOW
-    return "window" in m.lower() and not NOT_WINDOW.search(m) and not g.traits(m)["door"]
+    glass = m.lower().startswith("glass") and m.lower().endswith("block")    # shop-front glass blocks
+    return (glass or "window" in m.lower()) and not NOT_WINDOW.search(m) and not g.traits(m)["door"]
 
 
 def _wall_like(g, c):
@@ -366,15 +367,24 @@ def doors_walked_round(g) -> tuple[dict, list]:
         for c in grp:
             shut.update((c[0], c[1] + h, c[2]) for h in (0, 1))
 
+    import furnish
+    from .design import _WalkView
+    view = _WalkView(g)
     thin, edges = thin_fences(g)
+    walk_kind = {}
+
+    def kind(c):                                   # as the route walker sees it (design's passable lets a player
+        if c not in walk_kind:                     # through props the game doesn't, server racks)
+            walk_kind[c] = "free" if c in thin else furnish.kind(view, *c)
+        return walk_kind[c]
 
     def free(c):
-        return c in thin or g.passable(*c)
+        return kind(c) in ("free", "door", "ladder", "catwalk")
 
     def stand(x, y, z, closed):
         return (g.inb(x, y, z) and (x, y, z) not in closed and (x, y + 1, z) not in closed
                 and free((x, y, z)) and free((x, y + 1, z)) and (x, y - 1, z) not in thin
-                and (g.solid(x, y - 1, z) or g.traits(g.name(x, y - 1, z))["ladder"]))
+                and kind((x, y - 1, z)) not in ("free", "door"))
 
     panels = fence_panels(g)
 
@@ -538,16 +548,23 @@ def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
 # ---- loot room from outside ---------------------------------------------------------------------------------------
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
-    """The shortest walk to the loot room from the edge of the prefab with locked doors and switch- and key-opened
-    doors shut and windows left whole: which rooms it goes through."""
+    """The shortest walk to the loot room from the edge of the prefab, with locked doors shut, a switch- or key-opened
+    door open only once its control is reached outside the loot room, and windows left whole: which rooms it goes
+    through. Not walkable at all (a locked door on every way in) passes."""
     import furnish
     from .design import _WalkView
     if not loot or loot.get("open"):
         return {}, []
     view = _WalkView(g)
-    starts = [(x, y, z) for x in range(g.sx) for z in range(g.sz) if x in (0, g.sx - 1) or z in (0, g.sz - 1)
-              for y in range(1, g.sy - 1) if not g.inside[z, y, x] and furnish.standable(view, x, y, z)
-              and furnish.kind(view, x, y - 1, z) == "floor"]             # on the ground, not on a fence or a car roof
+    starts = []
+    for x in range(g.sx):
+        for z in range(g.sz):
+            if x in (0, g.sx - 1) or z in (0, g.sz - 1):        # the lowest place to stand at the lot's edge: the
+                y = next((y for y in range(1, g.sy - 1)          # ground, not a fence, a car roof or a pilaster
+                          if not g.inside[z, y, x] and furnish.standable(view, x, y, z)
+                          and furnish.kind(view, x, y - 1, z) == "floor"), None)
+                if y is not None:
+                    starts.append((x, y, z))
     if not starts:
         return {}, []
     locked = []
@@ -556,9 +573,17 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         if c not in g.parent and g.traits(g.name(*c))["door"] and (int(g.raw[c[2], c[1], c[0]]) >> 22) & 4:
             locked.append(c)
     thin, edges = thin_fences(g)
-    # every switch- or key-opened door stays shut: its control is somewhere along the route, and a walk that got
-    # there from one start cell would open the door for all of them (a gated way back out of the loot room is fine)
-    seen = furnish.walk(view, starts, traps="avoid", closed=sorted(set(locked) | set(gates)), thin=thin, edges=edges)
+    target = loot.get("_cells", set())
+    # A switch- or key-opened door opens once its control is reached without setting foot in the loot room (a
+    # control in there opens the way back out, which is fine); the walker's own gates would open it for every
+    # start cell as soon as any walk reached it.
+    shut, opened = set(locked) | set(gates), True
+    while opened:
+        reach = furnish.walk(view, starts, traps="avoid", closed=sorted(shut), thin=thin, edges=edges,
+                             off_limits=lambda c: c in target)
+        opened = {d for d in shut & set(gates) if furnish._reaches(view, reach, gates[d])}
+        shut -= opened
+    seen = furnish.walk(view, starts, traps="avoid", closed=sorted(shut), thin=thin, edges=edges)
     target = loot.get("_cells", set())
     hit = next((c for c in seen if c in target), None)
     if hit is None:
