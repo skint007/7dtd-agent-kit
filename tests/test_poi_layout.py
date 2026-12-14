@@ -990,3 +990,14 @@ def test_walk_gaps_review_round_two(kit, tmp_path):
     b.fill(11, 1, 2, 11, 4, 2, "concreteShapes:cube", 0, paint(2))
     found = _checks(cfg, b, tmp_path, "shortreturn")
     assert "glass-cube-windows" in found and "window-mixed-glazing" in found
+
+
+def test_spaces_at_the_top_of_the_prefab(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    b = Builder(8, 4, 8)                                     # a top storey: floor at y 2, a step on it, sky at y 3
+    b.props = [("PrefabSize", "8, 4, 8"), ("YOffset", "0")]
+    b.fill(0, 0, 0, 7, 1, 7, "concreteShapes:cube", 0, paint(2))
+    b.put(4, 2, 4, "concreteShapes:cube", 0, paint(2))
+    b.mark_inside(0, 2, 0, 7, 3, 7)
+    layout._spaces(_grid(cfg, b, tmp_path, "topstorey"), 2)

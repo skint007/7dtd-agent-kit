@@ -636,7 +636,7 @@ def _spaces(g, y) -> list:
         # floor at other levels: block tops reached a step at a time from the floor (raked tiers, steps, a
         # platform); the rest of what stands solid on the floor is furniture (a shelf top is a jump away)
         def stands(x, z, h):                       # as the route walker sees it: a rack on a plinth is no floor
-            return g.inside[z, h, x] and furnish.standable(view, x, h, z)
+            return g.inb(x, h + 1, z) and g.inside[z, h, x] and furnish.standable(view, x, h, z)
         reach = {(x, z, y) for x, z in region & floor}
         todo = list(reach)
         while todo:
