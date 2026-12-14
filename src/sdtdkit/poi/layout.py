@@ -429,6 +429,18 @@ def doors_walked_round(g) -> tuple[dict, list]:
     """Doors with no wall beside them, and doors whose two sides a short walk joins without going through."""
     from .design import DEBRIS, WALL_DECOR
     groups, foot = _door_groups(g)
+    diagonal = {}                                  # a diagonal roll-up gate: its panel runs corner to corner of its
+    for z, y, x in g.np.argwhere(g.type != 0):     # footprint, NW-SE turned 0 or 2 and SW-NE turned 1 or 3
+        c = (int(x), int(y), int(z))
+        n = g.name_id(int(g.type[z, y, x]))
+        if "Diagonal" in n and c not in g.parent and g.traits(n)["door"] and int(g.rot[z, y, x]) < 4:
+            grp = {o for o in _cells_of(g, c) if o[1] == c[1]}
+            x0, x1 = min(o[0] for o in grp), max(o[0] for o in grp)
+            z0, z1 = min(o[2] for o in grp), max(o[2] for o in grp)
+            west, east = [(x0 - 1, c[1], k) for k in range(z0, z1 + 1)], [(x1 + 1, c[1], k) for k in range(z0, z1 + 1)]
+            south, north = [(k, c[1], z0 - 1) for k in range(x0, x1 + 1)], [(k, c[1], z1 + 1) for k in range(x0, x1 + 1)]
+            diagonal[c] = (west + south, east + north) if int(g.rot[z, y, x]) % 2 == 0 else (west + north, east + south)
+            groups.append(grp)
     from .design import _trigger_records
     wired = {c for c, r in _trigger_records(g).items() if r["by"]}   # doors a key rack, switch or button opens
 
@@ -498,7 +510,14 @@ def doors_walked_round(g) -> tuple[dict, list]:
         par = g.parent.get(cell, cell)
         xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
         limit, outside = BYPASS_STEPS, False
-        if _fence(g.name(*par)):                   # a gate's panel is on one edge of its cell, like the fence's
+        if par in diagonal:
+            sides = diagonal[par] if all(g.inb(*c) for c in diagonal[par][0]) else diagonal[par][::-1]
+            start = next((c for c in sorted(sides[0]) if stand(*c, shut)), None)
+            goal, back = set(sides[1]), set(sides[0])
+            outside = not all(g.inb(*c) for c in goal)
+            if (int(g.raw[par[2], par[1], par[0]]) >> 22) & 4:
+                limit = None
+        elif _fence(g.name(*par)):                 # a gate's panel is on one edge of its cell, like the fence's
             if (int(g.raw[par[2], par[1], par[0]]) >> 22) & 4:
                 limit = None                       # a locked or switch-opened gate: any way round, however long
             side, held = gate_line(grp, par)
@@ -516,7 +535,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
             a = "x" if len(xs) > 1 else "z"
         else:                                      # a door turned 0 or 2 hangs in a wall running east-west
             a = "x" if int(g.rot[par[2], par[1], par[0]]) % 2 == 0 else "z"
-        if not _fence(g.name(*par)):
+        if par not in diagonal and not _fence(g.name(*par)):
             n = (0, 1) if a == "x" else (1, 0)
 
             def doorway(o):                        # the wall row o cells off holds the opening the door closes, not a
