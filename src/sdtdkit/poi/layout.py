@@ -571,12 +571,16 @@ def doors_walked_round(g) -> tuple[dict, list]:
 
 # ---- crowded rooms ------------------------------------------------------------------------------------------------
 
-# Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these, one in
-# five once rooms are found over solid shelving short of the ceiling (_spaces).
+# Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these, nearly
+# one in four once rooms are found over solid shelving short of the ceiling (_spaces).
 CRAMPED_ROOM = 30        # rooms with at least this many floor cells
 CRAMPED_FILL = (25, 75)  # ... furniture on this share of the floor (above 75 the walker misreads the floor)
 CRAMPED_NARROW = 60      # ... this share of the open floor not part of any 2x2 clear square
 CRAMPED_LANES = 50       # ... and this share a one-cell lane with furniture on at least one side
+
+
+SHELVING = re.compile(r"(?i)shelf|crate|pallet|cabinet|counter|drawer|box")   # never a floor to stand on
+SEAT = re.compile(r"(?i)^(theaterSeat|chair|\w*Chair|bench|\w*Bench|couch|sofa|stool|pew)")
 
 
 def _spaces(g, y) -> list:
@@ -606,7 +610,7 @@ def _spaces(g, y) -> list:
                 h += 1
             hs.append(h)
         return sorted(hs)[len(hs) // 2]
-    out, seen = [], set()
+    out, seen, col = [], set(), {}
     for start in sorted(floor):
         if start in seen:
             continue
@@ -622,8 +626,20 @@ def _spaces(g, y) -> list:
         # a room two high), joins floor patches; never the air over the ceiling, which is the storey above
         heads = range(min(ceiling(own) - 1, y + 3), y, -1)
 
+        def open_to(c, h):                         # the cell's own air reaches up to h: from the floor, or from the top
+            if (c, h) not in col:                  # of furniture standing on it; not air over a ceiling (a low room
+                ok, above = True, False            # beside a double-height hall, the storey above)
+                for hh in range(y, h + 1):
+                    if air(c[0], hh, c[1]):
+                        above = True
+                    elif above:
+                        ok = False
+                        break
+                col[(c, h)] = ok and above
+            return col[(c, h)]
+
         def joined(a, b_):
-            return a in floor and b_ in floor or any(air(a[0], h, a[1]) and air(b_[0], h, b_[1]) for h in heads)
+            return a in floor and b_ in floor or any(open_to(a, h) and open_to(b_, h) for h in heads)
         region, todo = set(own), list(own)
         while todo:
             c = todo.pop()
@@ -648,9 +664,37 @@ def _spaces(g, y) -> list:
                             and stands(o[0], o[1], h2)):
                         reach.add(o)
                         todo.append(o)
-        raised = {(x, z) for x, z, h in reach if h > y}
+        # a raised level is floor where it's wide enough to be one (a tier, a platform: a 2x2 to stand on); a run of
+        # one-high shelving can be stepped onto but is still shelving
+        raised = set()
+        for lvl in {h for _, _, h in reach if h > y}:
+            at = {(x, z) for x, z, h in reach if h == lvl and not SHELVING.search(g.name(x, lvl - 1, z))}
+            while at:
+                grp, todo = {at.pop()}, []
+                todo = list(grp)
+                while todo:
+                    x, z = todo.pop()
+                    for dx, dz in DIRS:
+                        if (x + dx, z + dz) in at:
+                            at.discard((x + dx, z + dz))
+                            grp.add((x + dx, z + dz))
+                            todo.append((x + dx, z + dz))
+                if any({(x + 1, z), (x, z + 1), (x + 1, z + 1)} <= grp for x, z in grp):
+                    raised |= grp
+                    # and the blocks beside it at the same height with seats on them (a tier's front row)
+                    todo = list(grp)
+                    while todo:
+                        x, z = todo.pop()
+                        for dx, dz in DIRS:
+                            o = (x + dx, z + dz)
+                            if (o in region and o not in raised and g.solid(o[0], lvl - 1, o[1])
+                                    and SEAT.match(g.name(*g.parent.get((o[0], lvl, o[1]), (o[0], lvl, o[1]))))):
+                                raised.add(o)
+                                todo.append(o)
         cells = {c for c in region if c in floor or g.solid(c[0], y, c[1]) and g.solid(c[0], y - 1, c[1])
-                 and not g.traits(g.name(c[0], y, c[1]))["door"] and c not in raised}
+                 and not g.traits(g.name(c[0], y, c[1]))["door"] and not g.traits(g.name(c[0], y, c[1]))["stair"]
+                 and "stairs" not in g.name(*g.parent.get((c[0], y, c[1]), (c[0], y, c[1]))).lower()   # spiral too
+                 and c not in raised}
         if not cells & floor:
             continue
         xs, zs = [c[0] for c in cells], [c[1] for c in cells]
@@ -705,8 +749,8 @@ def cramped_rooms(g, rooms: list, levels=None) -> tuple[dict, list]:
                              message=f"{len(out)} rooms are filled from wall to wall: furniture takes {CRAMPED_FILL[0]}% or "
                                      f"more of the floor, {CRAMPED_NARROW}% or more of what's left is one cell wide and "
                                      f"{CRAMPED_LANES}% or more runs single file between furniture, or between furniture and "
-                                     "the wall, so every way through is a squeeze past the next zombie (one vanilla POI in "
-                                     "five has a room like this, counting shelving built from blocks; players call them "
+                                     "the wall, so every way through is a squeeze past the next zombie (nearly one vanilla "
+                                     "POI in four has a room like this, counting shelving built from blocks; players call them "
                                      "claustrophobic). Leave a main aisle "
                                      "two cells wide and a clear cell or two along the walls (a real data hall's cold "
                                      "aisle is 1.2 m and its main aisle wider; store aisles are two carts wide).",
@@ -1111,16 +1155,25 @@ def window_glazing(g) -> tuple[dict, list]:
             run = abs(stops[0][0] - stops[1][0]) + abs(stops[0][1] - stops[1][1]) - 1   # glass cells along the axis
             for ex, ez, k in stops:
                 lx, lz = ex - k * ax, ez - k * az  # the run's last glass: glazing turning a corner closes it too
-                def turns(j):                      # glazing carrying on round the turn to a jamb
-                    if (lx + j * az, y, lz + j * ax) not in cells:
-                        return False
-                    tx, tz = lx + j * az, lz + j * ax
-                    while (tx, y, tz) in cells:
-                        tx, tz = tx + j * az, tz + j * ax
-                    return not g.inb(tx, y, tz) or jamb(tx, tz)
-                corner = run >= 2 and (turns(1) or turns(-1))
-                ends.append(not g.inb(ex, y, ez) or jamb(ex, ez) or corner)
-            if all(ends):
+                def follow(px, pz, dx, dz, turns):  # glazing carrying on round the turn (and round a bay's second
+                    found = set()                   # turn) to jambs: every jamb it reaches
+                    for j in (1, -1):
+                        tx, tz = px + j * dz, pz + j * dx
+                        if (tx, y, tz) not in cells:
+                            continue
+                        while (tx + j * dz, y, tz + j * dx) in cells:
+                            tx, tz = tx + j * dz, tz + j * dx
+                        ex2, ez2 = tx + j * dz, tz + j * dx
+                        if not g.inb(ex2, y, ez2) or jamb(ex2, ez2):
+                            found.add((ex2, ez2))
+                        elif turns > 1:
+                            found |= follow(tx, tz, j * dz, j * dx, turns - 1)
+                    return found
+                if not g.inb(ex, y, ez) or jamb(ex, ez):
+                    ends.append({(ex, ez)})
+                else:
+                    ends.append(follow(lx, lz, k * ax, k * az, 3) if run >= 2 else set())
+            if any(a != b_ for a in ends[0] for b_ in ends[1]):   # two ends on two jambs: a loop to one column is a case
                 return True
         return False
     cells = {c: v for c, v in cells.items() if not v or in_wall(c)}

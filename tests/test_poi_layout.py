@@ -1001,3 +1001,106 @@ def test_spaces_at_the_top_of_the_prefab(kit, tmp_path):
     b.put(4, 2, 4, "concreteShapes:cube", 0, paint(2))
     b.mark_inside(0, 2, 0, 7, 3, 7)
     layout._spaces(_grid(cfg, b, tmp_path, "topstorey"), 2)
+
+
+def _cramped(cfg, b, tmp_path, name):
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    g = _grid(cfg, b, tmp_path, name)
+    dd = design._rooms_and_dressing(g)
+    return layout.cramped_rooms(g, dd["rooms"], dd["_levels"])[0]["cramped_rooms"]
+
+
+def test_one_high_shelving_with_headroom(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # three rows of one-high block shelving with headroom over them: you can step onto it, but it's shelving
+    b = _room(Builder, paint, sx=10, sz=9)
+    for z in (2, 4, 6):
+        for x in range(1, 9):
+            b.put(x, 1, z, "woodShapes:cube", 0)
+    assert _cramped(cfg, b, tmp_path, "lowshelves") == 1
+
+
+def test_low_room_beside_a_double_height_hall(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # a double-height hall beside a low server room whose ceiling is open to the hall above it
+    b = _room(Builder, paint, sx=20, sz=7, sy=10)
+    for x in range(20):
+        for z in range(7):
+            if x in (0, 19) or z in (0, 6):
+                b.fill(x, 5, z, x, 7, z, "concreteShapes:cube", 0, paint(2))
+    b.mark_inside(1, 1, 1, 18, 7, 5)
+    b.fill(10, 3, 1, 18, 3, 5, "concreteShapes:cube", 0, paint(2))     # the server room's ceiling, y 1..2 under it
+    b.fill(9, 1, 1, 9, 2, 5, "concreteShapes:cube", 0, paint(2))       # its wall to the hall (x 1..8, first)
+    for x in range(11, 18):
+        for z in (2, 4):
+            b.put(x, 1, z, "decoServerRackGrey", 0)
+    assert _cramped(cfg, b, tmp_path, "mezzanine") == 1
+
+
+def test_three_sided_glazed_bay(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # a three-sided glazed bay: glass-cube wings, framed panes across the front, the wall's jambs at both ends
+    b = _room(Builder, paint, sx=16, sz=16)
+    for y in (1, 2):
+        for z in (1, 2, 3):
+            b.put(3, y, z, "glassBusinessBlock", 0)
+            b.put(9, y, z, "glassBusinessBlock", 0)
+        for x in range(4, 9):
+            b.put(x, y, 3, "woodShapes:window01", 0)
+    found = _checks(cfg, b, tmp_path, "bay")
+    assert "window-mixed-glazing" in found and len(found["glass-cube-windows"]["cells"]) == 12
+
+
+def test_issue_40_review_round_one(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    # back-to-back one-high bookshelves, three double rows with one-cell aisles
+    b = _room(Builder, paint, sx=12, sz=12)
+    for z0 in (2, 5, 8):
+        for x in range(1, 11):
+            d.put_toward(b, x, 1, z0, "woodShapes:cubeHalfBookshelfTriple", "south")
+            d.put_toward(b, x, 1, z0 + 1, "woodShapes:cubeHalfBookshelfTriple", "north")
+    assert _cramped(cfg, b, tmp_path, "backtoback") == 1
+    # racks on one-high plinths with a two-wide landing touching the ends of the rows
+    b = _room(Builder, paint, sx=14, sz=8)
+    for x in range(10, 12):
+        for z in range(1, 7):
+            b.put(x, 1, z, "concreteShapes:cube", 0, paint(2))     # the landing
+    for x in range(2, 10):
+        for z in (2, 3, 5):
+            b.put(x, 1, z, "concreteShapes:cube", 0, paint(2))
+            b.put(x, 2, z, "decoServerRackGrey", 0)
+    assert _cramped(cfg, b, tmp_path, "landing") == 1
+    # a freestanding display case looping round to one column: no window
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.fill(3, 1, 9, 3, 4, 9, "concreteShapes:cube", 0, paint(2))     # a column
+    for y in (2, 3):
+        for x in range(4, 10):
+            for z in (6, 9):
+                b.put(x, y, z, "glassBusinessBlock", 0)
+        for z in (7, 8):
+            b.put(9, y, z, "glassBusinessBlock", 0)
+            b.put(4, y, z, "glassBusinessBlock", 0)
+    for x in range(4, 10):
+        for z in range(6, 10):
+            b.put(x, 1, z, "woodShapes:cube", 0)
+    found = _checks(cfg, b, tmp_path, "caseloop")
+    assert "glass-cube-windows" not in found and "window-mixed-glazing" not in found
+
+
+def test_issue_40_review_round_two(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # a clear two-wide raised walkway with low cabinets along it, a one-cell aisle: the walkway is floor
+    b = _room(Builder, paint, sx=16, sz=6)
+    b.fill(1, 1, 1, 14, 1, 2, "concreteShapes:cube", 0, paint(2))
+    for x in range(1, 15):
+        b.put(x, 1, 3, "cntCabinetBottomRandomLootHelper", 0)
+    assert _cramped(cfg, b, tmp_path, "walkway") == 0
+    # a spiral stair in the corner of a 29-cell stockroom is not its thirtieth cell of furniture
+    b = _room(Builder, paint, sx=8, sz=7)
+    b.put(1, 1, 1, "metalStairsSpiralLeft", 0)
+    for x in range(2, 7):
+        for z in (2, 4):
+            b.fill(x, 1, z, x, 2, z, "woodShapes:cube", 0)
+    assert _cramped(cfg, b, tmp_path, "spiral") == 0
