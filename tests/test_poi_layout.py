@@ -1346,3 +1346,39 @@ def test_diagonal_rollup_gate(kit, tmp_path):
     stats, findings = layout.doors_walked_round(_grid(cfg, b, tmp_path, "diagalone"))
     assert stats["doors_in_the_open"] == 1 and stats["doors_walked_round"] == 0, stats
 
+
+
+def test_issue_47_loot_room_arches(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    def check(b, name):
+        g = _grid(cfg, b, tmp_path, name)
+        return layout.loot_from_outside(g, design._loot_room(g, {}), {}, design._rooms_and_dressing(g)["rooms"])
+    # through the gallery's front door past its arch: the gallery is a room on the way
+    stats, findings = check(_gallery_lot(Builder, paint, 10), "front")
+    assert not findings and stats["rooms_before_loot_from_outside"] == 1, stats
+    # two arches either side of a one-block pier
+    b = _gallery_lot(Builder, paint, 10)
+    b.fill(20, 1, 7, 20, 3, 7, "concreteShapes:cube", 0, paint(2))
+    b.clear(20, 1, 4, 20, 3, 5)
+    b.clear(20, 1, 9, 20, 3, 10)
+    b.mark_inside(20, 1, 4, 20, 3, 10)
+    assert not check(b, "pier")[1]
+    # the gallery a step up from the stash room
+    b = _gallery_lot(Builder, paint, 10)
+    b.fill(3, 1, 3, 19, 1, 12, "concreteShapes:cube", 0, paint(2))
+    g = _grid(cfg, b, tmp_path, "step")
+    target, beyond = layout._loot_core(g, design._loot_room(g, {}))
+    assert not any(x < 20 for x, _, _ in target) and beyond
+    # the gallery's way in an open doorway (the room's flood runs out of it); a door far from the stash into its room
+    b = _gallery_lot(Builder, paint, 10)
+    b.clear(10, 1, 2, 10, 2, 2)
+    b.clear(28, 1, 11, 29, 1, 11)
+    b.put(30, 1, 12, "cntLootChestHeroInsecureT1", 0)
+    b.put(29, 1, 12, "cntAmmoPileSmall", 0)
+    b.clear(21, 1, 2, 21, 2, 2)
+    b.put(21, 1, 2, "commercialDoorV2Grey", 0)
+    b.mark_inside(21, 1, 2, 21, 2, 2)
+    assert check(b, "opengallery")[1]
