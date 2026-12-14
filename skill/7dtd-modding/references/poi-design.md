@@ -599,7 +599,9 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
   switch- or key-opened door open only once its control can be reached without entering the loot room, and
   windows whole: if it reaches the loot room through one other room or none (a yard that doesn't close, the loot
   room's back door unlocked onto the lot), the player skips the building. A gated way back out from the loot room
-  is fine. Stats `rooms_before_loot_from_outside` and `loot_room_walkable_from_outside` say what it found.
+  is fine. The loot room stops at an open arch (an opening up to 3 cells wide between wider spaces), so a hall an
+  arch joins to the stash room is a room on the way, not loot room; traders are skipped. Stats
+  `rooms_before_loot_from_outside` and `loot_room_walkable_from_outside` say what it found.
 - **Footprints are lot sizes.** A town POI must be exactly 25x25, 42x42, 60x60 or 100x100 or world generation
   never places it (`poi lint`); grow the lot round the building and finish the strip as part of the lot.
 - **Keep a door's way clear.** The cell straight in front of and behind every door stays empty to head height:

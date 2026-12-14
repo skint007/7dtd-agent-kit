@@ -801,6 +801,86 @@ def cramped_rooms(g, rooms: list, levels=None) -> tuple[dict, list]:
 
 # ---- loot room from outside ---------------------------------------------------------------------------------------
 
+ARCH_WIDE = 3          # an opening this wide or narrower in a wall, between two wider spaces, is an arch
+ARCH_DEEP = 2          # through a wall this thick
+
+
+def _arches(g, cells: set, y: int) -> set:
+    """The floor cells (x, z) at height `y` in open arches: a run of floor across an opening at most ARCH_WIDE
+    wide, through at most ARCH_DEEP of wall (two cells of wall, two high, at each end), with a run of floor at
+    least two cells wider on both sides of it."""
+    floor = {(x, z) for x, yy, z in cells if yy == y}
+
+    def wall(x, z):
+        return all(g.inb(x, y + h, z) and g.solid(x, y + h, z) for h in (0, 1))
+
+    def run(x, z, a):                              # the run of floor through (x, z) along axis a: its two ends
+        i, j = (1, 0) if a == "x" else (0, 1)
+        lo, hi = (x, z), (x, z)
+        while (lo[0] - i, lo[1] - j) in floor:
+            lo = (lo[0] - i, lo[1] - j)
+        while (hi[0] + i, hi[1] + j) in floor:
+            hi = (hi[0] + i, hi[1] + j)
+        return lo, hi
+    out = set()
+    for a in ("x", "z"):
+        i, j = (1, 0) if a == "x" else (0, 1)
+        pinched = set()
+        for c in floor:
+            lo, hi = run(*c, a)
+            w = hi[0] - lo[0] + hi[1] - lo[1] + 1
+            if (w <= ARCH_WIDE and all(wall(lo[0] - k * i, lo[1] - k * j) for k in (1, 2))
+                    and all(wall(hi[0] + k * i, hi[1] + k * j) for k in (1, 2))):
+                pinched.add(c)
+        seen = set()
+        for c in pinched:                          # each opening: pinched cells joined across the wall
+            if c in seen:
+                continue
+            grp, todo = set(), [c]
+            seen.add(c)
+            while todo:
+                o = todo.pop()
+                grp.add(o)
+                for d in DIRS:
+                    nb = (o[0] + d[0], o[1] + d[1])
+                    if nb in pinched and nb not in seen:
+                        seen.add(nb)
+                        todo.append(nb)
+            k = 1 if a == "x" else 0               # the axis through the wall
+            depth = max(o[k] for o in grp) - min(o[k] for o in grp) + 1
+            w = max(o[1 - k] for o in grp) - min(o[1 - k] for o in grp) + 1
+            sides = []
+            for o in grp:                          # floor beyond either face of the wall, and how wide it is there
+                for s in (-1, 1):
+                    nb = (o[0] + s * j, o[1] + s * i)
+                    if nb in floor and nb not in grp:
+                        lo, hi = run(*nb, a)
+                        sides.append((s, hi[0] - lo[0] + hi[1] - lo[1] + 1))
+            if depth <= ARCH_DEEP and {s for s, wide in sides if wide >= w + 2} == {-1, 1}:
+                out |= grp
+    return out
+
+
+def _loot_core(g, loot: dict) -> set:
+    """The loot room's cells short of any arch out of it: the room's flood runs through open arches, so a gallery an
+    arch joins to the stash room would count as loot room, and a way in through the gallery as a shortcut."""
+    cells = set(loot.get("_cells", set()))
+    y = min(c[1] for c in loot["stash"])
+    floor = {(x, z) for x, _, z in cells}           # the columns: the flood also runs over furniture and shelving
+    cut = _arches(g, cells, y)
+    seeds = [(x + i, z + j) for x, _, z in loot["stash"] for i, j in DIRS if (x + i, z + j) in floor - cut]
+    core, todo = set(seeds), list(seeds)
+    while todo:
+        o = todo.pop()
+        for i, j in DIRS:
+            nb = (o[0] + i, o[1] + j)
+            if nb in floor and nb not in cut and nb not in core:
+                core.add(nb)
+                todo.append(nb)
+    if not core:
+        return cells
+    return {c for c in cells if (c[0], c[2]) in core}
+
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
     """Can a player walk to the loot room from outside the lot without going through the building? Walks from every
     cell on the lot's edge that can be stepped into from beyond it, with locked doors shut, a switch- or key-opened
@@ -849,7 +929,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 break
     if not starts:
         return {}, []
-    target = set(loot.get("_cells", set()))
+    target = _loot_core(g, loot)
+    beyond = set(loot.get("_cells", set())) - target     # past an arch out of the stash room: a room on the way
     if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
@@ -888,6 +969,9 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     indoor = sum(1 for x, y, z in path if g.inside[z, y, x])
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
+    if beyond and not loot.get("open"):
+        room_cells["beyond"] = beyond - target
+        big += ["beyond"] if len({(x, z) for x, _, z in beyond}) >= 16 else []
     every = set().union(*room_cells.values()) if room_cells else set()
     def short(off):
         """The loot-room cell a walk with `off` off limits reaches within BYPASS_INDOOR steps indoors, or None:

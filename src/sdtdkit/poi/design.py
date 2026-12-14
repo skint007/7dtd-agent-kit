@@ -1879,7 +1879,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                          "fetch satchel when a quest picks it and the rest turn into purses, backpacks and "
                                          "small piles, which is most of what a player finds to search on the way in. Set "
                                          "them down a room apart, on the route and in its dead ends.", cells=near[:20]))
-    if loot:
+    if loot and props.get("TraderArea") != "True":       # a trader's building has no loot room to keep players from
         from . import layout
         o_stats, o_find = layout.loot_from_outside(g, loot, gates, m["rooms"])
         s.update(o_stats)

@@ -1163,6 +1163,45 @@ def test_big_loot_room_with_an_outside_door(kit, tmp_path):
     stats, findings = layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
     assert findings and stats["loot_room_reached_past_rooms"] == 0
 
+
+def _gallery_lot(Builder, paint, door):
+    """A gallery (x 3..19), a stash room (x 21..30) an arch at x 20 joins to it, and an office, with one door onto
+    the lot at `door`."""
+    b = Builder(40, 6, 30)
+    b.props = [("PrefabSize", "40, 6, 30"), ("YOffset", "0")]
+    b.fill(0, 0, 0, 39, 0, 29, "terrDirt")
+    b.fill(2, 1, 2, 37, 4, 27, "concreteShapes:cube", 0, paint(2))
+    for x0, z0, x1, z1 in ((3, 3, 19, 12), (21, 3, 30, 12), (3, 15, 12, 25), (20, 6, 20, 8)):
+        b.clear(x0, 1, z0, x1, 3, z1)
+        b.mark_inside(x0, 1, z0, x1, 3, z1)
+    b.clear(door, 1, 2, door, 2, 2)
+    b.put(door, 1, 2, "commercialDoorV2Grey", 0)
+    b.mark_inside(door, 1, 2, door, 2, 2)
+    b.put(29, 1, 11, "cntLootChestHeroInsecureT1", 0)
+    b.put(28, 1, 11, "cntAmmoPileSmall", 0)
+    return b
+
+
+def test_loot_room_stops_at_an_arch(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    for door, flagged in ((10, False), (25, True)):        # the front door into the gallery; a door into the stash room
+        g = _grid(cfg, _gallery_lot(Builder, paint, door), tmp_path, f"gallery{door}")
+        loot = design._loot_room(g, {})
+        stats, findings = layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
+        assert bool(findings) == flagged, (door, stats)
+    # a narrow vault and the floor between block shelving are no arches
+    b = _room(Builder, paint, sx=12, sz=12)
+    b.fill(4, 1, 1, 4, 3, 7, "concreteShapes:cube", 0, paint(2))
+    b.fill(8, 1, 1, 8, 3, 7, "concreteShapes:cube", 0, paint(2))
+    for z in (3, 6):
+        b.fill(1, 1, z, 3, 2, z, "woodShapes:cube", 0)
+    b.put(6, 1, 2, "cntLootChestHeroInsecureT1", 0)
+    g = _grid(cfg, b, tmp_path, "vault")
+    loot = design._loot_room(g, {})
+    assert layout._loot_core(g, loot) == set(loot["_cells"])
+
 def test_issue_33_fences_and_doors(kit, tmp_path):
     cfg, Builder, paint, f, ex = kit
     layout = importlib.import_module("sdtdkit.poi.layout")

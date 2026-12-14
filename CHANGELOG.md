@@ -9,6 +9,13 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.1 (2026-12-14)
+
+- `loot-room-from-outside` ends the loot room at an open arch: a hall or barn an arch joins to the stash room is a
+  room on the way, not the loot room, so a door into it is no longer reported as a shortcut (vanilla: one false
+  report gone). A loot room the old flood ran right through the building is now checked, and trader buildings are
+  skipped.
+
 ## 0.12.0 (2026-12-14)
 
 - POI scripts and checks know blocks that mods add. `Builder`, `fronts` and the other scripts read the mods named
