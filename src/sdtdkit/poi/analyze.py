@@ -309,6 +309,30 @@ def compare(cfg: Config, name_or_path: str, tier: int | None = None) -> dict:
 
 # --- lint -------------------------------------------------------------------------------------
 
+# World generation fills a town lot (a POISpawn marker in a street tile) with a prefab whose footprint, either way
+# round, is no bigger than the lot and no smaller than it: the lot sizes are Marker.MarkerSizes (v3.5). Only the
+# rural districts (spawn_custom_size_prefabs in rwgmixer.xml) take anything bigger than the next lot size down, and
+# wilderness POIs are placed on open ground at any size. So a 48x58 commercial POI is never placed at all.
+LOT_SIZES = (25, 42, 60, 100)
+TOWN_DISTRICTS = {"commercial", "industrial", "residential", "downtown", "countrytown", "countryresidential", "oldwest"}
+
+
+def lot_size_problem(tags: str, sx: int, sz: int) -> tuple[str, str] | None:
+    """('error' | 'warn', message) when the footprint keeps a POI out of the town lots its Tags ask for."""
+    t = {x.strip().lower() for x in tags.split(",") if x.strip()}
+    town = sorted(t & TOWN_DISTRICTS)
+    if not town or (sx == sz and sx in LOT_SIZES):
+        return None
+    fit = next((s for s in LOT_SIZES if s >= max(sx, sz)), None)
+    pad = f"Pad the footprint to {fit}x{fit} (ground or air round the building) and set PrefabSize to match" if fit else \
+        "No town lot is that big"
+    where = "rural lots and the wilderness" if t & {"rural", "wilderness"} else None
+    msg = (f"{sx}x{sz} is not a town lot size ({', '.join(f'{s}x{s}' for s in LOT_SIZES)}), and the {', '.join(town)} "
+           f"districts in Tags only take a prefab exactly that size, so world generation never puts it in a town. {pad}.")
+    if where:
+        return "warn", msg[:-1] + f"; as it is, it can only spawn in {where}."
+    return "error", msg
+
 def lint(cfg: Config, path: str) -> dict:
     """Problems that keep a POI out of the game or out of world generation. `path` is a mod folder or a prefab."""
     p = Path(path).expanduser().resolve()
@@ -357,6 +381,8 @@ def lint(cfg: Config, path: str) -> dict:
             sx, sy, sz = (int(s) for s in props.get("PrefabSize", "").split(","))
             if max(sx, sz) > 150:
                 warnings.append(f"{name}: {sx}x{sz} is wider than 150; world generation refuses prefabs that large in most tiles.")
+            if msg := lot_size_problem(props.get("Tags", ""), sx, sz):
+                (errors if msg[0] == "error" else warnings).append(f"{name}: {msg[1]}")
             from .scripts.tts import Prefab
             pf = Prefab(str(b.with_name(name + ".tts")))
             if (pf.sx, pf.sy, pf.sz) != (sx, sy, sz):

@@ -166,6 +166,30 @@ def fills_cell(b, x, y, z):
     return kind(b, x, y, z) == "block" and (cnt or not solid(b, x, y, z)) or kind(b, x, y, z) == "door" and cnt
 
 
+def height_above_floor(b, x, y, z):
+    """Cells between the floor cell someone stands in and (x, y, z): 0 at foot level, 1 at eye level."""
+    f = y - 1
+    while f > 0 and not solid(b, x, f, z) and kind(b, x, f, z) in ("free", "door"):
+        f -= 1
+    return y - f - 1
+
+
+def over_door(b, x, y, z):
+    """True when the wall cell (x, y, z) is the lintel over a door or a door itself: the cell's own block, or
+    either of the two cells below it, is a door."""
+    for h in (y, y - 1, y - 2):
+        c = (x, h, z)
+        n = b.name(*b.reserved.get(c, c))
+        if kind(b, *c) == "door" and "Trim" not in n and not n.startswith("cnt"):
+            return True
+        if h < y and solid(b, *c):
+            return False
+    return False
+
+
+CLOCK_HEIGHT = 2        # clocks hang in the third cell up (height_above_floor 2) or higher, over the pictures
+
+
 def hang(b, x, y, z, name, side, tex=0, clear=1):
     """Hang a picture, poster, board or clock on the wall on `side` of the cell. Refuses (returns False) unless
     every cell it covers is empty and has plain wall behind it whose face is flush with the cell, and the wall
@@ -173,14 +197,17 @@ def hang(b, x, y, z, name, side, tex=0, clear=1):
     against a window frame, one across the front of a built-in bookshelf or floating half a block off the hollow
     side of a half-thick wall is the mistake this stops. (A room corner is fine; an opening is not.) It also wants
     room round it, as vanilla gives its hangings: nothing standing in the cell above (1% of vanilla's are under
-    a cupboard) or in the cells beside it (9%), and no door within two cells along the wall (6%)."""
+    a cupboard) or in the cells beside it (9%), and no door within two cells along the wall (6%), nor under it
+    (the wall over a door is the exit sign's: exit_sign). A clock goes CLOCK_HEIGHT or more cells above the floor."""
     rot = fronts.rot_back_to(name, side)
     dx, dz = STEP[side]
     cells = covered_cells(b, x, y, z, name, rot)
+    if name.startswith(CLOCKS) and min(height_above_floor(b, cx, cy, cz) for cx, cy, cz in cells) < CLOCK_HEIGHT:
+        return False
     for cx, cy, cz in cells:
         if not b.inb(cx, cy, cz) or not b.is_air(cx, cy, cz) or not plain_wall(b, cx + dx, cy, cz + dz, OPPOSITE[side]):
             return False
-        if over_stairs(b, cx, cy, cz) or fills_cell(b, cx, cy + 1, cz):
+        if over_stairs(b, cx, cy, cz) or fills_cell(b, cx, cy + 1, cz) or over_door(b, cx + dx, cy, cz + dz):
             return False
     ax, az = abs(dz), abs(dx)                                 # one step along the wall
     for cx, cy, cz in cells:
@@ -200,6 +227,56 @@ def hang(b, x, y, z, name, side, tex=0, clear=1):
                     return False                              # (the walker takes door trim for a door)
     b.put(x, y, z, name, rot, tex)
     return True
+
+
+EXIT_SIGN = "signExitFrameMount"
+
+
+def exit_sign(b, door, side, name=EXIT_SIGN):
+    """Hang an exit sign on the wall right over a door (its parent cell `door`), on the `side` of the wall it is
+    read from: the cell above the door's top, where vanilla hangs almost all of them. Returns False when that cell isn't
+    free or the wall over the door doesn't close its face."""
+    cells = covered_cells(b, *door, b.name(*door), b.rot(*door))
+    top = max(c[1] for c in cells)
+    dx, dz = STEP[side]
+    for cx, cy, cz in sorted(cells):
+        if cy != top:
+            continue
+        sx, sy, sz = cx + dx, top + 1, cz + dz
+        if b.inb(sx, sy, sz) and b.is_air(sx, sy, sz) and closes(b, cx, sy, cz, side):
+            b.put(sx, sy, sz, name, fronts.rot_back_to(name, OPPOSITE[side]))
+            return True
+    return False
+
+
+VIEW_OK = ("curtain", "blind", "plant", "vine", "cobweb", "spiderWeb", "light", "recessedLight", "sign")
+
+
+def is_window(name):
+    n = name.lower()
+    return "window" in n and not any(w in n for w in ("trim", "curtain", "blind", "shutter", "awning", "sill", "drapes"))
+
+
+def at_window(b, cells):
+    """A window beside any of the cells (a prop there stands in front of it). The window's own wall cells aside."""
+    return next(((cx + dx, cy, cz + dz) for cx, cy, cz in cells for dx, dz in STEP.values()
+                 if (cx + dx, cy, cz + dz) not in cells and is_window(b.name(cx + dx, cy, cz + dz))
+                 and "oor" not in b.name(cx + dx, cy, cz + dz)), None)
+
+
+MOUNTED = ("tv", "picture", "painting", "poster", "signPoster", "signBulletin", "wallClock", "wallMirror", "calendar",
+           "breakerBox")
+
+
+def at_door(b, cells):
+    """A door beside any of the cells, or under the wall cell beside one (its lintel)."""
+    for cx, cy, cz in cells:
+        for dx, dz in STEP.values():
+            c = (cx + dx, cy, cz + dz)
+            if c not in cells and b.inb(*c) and (kind(b, *c) == "door" and not b.name(*b.reserved.get(c, c)).startswith("cnt")
+                                                 or over_door(b, *c)):
+                return c
+    return None
 
 
 def _roomy(b, x, y, z, limit=12):
@@ -431,6 +508,13 @@ def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
         raise ValueError(f"{name} at {(x, y, z)} needs a wall behind both halves")
     _not_on_floor(b, x, y, z, name)
     _in_a_closet(b, x, y, z, name)
+    cells = covered_cells(b, x, y, z, name, rot)
+    if not name.startswith(VIEW_OK) and (w := at_window(b, cells)):
+        raise ValueError(f"{name} at {(x, y, z)} would stand in front of the window at {w}: put it on a plain stretch of "
+                         "wall (a TV, a cabinet or boxes block the view in and out)")
+    if name.startswith(MOUNTED) and (d := at_door(b, cells)):
+        raise ValueError(f"{name} at {(x, y, z)} would hang in front of or over the door at {d}: the wall over a door "
+                         "is the exit sign's (exit_sign)")
     if not allow_pair and matching_appliance(b, x, y, z, name, rot):
         raise ValueError(f"{name} at {(x, y, z)} duplicates its neighbour. Use allow_pair=True for a deliberate pair")
     if name.startswith(FRIDGES) and (front := fronts.facing_at(name, rot)) and fridge_blocked(b, x, y, z, front):
@@ -898,9 +982,10 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_s
         n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
         if n in PICTURES and not pictures:
             continue
-        if any((cx, cz) in keep_clear or by_door(b, cx, y, cz) for cx, _, cz in covered_cells(b, x, hy, z, n, fronts.rot_back_to(n, side))):
+        at = y + CLOCK_HEIGHT if n in CLOCKS else hy       # a clock over head height, the rest at eye level
+        if any((cx, cz) in keep_clear or by_door(b, cx, y, cz) for cx, _, cz in covered_cells(b, x, at, z, n, fronts.rot_back_to(n, side))):
             continue
-        if hang(b, x, hy, z, n, side):                    # False: a two-wide one that would cross a door or window
+        if hang(b, x, at, z, n, side):                    # False: a two-wide one that would cross a door or window
             used.add((x, z))
             if n in PICTURES:
                 pictures -= 1
@@ -954,16 +1039,20 @@ def kind(b, x, y, z):
     return "block"
 
 
-def walk(b, start, traps="fall", off_limits=None, gates=None, closed=()):
-    """Every cell a player can reach on foot from `start` (feet cell): steps up one, drops any height, ladders,
+def walk(b, start, traps="fall", off_limits=None, gates=None, closed=(), thin=(), edges=()):
+    """Every cell a player can reach on foot from `start` (a feet cell, or a list of them to walk from all at once:
+    seen then keeps the order cells were reached, nearest first): steps up one, drops any height, ladders,
     doors open, catwalks. traps "fall" (a false floor gives way under you) or "avoid" (nobody steps on one).
     off_limits(cell) -> True for cells the walker may not enter. gates {door parent cell: source cell}: that door
     stays shut until the walker stands within GATE_REACH of its key rack / switch. closed: door parent cells that
-    never open (locked with no key: the player would have to break them). Returns {cell: previous cell}."""
+    never open (locked with no key: the player would have to break them). thin: cells someone can stand in
+    although a block is there (a chain-link panel on one edge of its cell), with `edges` the moves between two
+    neighbouring cells that the panels stop (frozensets of the two cells); design's layout.thin_fences makes both.
+    Returns {cell: previous cell}."""
     gates = dict(gates or {})
     shut = set(closed) | set(gates)
     while True:
-        seen = _walk(b, start, traps, off_limits, _door_cells(b, shut))
+        seen = _walk(b, start, traps, off_limits, _door_cells(b, shut), set(thin), set(edges))
         opened = {d for d in shut & set(gates) if _reaches(b, seen, gates[d])}
         if not opened:
             return seen
@@ -1005,13 +1094,13 @@ def _sight(b, feet, target):
     return True
 
 
-def _walk(b, start, traps, off_limits, shut):
+def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()):
     K = {}
 
     def k(x, y, z):
         c = (x, y, z)
         if c not in K:
-            K[c] = kind(b, x, y, z)
+            K[c] = "free" if c in thin else kind(b, x, y, z)
         return K[c]
 
     def passable(x, y, z):
@@ -1020,8 +1109,9 @@ def _walk(b, start, traps, off_limits, shut):
     def can_stand(x, y, z):
         return passable(x, y, z) and passable(x, y + 1, z) and (k(x, y - 1, z) in ("floor", "trap", "block", "ladder")
                                                                or k(x, y, z) in ("ladder", "catwalk"))
-    seen = {start: None}
-    q = deque([start])
+    starts = [tuple(s) for s in start] if start and isinstance(start[0], (tuple, list)) else [tuple(start)]
+    seen = dict.fromkeys(starts)
+    q = deque(starts)
     while q:
         c = q.popleft()
         x, y, z = c
@@ -1054,6 +1144,9 @@ def _walk(b, start, traps, off_limits, shut):
             nexts = [n for n in nexts if k(n[0], n[1] - 1, n[2]) != "trap"]
         if off_limits:
             nexts = [n for n in nexts if not off_limits(n)]
+        if edges:                                         # a move across a fence panel, at either end's height
+            nexts = [n for n in nexts if n[0] == x and n[2] == z or
+                     frozenset({c, (n[0], y, n[2])}) not in edges and frozenset({(x, n[1], z), n}) not in edges]
         for nxt in nexts:
             if nxt not in seen:
                 seen[nxt] = c

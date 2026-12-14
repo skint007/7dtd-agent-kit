@@ -1,0 +1,589 @@
+"""Checks from walking finished POIs in the game (v3.5): what a top-down render doesn't show.
+
+  - a TV, a cabinet or a stack of boxes standing in front of a window, or a TV or picture hung over a door
+  - clocks hung at knee or chest height, exit signs that aren't over a doorway
+  - fences: two runs side by side, a corner with a straight rail in it (one run pokes past the other) or no piece
+    at all, a short gap left in a line
+  - doors you can walk round (a door with no wall beside it, a gate with a gap in the fence next to it)
+  - rooms filled wall to wall, so every path through them is one cell wide
+  - a loot room you can walk to from outside without going through the building
+
+Each `_check(g, ...)` takes design._Grid and returns (stats, findings).
+"""
+
+from __future__ import annotations
+
+import re
+from collections import deque
+
+STEP = {"north": (0, 1), "east": (1, 0), "south": (0, -1), "west": (-1, 0)}
+DIRS = tuple(STEP.values())
+
+# Things that stand in a window's way. Not curtains, blinds, trim, cobwebs, window traps, doors or plants.
+VIEW_OK = re.compile(r"(?i)curtain|blind|trim|shutter|cobweb|spiderWeb|^trapWindow|oor|^rollUp|sill|^plant|vine|^tree|"
+                     r"mushroom|^sleeper|^infestedSleeper|^light|^recessedLight|^cntQuest|^sink|^shower|^tarp|^sign|"
+                     r"^chainlink|^bandit|^questGenerator")
+# Things hung on a wall that don't belong over or in front of a door (an exit sign does).
+HANGS = re.compile(r"^(picture(?!Desk)|painting|poster|signPoster|signBulletin|bulletin|wallClock|wallMirror|mirror|tv|"
+                   r"calendar|breakerBox)")       # (shop and restroom signs go over doors)
+CLOCK_MIN = 2          # cells between the standing cell and the clock: the third cell up, over a player's head
+EXIT_REACH = 2         # an exit sign is over a doorway when the door's top (or an opening) is this many cells below
+FENCE_GAP = 3          # a hole of up to this many cells between two lined-up fence ends is a gap, not a driveway
+BYPASS_STEPS = 8       # a door whose sides are joined by a walk this short is a door you can step round
+
+
+def _window(g, m):
+    from .catalog import NOT_WINDOW
+    return "window" in m.lower() and not NOT_WINDOW.search(m) and not g.traits(m)["door"]
+
+
+def _wall_like(g, c):
+    if not g.inb(*c):
+        return False
+    m = g.name(*c)
+    return g.solid(*c) or _window(g, m) or g.traits(m)["door"]
+
+
+def _wall_axis(g, x, y, z):
+    """'x' when the wall at (x, y, z) runs east-west (wall-like cells either side along x), 'z' north-south, None."""
+    if _wall_like(g, (x - 1, y, z)) and _wall_like(g, (x + 1, y, z)):
+        return "x"
+    if _wall_like(g, (x, y, z - 1)) and _wall_like(g, (x, y, z + 1)):
+        return "z"
+    return None
+
+
+def _blocks_view(g, m):
+    if not m or m == "air" or VIEW_OK.search(m):
+        return False
+    from .design import DEBRIS
+    t, p = g.traits(m), g.gd.props(m)
+    return t["kind"] == "model" and not DEBRIS.match(m) and p.get("Class") not in ("Sleeper", "Light")
+
+
+def _cells_of(g, par):
+    return [par] + [c for c, p in g.parent.items() if p == par]
+
+
+def windows_and_doors(g) -> tuple[dict, list]:
+    """Props in front of windows; hangings and TVs over or in front of doors; clock heights; exit-sign placement."""
+    import fronts
+    np = g.np
+    in_front, win_cells = {}, 0
+    over_door, low_clocks, stray_exits, clocks, exits = set(), [], [], 0, 0
+    doors = []
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name_id(int(g.type[z, y, x]))
+        if _window(g, n):
+            win_cells += 1
+            axis = _wall_axis(g, x, y, z)
+            for dx, dz in (((0, 1), (0, -1)) if axis == "x" else ((1, 0), (-1, 0)) if axis == "z" else ()):
+                c = (x + dx, y, z + dz)
+                if g.inb(*c) and _blocks_view(g, m := g.name(*c)):
+                    in_front.setdefault(g.parent.get(c, c), (m, (x, y, z)))
+        elif n.startswith("wallClock"):
+            clocks += 1
+            f = y - 1
+            while f > 0 and not g.solid(x, f, z) and g.passable(x, f, z, doors=False):
+                f -= 1
+            if y - f - 1 < CLOCK_MIN:
+                low_clocks.append((x, y, z))
+        elif n.startswith("signExit") and int(g.rot[z, y, x]) < 4 and (back := fronts.back_at(n, int(g.rot[z, y, x]))):
+            exits += 1
+            dx, dz = STEP[back]
+            ax, az = abs(dz), abs(dx)
+            over = False
+            for dy in range(1, EXIT_REACH + 1):
+                for k in (0, 1, -1):
+                    for cx, cz in ((x + dx + k * ax, z + dz + k * az), (x + k * ax, z + k * az)):
+                        m = g.name(cx, y - dy, cz)
+                        if g.traits(m)["door"] and "Trim" not in m or \
+                                (cx, cz) != (x + k * ax, z + k * az) and g.passable(cx, y - dy, cz, doors=False) \
+                                and g.passable(cx, y - dy - 1, cz, doors=False) and not g.solid(cx, y - dy - 1, cz):
+                            over = True
+            if not over:
+                stray_exits.append((x, y, z))
+        if (g.gd.props(n).get("BlockTag") == "Door" and not n.startswith("cnt") and g.traits(n)["kind"] == "model"
+                and (x, y, z) not in g.parent):
+            doors.append((x, y, z))
+    for d in doors:
+        cells = _cells_of(g, d)
+        top = max(c[1] for c in cells)
+        around = set(cells) | {(c[0], top + 1, c[2]) for c in cells if c[1] == top}
+        for c in around:
+            for dx, dz in DIRS:
+                o = (c[0] + dx, c[1], c[2] + dz)
+                if o in cells or not g.inb(*o):
+                    continue
+                par = g.parent.get(o, o)
+                if par not in cells and HANGS.match(g.name(*o)):
+                    over_door.add(par)
+    stats = dict(window_cells=win_cells, props_in_front_of_windows=len(in_front), mounted_over_doors=len(over_door),
+                 clocks=clocks, clocks_low=len(low_clocks), exit_signs=exits, exit_signs_off_doorway=len(stray_exits))
+    findings = []
+    if in_front:
+        names = sorted({m for m, _ in in_front.values()})
+        findings.append(dict(check="prop-in-front-of-window", severity="warn", cells=sorted(in_front)[:20],
+                             message=f"{len(in_front)} props stand or hang right in front of a window ({', '.join(names[:8])}"
+                                     f"{', ...' if len(names) > 8 else ''}): from outside the window shows the back of a TV "
+                                     "or a cabinet, from inside it can't be seen out of. Put them on a plain stretch of wall; "
+                                     "furnish.back_to and face refuse a spot with a window behind or beside the prop."))
+    if over_door:
+        findings.append(dict(check="mounted-over-door", severity="warn", cells=sorted(over_door)[:20],
+                             message=f"{len(over_door)} TVs, pictures, boards, clocks or signs hang in front of a door or on "
+                                     "the wall right over it, where the door frame and the way through should be. Only an "
+                                     "exit sign goes over a door (furnish.exit_sign). furnish.hang refuses these spots."))
+    if low_clocks:
+        findings.append(dict(check="clock-too-low", severity="warn", cells=low_clocks[:20],
+                             message=f"{len(low_clocks)} of {clocks} wall clocks hang less than {CLOCK_MIN} cells above the "
+                                     "floor cell a player stands in. A clock goes high on the wall, in the third cell up or "
+                                     "higher, above the pictures (vanilla hangs six in ten there); furnish.hang puts "
+                                     "clocks there and refuses them lower."))
+    if stray_exits:
+        findings.append(dict(check="exit-sign-off-doorway", severity="warn", cells=stray_exits[:20],
+                             message=f"{len(stray_exits)} of {exits} exit signs don't hang over a doorway: an exit sign goes "
+                                     "on the wall right over the door it marks (vanilla hangs 98% of them over a door or "
+                                     "an opening, almost all in the cell above the door's top), not on a blank stretch of wall. furnish.exit_sign(b, door, side) "
+                                     "puts it there."))
+    return stats, findings
+
+
+# ---- fences -------------------------------------------------------------------------------------------------------
+
+def _fence(m):
+    return m.startswith("chainlinkFence")
+
+
+# A chain-link piece is a panel on one edge of its cell: the edge opposite its front, so rotation 0 puts it on the
+# south edge, then west, north, east. A corner piece is two panels meeting at a cell corner: rotation r on the
+# edges of rotations r - 1 and r (0: south and east, joining runs to the west and the north). Measured on v3.5
+# vanilla: every corner joins its two runs at exactly those rotations, and a gate turns the way its rails do.
+EDGE = {0: "south", 1: "west", 2: "north", 3: "east"}
+
+
+def _segments(x, z, edge):
+    """The panel on one edge of cell (x, z) as a unit segment between two lattice points."""
+    return {"south": ((x, z), (x + 1, z)), "north": ((x, z + 1), (x + 1, z + 1)),
+            "west": ((x, z), (x, z + 1)), "east": ((x + 1, z), (x + 1, z + 1))}[edge]
+
+
+def _panels(g, c, m):
+    """Unit segments a chain-link piece puts up at cell c; None for a free-standing post."""
+    par = g.parent.get(c, c)
+    r = int(g.rot[par[2], par[1], par[0]])
+    if r >= 4:
+        return []
+    if "Corner" in m:
+        return [_segments(c[0], c[2], EDGE[(r - 1) % 4]), _segments(c[0], c[2], EDGE[r])]
+    if re.search(r"Pole0?[23]?(POI)?$", m) and "Rail" not in m and "Plain" not in m:
+        return None
+    return [_segments(c[0], c[2], EDGE[r])]
+
+
+def _sides(a, b, y):
+    """The two cells either side of the unit segment a-b."""
+    (x0, z0), (x1, z1) = sorted((a, b))
+    if z0 == z1:
+        return [(x0, y, z0), (x0, y, z0 - 1)]
+    return [(x0, y, z0), (x0 - 1, y, z0)]
+
+
+def fence_panels(g) -> dict:
+    """{y: (segments, owner, posts)} for the chain-link at each level it stands on: unit segments between lattice
+    points, the cell each came from, and the lattice points free-standing posts take."""
+    np = g.np
+    cells = {}
+    for i, m in g.nim.items():
+        if _fence(m):
+            for z, y, x in np.argwhere(g.type == i):
+                c = (int(x), int(y), int(z))
+                if not _fence(g.name(c[0], c[1] - 1, c[2])):      # the bottom of each fence, where it meets the ground
+                    cells[c] = m
+    for c, par in g.parent.items():                                   # the second leaf of a double gate
+        m = g.name(*par)
+        if _fence(m) and c[1] == par[1]:
+            cells[c] = m
+    out = {}
+    for c, m in cells.items():
+        seg, owner, posts, dup = out.setdefault(c[1], (set(), {}, set(), set()))
+        ps = _panels(g, c, m)
+        if ps is None:
+            posts.update({(c[0], c[2]), (c[0] + 1, c[2]), (c[0], c[2] + 1), (c[0] + 1, c[2] + 1)})
+            continue
+        for s_ in ps:
+            s_ = tuple(sorted(s_))
+            if s_ in seg:
+                dup.add(c)                                            # two panels on one edge
+            seg.add(s_)
+            owner[s_] = c
+    return out
+
+
+def thin_fences(g) -> tuple[set, set]:
+    """Chain-link cells someone can stand in (the panel is on one edge) and the moves the panels stop, as
+    frozensets of two neighbouring feet cells, at the fence's level and the one above. Gates are left to the
+    walker as doors."""
+    cells, moves = set(), set()
+    for y, (seg, owner, _posts, _dup) in fence_panels(g).items():
+        for s_, c in owner.items():
+            if "Door" in g.name(*c):
+                continue
+            cells.update({c, (c[0], c[1] + 1, c[2])})
+            a, b_ = _sides(*s_, y)
+            for h in (0, 1):
+                moves.add(frozenset({(a[0], y + h, a[2]), (b_[0], y + h, b_[2])}))
+    return cells, moves
+
+
+def fences(g) -> tuple[dict, list]:
+    """Chain-link fence lines side by side, ends that stop next to another line without joining it (a corner
+    with the wrong piece, a run poking past the one it meets), and short gaps in a line."""
+    panels = fence_panels(g)
+    cells = {o for seg, owner, posts, dup in panels.values() for o in owner.values()}
+    thin, _moves = thin_fences(g)
+    open_at = lambda c: c in thin or g.passable(*c, doors=False)       # noqa: E731  (a fence cell is open but for its edge)
+    doubled, loose, gaps = set(), set(), set()
+    for y, (seg, owner, posts, dup) in panels.items():
+        doubled |= dup
+        deg = {}
+        for p_, q_ in seg:
+            deg[p_] = deg.get(p_, 0) + 1
+            deg[q_] = deg.get(q_, 0) + 1
+        # parallel lines one cell apart, for two cells or more
+        for p_, q_ in seg:
+            dx, dz = q_[0] - p_[0], q_[1] - p_[1]                     # along the segment (east or north)
+            ox, oz = dz, dx                                           # one cell across it
+            o, nxt = ((p_[0] + ox, p_[1] + oz), (q_[0] + ox, q_[1] + oz)), (q_, (q_[0] + dx, q_[1] + dz))
+            onx = ((nxt[0][0] + ox, nxt[0][1] + oz), (nxt[1][0] + ox, nxt[1][1] + oz))
+            if o in seg and nxt in seg and onx in seg:
+                doubled.update(owner[s_] for s_ in ((p_, q_), o, nxt, onx))
+
+        def wall_at(v):                                               # a lattice point on the corner of a wall block
+            return any(g.inb(v[0] - i, y, v[1] - j) and g.traits(g.name(v[0] - i, y, v[1] - j))["kind"] == "solid"
+                       and not g.passable(v[0] - i, y, v[1] - j, doors=False)
+                       and not _fence(g.name(v[0] - i, y, v[1] - j)) for i in (0, 1) for j in (0, 1))
+        ends = [v for v, n_ in deg.items() if n_ == 1 and v not in posts]
+        for v in ends:
+            (s_,) = [s_ for s_ in seg if v in s_]
+            other = s_[0] if s_[1] == v else s_[1]
+            d = (v[0] - other[0], v[1] - other[1])                    # the way the line was going when it stopped
+            if wall_at(v):
+                continue
+            near = [w for w in deg if w != v and w != other and max(abs(w[0] - v[0]), abs(w[1] - v[1])) == 1]
+            if near:
+                loose.add(owner[s_])                                  # stops a post's width from another line
+                continue
+            for k in range(1, FENCE_GAP + 1):
+                w = (v[0] + k * d[0], v[1] + k * d[1])
+                if w in deg or wall_at(w):
+                    # the cells either side of the missing panels are open ground: a way through
+                    sides = [c_ for j in range(k) for c_ in _sides((v[0] + j * d[0], v[1] + j * d[1]),
+                                                                    (v[0] + (j + 1) * d[0], v[1] + (j + 1) * d[1]), y)]
+                    if all(open_at(c_) and open_at((c_[0], y + 1, c_[2])) for c_ in sides):
+                        gaps.update(sides)
+                    break
+    stats = dict(fence_cells=len(cells), fence_doubled=len(doubled), fence_ends_not_joined=len(loose),
+                 fence_gap_cells=len(gaps))
+    findings = []
+    if doubled:
+        findings.append(dict(check="fence-doubled", severity="warn", cells=sorted(doubled)[:20],
+                             message=f"{len(doubled)} fence pieces stand a block from another fence line running the same "
+                                     "way, or on the same cell edge as another piece: two lines side by side, which reads "
+                                     "as a mistake. Where a yard's fence meets the lot's boundary, let one line do for "
+                                     "both (exterior.fence takes a path with corners)."))
+    if loose:
+        findings.append(dict(check="fence-corner", severity="warn", cells=sorted(loose)[:20],
+                             message=f"{len(loose)} fence runs stop a post's width from another fence line without "
+                                     "joining it: a corner with a straight rail in it pokes past the other run and leaves "
+                                     "a gap. A chain-link panel stands on the edge of its cell opposite its front "
+                                     "(rotation 0 on the south edge, then west, north, east), so a corner needs "
+                                     "chainlinkFenceBottomPlainCorner / TopPlainCorner (rotation r joins the edges of "
+                                     "rotations r - 1 and r) or the two runs meeting at a cell corner. exterior.fence "
+                                     "lays a path with its corners."))
+    if gaps:
+        findings.append(dict(check="fence-gap", severity="warn", cells=sorted(gaps)[:20],
+                             message=f"{len(gaps)} cells of open ground break a fence line (gaps up to {FENCE_GAP} cells "
+                                     "between a fence end and the next fence or wall): a way through beside a gate, or a "
+                                     "yard that isn't closed. Close the line, or put a gate in the gap."))
+    return stats, findings
+
+
+# ---- doors you can walk round ---------------------------------------------------------------------------------------
+
+NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal")   # hatches, toilets' and cupboards' doors
+
+
+def _door_groups(g):
+    """Door leaves standing together (double doors, gates), as sets of cells at the door's foot. Hatches and doors
+    laid on their side (decoration) are left out."""
+    np = g.np
+    foot, parity = {}, {}
+    for z, y, x in np.argwhere(g.type != 0):
+        c = (int(x), int(y), int(z))
+        n = g.name_id(int(g.type[z, y, x]))
+        if (c in g.parent or n.startswith("cnt") or NOT_DOORWAY.search(n) or g.traits(n)["kind"] != "model"
+                or int(g.rot[z, y, x]) >= 4):
+            continue
+        if g.gd.props(n).get("BlockTag") == "Door" or _fence(n) and "Door" in n:
+            for o in _cells_of(g, c):
+                if o[1] == c[1]:
+                    foot[o] = c
+                    parity[o] = int(g.rot[z, y, x]) % 2
+    groups, seen = [], set()
+    for c in foot:
+        if c in seen:
+            continue
+        grp, todo = set(), [c]
+        seen.add(c)
+        while todo:
+            o = todo.pop()
+            grp.add(o)
+            # leaves of one doorway hang in one wall: side by side along x when turned 0 or 2, along z when 1 or 3
+            for dx, dz in (((1, 0), (-1, 0)) if parity[o] == 0 else ((0, 1), (0, -1))):
+                nb = (o[0] + dx, o[1], o[2] + dz)
+                if nb in foot and nb not in seen and parity[nb] == parity[o]:
+                    seen.add(nb)
+                    todo.append(nb)
+        groups.append(grp)
+    return groups, foot
+
+
+def doors_walked_round(g) -> tuple[dict, list]:
+    """Doors with no wall beside them, and doors whose two sides a short walk joins without going through."""
+    from .design import DEBRIS, WALL_DECOR
+    groups, foot = _door_groups(g)
+
+    def _closes_side(e):                           # a wall, a fence, or furniture standing beside the door
+        m = g.name(*e)
+        if not g.passable(*e, doors=False):
+            return True
+        t = g.traits(m)
+        return (t["kind"] == "model" and g.gd.props(m).get("Class") not in ("Sleeper", "Light")
+                and not DEBRIS.match(m) and not WALL_DECOR.match(m))
+    shut = set()
+    for grp in groups:
+        for c in grp:
+            shut.update((c[0], c[1] + h, c[2]) for h in (0, 1))
+
+    thin, edges = thin_fences(g)
+
+    def free(c):
+        return c in thin or g.passable(*c)
+
+    def stand(x, y, z, closed):
+        return (g.inb(x, y, z) and (x, y, z) not in closed and (x, y + 1, z) not in closed
+                and free((x, y, z)) and free((x, y + 1, z)) and (x, y - 1, z) not in thin
+                and (g.solid(x, y - 1, z) or g.traits(g.name(x, y - 1, z))["ladder"]))
+
+    panels = fence_panels(g)
+
+    def gate_line(grp, par):
+        """A chain-link gate's panel, the side it opens toward, and whether the fence or a wall holds either end."""
+        r = int(g.rot[par[2], par[1], par[0]])
+        side = EDGE[r]
+        segs = {tuple(sorted(_segments(c[0], c[2], side))) for c in grp}
+        seg, owner, posts, _ = panels.get(par[1], (set(), {}, set(), set()))
+        held = {v for s_ in seg - segs for v in s_} | posts
+        ends = [v for v in {v for s_ in segs for v in s_} if sum(v in s_ for s_ in segs) == 1]
+
+        def wall_at(v):
+            return any(g.inb(v[0] - i, par[1], v[1] - j) and _closes_side((v[0] - i, par[1], v[1] - j))
+                       and not _fence(g.name(v[0] - i, par[1], v[1] - j)) for i in (0, 1) for j in (0, 1))
+        return side, any(v in held or wall_at(v) for v in ends)
+
+    def walled(grp, a, o, need=all):
+        """The wall row `o` cells off the door (along its normal) closes both ends of the door (need=any: either
+        end): vanilla often sets a door in the cell beside the doorway, hung on the edge the two share, so the wall
+        runs past one cell over."""
+        xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
+        y = next(iter(grp))[1]
+        if a == "x":
+            ends = [(min(xs) - 1, y, z + o) for z in zs] + [(max(xs) + 1, y, z + o) for z in zs]
+        else:
+            ends = [(x + o, y, min(zs) - 1) for x in xs] + [(x + o, y, max(zs) + 1) for x in xs]
+        return need(e in foot or _closes_side(e) for e in ends)
+    open_, round_ = [], []
+    for grp in groups:
+        y = next(iter(grp))[1]
+        cell = min(grp)
+        par = g.parent.get(cell, cell)
+        xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
+        if _fence(g.name(*par)):                   # a gate's panel is on one edge of its cell, like the fence's
+            side, held = gate_line(grp, par)
+            if not held:
+                open_.append(cell)
+                continue
+            n = STEP[side]
+            start = next(((c[0] - n[0], y, c[2] - n[1]) for c in sorted(grp) if stand(c[0] - n[0], y, c[2] - n[1], shut)), None)
+            goal = {(c[0] + n[0], y, c[2] + n[1]) for c in grp}
+        elif len(xs) > 1 or len(zs) > 1:
+            a = "x" if len(xs) > 1 else "z"
+        else:                                      # a door turned 0 or 2 hangs in a wall running east-west
+            a = "x" if int(g.rot[par[2], par[1], par[0]]) % 2 == 0 else "z"
+        if not _fence(g.name(*par)):
+            o = next((o for o in (0, -1, 1) if walled(grp, a, o)), None)
+            if o is None:
+                if not any(walled(grp, b_, k, any) for b_ in ("x", "z") for k in (0, -1, 1)):
+                    open_.append(cell)                 # nothing either side: a door standing in a room
+                    continue
+                o = next((o for o in (0, -1, 1) if walled(grp, a, o, any)), 0)   # half a wall: look for the way round
+            n = (0, 1) if a == "x" else (1, 0)
+            far, near = (1, -1) if o == 0 else (1, -2) if o == -1 else (-1, 2)
+            start = next(((c[0] + far * n[0], y, c[2] + far * n[1]) for c in sorted(grp)
+                          if stand(c[0] + far * n[0], y, c[2] + far * n[1], shut)), None)
+            goal = {(c[0] + near * n[0], y, c[2] + near * n[1]) for c in grp}
+        if start is None or not any(stand(*o, shut) for o in goal):
+            continue
+        closed = shut                              # every door shut: a way round, not through the next door along
+        dist, q = {start: 0}, deque([start])
+        found = None
+        while q and found is None:
+            c = q.popleft()
+            if dist[c] >= BYPASS_STEPS:
+                continue
+            for dx, dz in DIRS:
+                for dy in (0, 1, -1):
+                    o = (c[0] + dx, c[1] + dy, c[2] + dz)
+                    if o in dist or not stand(*o, closed):
+                        continue
+                    if dy == 1 and not free((c[0], c[1] + 2, c[2])):
+                        continue
+                    if frozenset({c, (o[0], c[1], o[2])}) in edges or frozenset({(c[0], o[1], c[2]), o}) in edges:
+                        continue                   # through a fence panel
+                    dist[o] = dist[c] + 1
+                    if o in goal:
+                        found = dist[o]
+                        break
+                    q.append(o)
+                if found is not None:
+                    break
+        if found is not None:
+            round_.append((cell, found))
+    stats = dict(door_groups=len(groups), doors_in_the_open=len(open_), doors_walked_round=len(round_))
+    findings = []
+    if open_:
+        findings.append(dict(check="door-in-the-open", severity="warn", cells=sorted(open_)[:20],
+                             message=f"{len(open_)} doors or gates stand with no wall, fence or frame on either side: a "
+                                     "door in the middle of a room or a yard, usually where the wall it belonged to was "
+                                     "never built or was carved away. Build the wall, or take the door out."))
+    if round_:
+        findings.append(dict(check="door-walked-round", severity="warn", cells=[c for c, _ in sorted(round_)][:20],
+                             message=f"{len(round_)} doors or gates can be walked round: with the door shut, its two sides "
+                                     f"are {min(s for _, s in round_)}-{max(s for _, s in round_)} steps apart through a gap "
+                                     f"beside it (a missing wall cell, a hole in the fence next to a gate). A locked or "
+                                     "switch-opened door then gates nothing. Close the gap."))
+    return stats, findings
+
+
+# ---- crowded rooms ------------------------------------------------------------------------------------------------
+
+# Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these.
+CRAMPED_ROOM = 30        # rooms with at least this many floor cells
+CRAMPED_FILL = (25, 75)  # ... furniture on this share of the floor (above 75 the walker misreads the floor)
+CRAMPED_NARROW = 60      # ... this share of the open floor not part of any 2x2 clear square
+CRAMPED_LANES = 50       # ... and this share a one-cell lane with furniture on at least one side
+
+
+def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
+    """Rooms filled so full that every way through is one cell wide (racks or shelves from wall to wall)."""
+    import furnish
+    from .design import _WalkView
+    view = _WalkView(g)
+    out = []
+    for r in rooms:
+        cells, y = r.get("_cells"), r["y"]
+        if not cells or r["floor"] < CRAMPED_ROOM or min(r["x"][1] - r["x"][0], r["z"][1] - r["z"][0]) < 3:
+            continue
+        # as the route walker sees it (design's passable lets a player through props the game doesn't, server racks)
+        open_ = {(x, z) for x, z in cells if furnish.standable(view, x, y, z)}
+        if not open_:
+            continue
+        wide = set()
+        for x, z in open_:
+            if {(x + 1, z), (x, z + 1), (x + 1, z + 1)} <= open_:
+                wide.update({(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)})
+        fill = 100 * (len(cells) - len(open_)) / len(cells)
+        narrow = 100 * (len(open_) - len(wide)) / len(open_)
+        # single-file lanes: open cells with something in the way on both sides across the lane, furniture on one
+        # side at least (an aisle between two rows, or between a row and the wall)
+        room = set(cells)
+
+        def held(c):                               # furniture in the room, or the wall round it
+            return c not in open_
+
+        def furn(c):
+            return c in room and c not in open_
+        lane = {(x, z) for x, z in open_ if any(held(a) and held(b_) and (furn(a) or furn(b_))
+                                                 for a, b_ in (((x - 1, z), (x + 1, z)), ((x, z - 1), (x, z + 1))))}
+        lanes = 100 * len(lane & (open_ - wide)) / len(open_)
+        r["narrow_pct"], r["fill_pct"], r["lane_pct"] = round(narrow), round(fill), round(lanes)
+        if CRAMPED_FILL[0] <= fill <= CRAMPED_FILL[1] and narrow >= CRAMPED_NARROW and lanes >= CRAMPED_LANES:
+            out.append(r)
+    findings = []
+    if out:
+        findings.append(dict(check="cramped-room", severity="warn",
+                             message=f"{len(out)} rooms are filled from wall to wall: furniture takes {CRAMPED_FILL[0]}% or "
+                                     f"more of the floor, {CRAMPED_NARROW}% or more of what's left is one cell wide and "
+                                     f"{CRAMPED_LANES}% or more runs single file between furniture, or between furniture and "
+                                     "the wall, so every way through is a squeeze past the next zombie (one vanilla POI in "
+                                     "nine has a room like this; players call them claustrophobic). Leave a main aisle "
+                                     "two cells wide and a clear cell or two along the walls (a real data hall's cold "
+                                     "aisle is 1.2 m and its main aisle wider; store aisles are two carts wide).",
+                             rooms=[{k: r[k] for k in ("y", "x", "z", "floor", "fill_pct", "narrow_pct", "lane_pct")}
+                                    for r in out[:15]]))
+    return {"cramped_rooms": len(out)}, findings
+
+
+# ---- loot room from outside ---------------------------------------------------------------------------------------
+
+def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
+    """The shortest walk to the loot room from the edge of the prefab with locked doors and switch- and key-opened
+    doors shut and windows left whole: which rooms it goes through."""
+    import furnish
+    from .design import _WalkView
+    if not loot or loot.get("open"):
+        return {}, []
+    view = _WalkView(g)
+    starts = [(x, y, z) for x in range(g.sx) for z in range(g.sz) if x in (0, g.sx - 1) or z in (0, g.sz - 1)
+              for y in range(1, g.sy - 1) if not g.inside[z, y, x] and furnish.standable(view, x, y, z)
+              and furnish.kind(view, x, y - 1, z) == "floor"]             # on the ground, not on a fence or a car roof
+    if not starts:
+        return {}, []
+    locked = []
+    for z, y, x in g.np.argwhere(g.type != 0):
+        c = (int(x), int(y), int(z))
+        if c not in g.parent and g.traits(g.name(*c))["door"] and (int(g.raw[c[2], c[1], c[0]]) >> 22) & 4:
+            locked.append(c)
+    thin, edges = thin_fences(g)
+    # every switch- or key-opened door stays shut: its control is somewhere along the route, and a walk that got
+    # there from one start cell would open the door for all of them (a gated way back out of the loot room is fine)
+    seen = furnish.walk(view, starts, traps="avoid", closed=sorted(set(locked) | set(gates)), thin=thin, edges=edges)
+    target = loot.get("_cells", set())
+    hit = next((c for c in seen if c in target), None)
+    if hit is None:
+        return {"loot_room_walkable_from_outside": False}, []
+    path, c = [], hit
+    while c is not None:
+        path.append(c)
+        c = seen[c]
+    index = {}
+    for i, r in enumerate(rooms):
+        for x, z in r.get("_cells", ()):
+            index[(x, r["y"], z)] = i
+    mine = index.get(hit)
+    passed = {index[c] for c in path if c in index and index[c] != mine}
+    indoor = sum(1 for x, y, z in path if g.inside[z, y, x])
+    stats = dict(loot_room_walkable_from_outside=True, rooms_before_loot_from_outside=len(passed),
+                 indoor_steps_to_loot_from_outside=indoor)
+    findings = []
+    if len(passed) <= 1 and sum(1 for r in rooms if r["floor"] >= 16) >= 4:
+        findings.append(dict(check="loot-room-from-outside", severity="warn", cells=[path[-1], hit],
+                             message=f"A player can walk from the edge of the lot to the loot room through "
+                                     f"{len(passed)} other room{'s' if len(passed) != 1 else ''} ({indoor} steps indoors), "
+                                     "with locked doors shut and switch-opened doors closed: round the side and in, "
+                                     "skipping the building. Close the way: fence or wall the yard, lock or gate that "
+                                     "door (opened from inside, as the way back out), or move the loot room's way in so "
+                                     "the route goes through the building. `cells` holds the walk's first cell and the "
+                                     "loot-room cell it reaches."))
+    return stats, findings
