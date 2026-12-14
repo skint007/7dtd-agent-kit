@@ -429,17 +429,22 @@ def doors_walked_round(g) -> tuple[dict, list]:
     """Doors with no wall beside them, and doors whose two sides a short walk joins without going through."""
     from .design import DEBRIS, WALL_DECOR
     groups, foot = _door_groups(g)
-    diagonal = {}                                  # a diagonal roll-up gate: its panel runs corner to corner of its
+    diagonal, ends = {}, {}                        # a diagonal roll-up gate: its panel runs corner to corner of its
     for z, y, x in g.np.argwhere(g.type != 0):     # footprint, NW-SE turned 0 or 2 and SW-NE turned 1 or 3
         c = (int(x), int(y), int(z))
         n = g.name_id(int(g.type[z, y, x]))
-        if "Diagonal" in n and c not in g.parent and g.traits(n)["door"] and int(g.rot[z, y, x]) < 4:
+        if ("Diagonal" in n and c not in g.parent and g.gd.props(n).get("BlockTag") == "Door"
+                and int(g.rot[z, y, x]) < 4):
             grp = {o for o in _cells_of(g, c) if o[1] == c[1]}
             x0, x1 = min(o[0] for o in grp), max(o[0] for o in grp)
             z0, z1 = min(o[2] for o in grp), max(o[2] for o in grp)
             west, east = [(x0 - 1, c[1], k) for k in range(z0, z1 + 1)], [(x1 + 1, c[1], k) for k in range(z0, z1 + 1)]
             south, north = [(k, c[1], z0 - 1) for k in range(x0, x1 + 1)], [(k, c[1], z1 + 1) for k in range(x0, x1 + 1)]
-            diagonal[c] = (west + south, east + north) if int(g.rot[z, y, x]) % 2 == 0 else (west + north, east + south)
+            r = int(g.rot[z, y, x])
+            diagonal[c] = (west + south, east + north) if r % 2 == 0 else (west + north, east + south)
+            # the panel's ends overhang the footprint by half a cell: vanilla walls take these cells
+            ends[c] = {0: ((x0 - 1, z1), (x1, z0 - 1)), 1: ((x0 - 1, z0), (x1, z1 + 1)),
+                       2: ((x1 + 1, z0), (x0, z1 + 1)), 3: ((x1 + 1, z1), (x0, z0 - 1))}[r]
             groups.append(grp)
     from .design import _trigger_records
     wired = {c for c, r in _trigger_records(g).items() if r["by"]}   # doors a key rack, switch or button opens
@@ -511,6 +516,9 @@ def doors_walked_round(g) -> tuple[dict, list]:
         xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
         limit, outside = BYPASS_STEPS, False
         if par in diagonal:
+            if not any(g.inb(e[0], y, e[1]) and _closes_side((e[0], y, e[1])) for e in ends[par]):
+                open_.append(cell)                 # no wall meets the panel at either end
+                continue
             sides = diagonal[par] if all(g.inb(*c) for c in diagonal[par][0]) else diagonal[par][::-1]
             start = next((c for c in sorted(sides[0]) if stand(*c, shut)), None)
             goal, back = set(sides[1]), set(sides[0])

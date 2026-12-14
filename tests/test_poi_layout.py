@@ -1338,6 +1338,11 @@ def test_diagonal_rollup_gate(kit, tmp_path):
     assert stats["doors_walked_round"] == 0 and stats["doors_in_the_open"] == 0
     stats, findings = yard(True)
     assert stats["doors_walked_round"] == 1, stats
-    stats, findings = yard(False, rot=1)                   # turned the other way, its panel runs across the yard wall
-    assert stats["doors_walked_round"] == 1, stats
+    stats, findings = yard(False, rot=1)                   # turned the other way, no wall meets either end of its panel
+    assert stats["doors_in_the_open"] == 1, stats
+    b = _ground(Builder, 20, 20)                           # standing alone, and diagonal door trim, which is no gate
+    b.put(10, 1, 10, "rollUpGate4x3DiagonalWhite", 0)
+    b.put(3, 1, 3, "corrugatedMetalShapes:doorTrimDiagonal", 0)
+    stats, findings = layout.doors_walked_round(_grid(cfg, b, tmp_path, "diagalone"))
+    assert stats["doors_in_the_open"] == 1 and stats["doors_walked_round"] == 0, stats
 
