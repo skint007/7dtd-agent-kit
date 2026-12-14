@@ -80,8 +80,7 @@ def windows_and_doors(g) -> tuple[dict, list]:
             win_cells += 1
             axis = _wall_axis(g, x, y, z)
             dirs = ((0, 1), (0, -1)) if axis == "x" else ((1, 0), (-1, 0)) if axis == "z" else \
-                tuple(d for d in DIRS if g.inb(x + d[0], y, z + d[1]) and g.inside[z + d[1], y, x + d[0]]
-                      and not (g.inb(x - d[0], y, z - d[1]) and g.inside[z - d[1], y, x - d[0]]))   # a corner window
+                tuple(d for d in DIRS if not _wall_like(g, (x + d[0], y, z + d[1])))   # a corner or a partition end
             for dx, dz in dirs:
                 c = (x + dx, y, z + dz)
                 if g.inb(*c) and _blocks_view(g, m := g.name(*c)):
@@ -93,7 +92,13 @@ def windows_and_doors(g) -> tuple[dict, list]:
                 f -= 1
             if y - f - 1 < CLOCK_MIN:
                 low_clocks.append((x, y, z))
-        elif n.startswith("signExit") and int(g.rot[z, y, x]) < 4 and (back := fronts.back_at(n, int(g.rot[z, y, x]))):
+        elif n.startswith("signExit") and (x, y, z) not in g.parent and (
+                int(g.rot[z, y, x]) >= 4 or not fronts.back_at(n, int(g.rot[z, y, x]))):
+            exits += 1                             # hung from the ceiling or no known front: a door close below
+            if not any(g.traits(m := g.name(x + i, y - dy, z + j))["door"] and "Trim" not in m
+                       for i in (-1, 0, 1) for j in (-1, 0, 1) for dy in range(1, EXIT_REACH + 2)):
+                stray_exits.append((x, y, z))
+        elif n.startswith("signExit") and (back := fronts.back_at(n, int(g.rot[z, y, x]))):
             exits += 1
             dx, dz = STEP[back]
             ax, az = abs(dz), abs(dx)
@@ -104,6 +109,7 @@ def windows_and_doors(g) -> tuple[dict, list]:
                         m = g.name(cx, y - dy, cz)
                         if g.traits(m)["door"] and "Trim" not in m or \
                                 (cx, cz) != (x + k * ax, z + k * az) and g.inb(cx, y - dy - 1, cz) \
+                                and g.solid(cx, y - dy + 1, cz) \
                                 and g.passable(cx, y - dy, cz, doors=False) \
                                 and g.passable(cx, y - dy - 1, cz, doors=False) and not g.solid(cx, y - dy - 1, cz):
                             over = True
@@ -277,10 +283,14 @@ def fences(g) -> tuple[dict, list]:
             d = (v[0] - other[0], v[1] - other[1])                    # the way the line was going when it stopped
             if wall_at(v):
                 continue
+            back = (other[0] - d[0], other[1] - d[1])
+            stub = deg.get(other, 0) >= 3 or tuple(sorted((other, back))) in seg and deg.get(back, 0) >= 3
             near = [w for w in deg if w != v and w != other and max(abs(w[0] - v[0]), abs(w[1] - v[1])) == 1]
-            if near:
+            if near or stub:                                          # or pokes a cell or two past a junction
                 loose.add(owner[s_])                                  # stops a post's width from another line
                 continue
+            if "Pole" in g.name(*owner[s_]):
+                continue                                              # an opening between posts is meant (a drive)
             for k in range(1, FENCE_GAP + 1):
                 w = (v[0] + k * d[0], v[1] + k * d[1])
                 if w in deg or wall_at(w):
@@ -425,7 +435,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
         cell = min(grp)
         par = g.parent.get(cell, cell)
         xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
-        limit = BYPASS_STEPS
+        limit, outside = BYPASS_STEPS, False
         if _fence(g.name(*par)):                   # a gate's panel is on one edge of its cell, like the fence's
             if (int(g.raw[par[2], par[1], par[0]]) >> 22) & 4:
                 limit = None                       # a locked or switch-opened gate: any way round, however long
@@ -434,8 +444,12 @@ def doors_walked_round(g) -> tuple[dict, list]:
                 open_.append(cell)
                 continue
             n = STEP[side]
-            start = next(((c[0] - n[0], y, c[2] - n[1]) for c in sorted(grp) if stand(c[0] - n[0], y, c[2] - n[1], shut)), None)
-            goal = {(c[0] + n[0], y, c[2] + n[1]) for c in grp}
+            near_, far_ = [(c[0] - n[0], y, c[2] - n[1]) for c in grp], [(c[0] + n[0], y, c[2] + n[1]) for c in grp]
+            if not all(g.inb(*o) for o in near_):
+                near_, far_ = far_, near_
+            start = next((o for o in sorted(near_) if stand(*o, shut)), None)
+            goal = set(far_)
+            outside = not all(g.inb(*o) for o in far_)     # a gate on the lot's edge: round it means out of the lot
         elif len(xs) > 1 or len(zs) > 1:
             a = "x" if len(xs) > 1 else "z"
         else:                                      # a door turned 0 or 2 hangs in a wall running east-west
@@ -452,7 +466,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
             start = next(((c[0] + far * n[0], y, c[2] + far * n[1]) for c in sorted(grp)
                           if stand(c[0] + far * n[0], y, c[2] + far * n[1], shut)), None)
             goal = {(c[0] + near * n[0], y, c[2] + near * n[1]) for c in grp}
-        if start is None or not any(stand(*o, shut) for o in goal):
+        if start is None or not outside and not any(stand(*o, shut) for o in goal):
             continue
         closed = shut                              # every door shut: a way round, not through the next door along
         dist, q = {start: 0}, deque([start])
@@ -471,7 +485,9 @@ def doors_walked_round(g) -> tuple[dict, list]:
                     if frozenset({c, (o[0], c[1], o[2])}) in edges or frozenset({(c[0], o[1], c[2]), o}) in edges:
                         continue                   # through a fence panel
                     dist[o] = dist[c] + 1
-                    if o in goal:
+                    if o in goal or outside and any(not g.inb(o[0] + i, o[1], o[2] + j)
+                                                    and frozenset({o, (o[0] + i, o[1], o[2] + j)}) not in edges
+                                                    for i, j in DIRS):
                         found = dist[o]
                         break
                     q.append(o)
@@ -586,7 +602,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     thin, edges = thin_fences(g)
     target = set(loot.get("_cells", set()))
     if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
-        target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)}
+        target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
+                  if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
     # A switch- or key-opened door opens once its control is reached without setting foot in the loot room (a
     # control in there opens the way back out, which is fine); the walker's own gates would open it for every
     # start cell as soon as any walk reached it.

@@ -291,3 +291,41 @@ def test_loot_room_from_outside_small_and_open(kit, tmp_path):
     for doorway in (False, True):
         stats, findings = build(doorway)
         assert findings, doorway
+
+
+def test_review_round_two_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    # the helper refuses a path that crosses itself, unknown blocks, and gates from two runs made into one
+    with pytest.raises(ValueError, match="crosses"):
+        ex.fence(_ground(Builder), [(2, 5), (12, 5), (12, 10), (7, 10), (7, 2)], 1)
+    with pytest.raises(ValueError, match="Unknown"):
+        ex.fence(_ground(Builder), [(2, 5), (12, 5)], 1, kit={**ex.CHAINLINK, "top": "noSuchBlock"})
+    b = _ground(Builder)
+    out = ex.fence(b, [(2, 2), (8, 2), (8, 8), (1, 8), (1, 1)], 1, gates=[(2, 2), (1, 2)])
+    assert len(out["gates"]) == 2                          # two single gates, one on each run
+    # an opening the helper leaves between posts is not a gap; a stub past a junction is a bad corner
+    b = _ground(Builder)
+    ex.fence(b, [(2, 5), (12, 5)], 1, openings=[(6, 5), (7, 5)])
+    assert "fence-gap" not in _checks(cfg, b, tmp_path, "drive")
+    b = _ground(Builder)
+    for x in range(2, 12):
+        b.put(x, 1, 5, "chainlinkFenceBottomPlain", 0)
+    for z in range(3, 7):                                   # a run along x = 6's west edge, two past the line
+        b.put(6, 1, z, "chainlinkFenceBottomPlain", 1)
+    assert "fence-corner" in _checks(cfg, b, tmp_path, "stub")
+    # a locked gate on the lot's edge in a yard open at the back is walked round
+    b = _ground(Builder)
+    ex.fence(b, [(4, 20), (4, 0), (20, 0), (20, 20)], 1, gates=[(10, 0)])
+    b.lock(10, 1, 0)
+    assert "door-walked-round" in _checks(cfg, b, tmp_path, "edgegate")
+    # a cabinet against a window at the end of a partition; an exit sign at a partition's end, and a hanging one
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 6, 4, 8, "concreteShapes:cube", 0, paint(2))
+    for y in (1, 2):
+        b.put(6, y, 8, "woodShapes:window01", 0)
+    b.put(6, 1, 9, "cntFileCabinetTallRandomLootHelper", 2)
+    b.put(5, 3, 9, "signExitFrameMount", fronts_rot(f, "signExitFrameMount", "south"))
+    b.put(10, 4, 4, "signExitLight", 0)
+    found = _checks(cfg, b, tmp_path, "partition")
+    assert "prop-in-front-of-window" in found
+    assert len(found["exit-sign-off-doorway"]["cells"]) == 2

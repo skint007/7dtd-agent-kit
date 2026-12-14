@@ -189,6 +189,12 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
         cells.append([pts[-1][0], pts[-1][1], last, last])
     for i in range(1, len(cells)):
         cells[i][2] = cells[i - 1][3]
+    seen_cells = [(x, z) for x, z, _, _ in cells]
+    if len(set(seen_cells)) != len(seen_cells):
+        raise ValueError(f"The fence path crosses itself at {sorted({c for c in seen_cells if seen_cells.count(c) > 1})}")
+    missing = [n for n in kit.values() if not b.game.exists(n)]
+    if missing:
+        raise ValueError(f"Unknown fence blocks: {missing}")
     gates = {tuple(c) for c in gates}
     openings = {tuple(c) for c in openings}
     turns = {(x, z) for x, z, d_in, d_out in cells if d_in != d_out}
@@ -227,7 +233,8 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
         x, z, d = todo.pop(0)
         r = EDGE_ROT[side[d]]
         step = {"east": (1, 0), "west": (-1, 0), "north": (0, 1), "south": (0, -1)}[d]
-        pair = next(((ox, oz, od) for ox, oz, od in todo if (abs(ox - x), abs(oz - z)) == (abs(step[0]), abs(step[1]))), None)
+        pair = next(((ox, oz, od) for ox, oz, od in todo
+                     if od == d and (abs(ox - x), abs(oz - z)) == (abs(step[0]), abs(step[1]))), None)
         if pair and b.game.exists(kit["gate2"]):
             todo.remove(pair)
             for px, pz in ((x, z), (pair[0], pair[1])):    # the parent whose other leaf lands on the partner cell
