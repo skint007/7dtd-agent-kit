@@ -9,6 +9,16 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.8.0 (2026-12-13)
+
+- Rooms in scripted POIs no longer all wake the same way. `prefab_builder.sleeper_wakes` picks "active",
+  "attack", "trigger" or "wander" for each planned room to match vanilla's mix for the tier. `Builder.ambush`
+  builds a room that spawns when the player walks in and attacks. `Builder.free_channel` finds an unused
+  trigger channel. Before this, builds left nearly every room "active", so a careful player could walk up to
+  most sleepers at tiers 4 and 5.
+- `poi design` reports `sleepers-mostly-active` at tiers 4 and 5 when more rooms are "active" than in three
+  vanilla POIs out of four (a warning above nine in ten), and lists the wake types in its stats.
+
 ## 0.7.0 (2026-12-12)
 
 - Plan tier 1 to 5 encounters with `prefab_builder.sleeper_plan`. It leaves quiet rooms, varies group sizes

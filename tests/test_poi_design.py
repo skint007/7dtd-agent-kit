@@ -410,3 +410,96 @@ def test_tier1_house_walk(kit, tmp_path):
     loose = [(x, z) for x in range(1, 15) for z in range(1, 15) if e.name(x, 1, z) in f.LOOSE_LOOT]
     assert len(loose) >= 20 and (8, 1) not in loose                               # never in front of the door
     assert (8, 1, 1) in f.walk(e, (8, 1, 14))                                     # and the door can still be reached
+
+
+def test_sleeper_wakes_follow_the_tier_mix(kit):
+    from prefab_builder import SLEEPER_WAKE_MIX, sleeper_wakes
+    counts = [2, 0, 1, 3, 1, 2, 0, 1, 2, 1, 3, 2, 1, 1, 2, 1, 2, 1, 1, 2, 0, 7]
+    rooms = sum(1 for n in counts[:-1] if n)
+    for tier in (4, 5):
+        wakes = sleeper_wakes(tier, counts, random.Random(tier))
+        assert wakes[-1] == "attack"                                  # the loot room
+        assert [w is None for w in wakes] == [n == 0 for n in counts]  # quiet rooms stay quiet
+        for kind, share in SLEEPER_WAKE_MIX[tier].items():
+            assert abs(wakes[:-1].count(kind) - rooms * share / 100) < 1, (tier, kind, wakes)
+    # A room the script can't build as an ambush takes "attack" instead of "trigger".
+    wakes = sleeper_wakes(5, counts, random.Random(5), triggerable={2, 3})
+    assert set(i for i, w in enumerate(wakes) if w == "trigger") <= {2, 3}
+    mix = SLEEPER_WAKE_MIX[5]
+    assert abs(wakes.count("active") - rooms * mix["active"] / 100) < 1            # the shortfall goes to attack,
+    assert abs(wakes.count("trigger") + wakes.count("attack")                      # not to active
+               - rooms * (mix["trigger"] + mix["attack"]) / 100) < 1
+
+
+def test_ambush_wires_its_own_channel_and_mostly_active_is_flagged(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi.design import _pacing
+    from sdtdkit.poi.analyze import xml_props
+    b = _room(Builder, paint)
+    b.put(3, 1, 3, "keyRackBoxMetal01", 2)
+    b.trigger(3, 1, 3, fires=(1,), unlock=True)                     # a gated door already uses channel 1
+    first = b.ambush(1, 1, 1, 6, 4, 6, "GroupGenericZombie", 1, 2, entry=(2, 1, 2, 5, 3, 5))
+    second = b.ambush(8, 1, 1, 14, 4, 6, "GroupGenericZombie", 1, 2)
+    assert (first, second) == (2, 3)
+    for z in (8, 11):
+        b.sleeper_volume(1, 1, z, 14, 4, z + 2, "GroupGenericZombie", 1, 1)
+    base = tmp_path / "ambush"
+    b.save(str(base))
+    props = xml_props(base)
+    assert props["SleeperVolumeTriggeredBy"].split("#")[:2] == ["2", "3"]
+    assert props["TriggerVolumeTriggers"] == "2#3"
+    assert props["TriggerVolumeStart"].split("#")[0].replace(" ", "") == "2,1,2"
+    stats, findings = _pacing(5, props, [], None, None)
+    assert stats["wake_types"] == {"active": 2, "trigger": 2}
+    assert "sleepers-mostly-active" not in {x["check"] for x in findings}
+    for z in range(1, 15, 2):
+        b.sleeper_volume(1, 1, z, 14, 4, z, "GroupGenericZombie", 1, 1)
+    b.save(str(base))
+    stats, findings = _pacing(5, xml_props(base), [], None, None)
+    assert "sleepers-mostly-active" in {x["check"] for x in findings}
+    assert "sleepers-mostly-active" not in {x["check"] for x in _pacing(3, xml_props(base), [], None, None)[1]}
+
+
+def test_wake_count_reads_scripts_default_flags_and_guards_channels(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import pytest as _pytest
+    from prefab_builder import sleeper_wakes
+    from sdtdkit.poi.design import _pacing
+    # Volumes spawning from an SVS script count even with a group maximum of 0; missing flags read as active.
+    props = {"SleeperVolumeGroup": ",".join(["GroupGenericZombie,1,1"] * 4 + ["GroupAllFeral,0,0"] * 4),
+             "SleeperVolumeFlags": "0,0,0,0,3,3,3,3", **{f"SVS{i}": "spawn GroupAllFeral 1^waitalive 0" for i in range(4, 8)}}
+    stats, findings = _pacing(5, props, [], None, None)
+    assert stats["wake_types"] == {"active": 4, "trigger": 4}
+    assert "sleepers-mostly-active" not in {x["check"] for x in findings}
+    stats, findings = _pacing(5, {"SleeperVolumeGroup": props["SleeperVolumeGroup"].replace("0,0", "1,1")}, [], None, None)
+    assert stats["wake_types"] == {"active": 8}
+    assert "sleepers-mostly-active" in {x["check"] for x in findings}
+    # An iterator works like the set it lists.
+    counts = [1, 1, 1, 1, 1, 7]
+    assert sleeper_wakes(5, counts, random.Random(0), triggerable=iter([0, 1])) == \
+        sleeper_wakes(5, counts, random.Random(0), triggerable={0, 1})
+    # A gate wired after an ambush can't share its channel.
+    b = _room(Builder, paint)
+    ch = b.ambush(1, 1, 1, 6, 4, 6, "GroupGenericZombie", 1, 2)
+    b.put(3, 1, 9, "keyRackBoxMetal01", 2)
+    with _pytest.raises(ValueError):
+        b.trigger(3, 1, 9, fires=(ch,), unlock=True)
+    b.trigger(3, 1, 9, fires=(b.free_channel(),), unlock=True)
+
+
+def test_wake_check_reads_script_only_pois_and_trigger_takes_iterators(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi.design import _pacing
+    # Every volume spawns from its script: the early return for no group maxima still reports the wakes.
+    props = {"SleeperVolumeGroup": ",".join(["GroupAllFeral,0,0"] * 4), "SleeperVolumeFlags": "0,0,0,0",
+             **{f"SVS{i}": "spawn GroupAllFeral 2^waitalive 0" for i in range(4)}}
+    stats, findings = _pacing(5, props, [], None, None)
+    assert stats["wake_types"] == {"active": 4}
+    assert "sleepers-mostly-active" in {x["check"] for x in findings}
+    # A script that only plays a sound named *_spawn spawns nobody.
+    props["SVS3"] = "sound horde_spawn"
+    assert _pacing(5, props, [], None, None)[0]["wake_types"] == {"active": 3}
+    b = _room(Builder, paint)
+    b.put(3, 1, 9, "keyRackBoxMetal01", 2)
+    b.trigger(3, 1, 9, fires=iter([1]), unlock=True)
+    assert b.triggers[(3, 1, 9)][0] == (1,)
