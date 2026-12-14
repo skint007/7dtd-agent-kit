@@ -349,7 +349,11 @@ def double_door(b, a, c, y, single, locked=False):
     parents = {b.reserved.get(c, c) for c in cells}       # what stands there now, by its parent cell
     if any(p not in cells or any(k not in cells for k in b.children_of.get(p, ())) for p in parents):
         raise ValueError(f"the opening {sorted(want)} at y {y} holds part of a block that reaches outside it")
-    wiring = [b.triggers.pop(p) for p in sorted(parents) if p in b.triggers]   # a switch's or key rack's door
+    wiring = [b.triggers[p] for p in sorted(parents) if p in b.triggers]       # a switch's or key rack's door
+    if len(set(wiring)) > 1:
+        raise ValueError(f"the doors at {sorted(want)} are wired to different controls: one double door takes one")
+    for p in parents:
+        b.triggers.pop(p, None)
     for p in parents:                                     # clearing a parent frees its other halves
         if not b.is_air(*p):
             b.put(*p, "air")

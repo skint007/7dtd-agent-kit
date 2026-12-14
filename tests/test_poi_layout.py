@@ -764,3 +764,51 @@ def test_glass_roof_is_not_a_window(kit, tmp_path):
             if x % 4 and z % 4:
                 b.put(x, 5, z, "glassBusinessBlock", 0)
     assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "glassroof")
+
+
+def test_walk2_review_round_three(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+
+    # two singles wired to different switches can't become one double
+    b = _room(Builder, paint)
+    b.clear(6, 1, 0, 7, 2, 0)
+    for x, ch in ((6, 1), (7, 2)):
+        b.put(x, 1, 0, "commercialDoorV2Grey", 0)
+        f.gated_door(b, (x, 1, 0), (x - 3, 2, 1), "south", ch, "powerSwitch01")
+    with pytest.raises(ValueError, match="different controls"):
+        f.double_door(b, (6, 0), (7, 0), 1, "commercialDoorV2Grey")
+    assert (6, 1, 0) in b.triggers and (7, 1, 0) in b.triggers
+
+    # a person door beside a roll-up door still needs its way clear; a medicine cabinet hung on a door counts
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(4, 1, 8, 4, 2, 8)
+    b.put(4, 1, 8, "cntMedicineCabinetClosed", 0)
+    b.clear(4, 1, 8, 4, 2, 8)
+    b.put(4, 1, 8, "commercialDoorV2Grey", 0)
+    b.put(4, 2, 9, "cntMedicineCabinetClosed", fronts_rot(f, "cntMedicineCabinetClosed", "south"))
+    found = _checks(cfg, b, tmp_path, "medicine")
+    assert (4, 2, 9) in [tuple(c) for c in found["prop-hung-on-door"]["cells"]]
+
+    # a bath mat in the one clear cell is still floor
+    b = _bathroom(Builder, paint, 2, {(1, 1): "utilitySink", (1, 2): "cntToilet03", (2, 2): "utilitySink"})
+    d.put_toward(b, 2, 1, 1, "woodShapes:plate", "bottom")
+    assert "bathroom-no-floor" not in _checks(cfg, b, tmp_path, "bathmat")
+
+    # a shop bay of glass cubes ending at a glass door is a window; a skylight on the top layer is not
+    b = _room(Builder, paint)
+    for x in range(3, 9):
+        for y in (1, 2):
+            b.put(x, y, 0, "glassBusinessBlock", 0)
+    b.clear(9, 1, 0, 10, 2, 0)
+    f.double_door(b, (9, 0), (10, 0), 1, "commercialGlassDoor")
+    assert "glass-cube-windows" in _checks(cfg, b, tmp_path, "glassdoor")
+    b = Builder(10, 6, 10)
+    b.props = [("PrefabSize", "10, 6, 10"), ("YOffset", "0")]
+    b.fill(0, 0, 0, 9, 0, 9, "concreteShapes:cube", 0, paint(2))
+    b.fill(0, 5, 0, 9, 5, 9, "concreteShapes:cube", 0, paint(2))     # the roof is the top layer
+    for x in range(3, 6):
+        for z in range(3, 5):
+            b.put(x, 5, z, "glassBusinessBlock", 0)
+    assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "toplight")

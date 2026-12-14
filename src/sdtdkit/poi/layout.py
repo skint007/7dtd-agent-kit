@@ -822,7 +822,7 @@ def _door_normal(g, grp):
 
 ON_WALL = re.compile(r"(?i)^(tv\w*Wall|picture(?!Desk)|painting|poster|sign|wallClock|wallMirror|mirror|calendar|breakerBox|"
                      r"candleWall|lightSconce|lightPorch|light\w*Wall|wall\w*Light|wallTorch|torchWall|keyRack|powerSwitch|pushButton|fireExtinguisher|bulletin|"
-                     r"miniblind|curtain|vent|pipe|conduit|cobweb|spiderWeb|elevatorInside)")
+                     r"miniblind|curtain|vent|pipe|conduit|cobweb|spiderWeb|elevatorInside|cntMedicineCabinet)")
 CURTAIN = re.compile(r"(?i)^(curtain|drapes|miniblind|blind)")   # hung across a door or a French window on purpose
 # things a player walks over or that vanilla itself leaves in doorways all the time (measured on 487 v3.5 quest POIs)
 DOORWAY_OK = re.compile(r"^(cntQuest|cntClothesPile|laundryLoose|questGenerator|bathroomStall|cntMedicLootPile|"
@@ -879,7 +879,8 @@ def doors_and_their_ways(g) -> tuple[dict, list]:
         def shut_off(c):                           # this leaf is locked and nothing opens it: closed on purpose (a
             par = g.parent.get(c, c)               # leaf a key rack or switch opens is still the route)
             return bool((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4) and par not in gated
-        freight = any("rollUp" in m or "garage" in m.lower() for m in names)   # goods and belts stand by these
+        def freight(c):                            # goods and belts stand by roll-up and garage doors
+            return bool(re.search(r"rollUp|garage", g.name(*g.parent.get(c, c)), re.I))
         for c in grp:
             locked = shut_off(c)
             for k in (1, -1):
@@ -894,7 +895,7 @@ def doors_and_their_ways(g) -> tuple[dict, list]:
                     back = _hung_on(g, par, m)
                     if back is not None and (o[0] + STEP[back][0], o[1], o[2] + STEP[back][1]) in door_cells:
                         hung.setdefault(par, m)
-                    elif not stall and not locked and not freight and _furniture_in_way(g, m):
+                    elif not stall and not locked and not freight(c) and _furniture_in_way(g, m):
                         in_way.setdefault(par, m)
     stats = dict(single_doors_side_by_side=len(pairs), props_hung_on_doors=len(hung), furniture_at_doors=len(in_way))
     findings = []
@@ -983,7 +984,8 @@ def bathrooms_without_floor(g) -> tuple[dict, list]:
         m = g.name(*c)
         if g.traits(m)["door"]:
             return False
-        return g.passable(*c, doors=False) or c in fixture_cells or g.traits(m)["kind"] == "model"
+        return (g.passable(*c, doors=False) or c in fixture_cells or g.traits(m)["kind"] == "model"
+                or furnish.flat_on_floor(view, *c))          # a bath mat
     seen, small = set(), []
     for par in sorted(fixtures):
         if par in seen or not BATH_SEED.match(g.name(*par)):
@@ -1030,7 +1032,7 @@ def window_glazing(g) -> tuple[dict, list]:
         x, y, z = c                                # a display case on a counter has open air beside it; a roof or a
         def closed(o):                             # skylight is a sheet, glass or beam on all four sides, sky above
             return o in cells or not g.inb(*o) or g.solid(*o)
-        if (g.inb(x, y + 1, z) and g.passable(x, y + 1, z, doors=False)
+        if ((not g.inb(x, y + 1, z) or g.passable(x, y + 1, z, doors=False))
                 and all(closed((x + dx, y, z + dz)) for dx, dz in DIRS)):
             return False
         for ax, az in ((1, 0), (0, 1)):
@@ -1039,7 +1041,8 @@ def window_glazing(g) -> tuple[dict, list]:
                 x, z = c[0] + k * ax, c[2] + k * az
                 while (x, c[1], z) in cells:
                     x, z = x + k * ax, z + k * az
-                ends.append(not g.inb(x, c[1], z) or g.solid(x, c[1], z) and (x, c[1], z) not in cells)
+                ends.append(not g.inb(x, c[1], z) or (g.solid(x, c[1], z) or g.traits(g.name(x, c[1], z))["door"])
+                            and (x, c[1], z) not in cells)
             if all(ends):
                 return True
         return False
