@@ -485,3 +485,21 @@ def test_wake_count_reads_scripts_default_flags_and_guards_channels(kit, tmp_pat
     with _pytest.raises(ValueError):
         b.trigger(3, 1, 9, fires=(ch,), unlock=True)
     b.trigger(3, 1, 9, fires=(b.free_channel(),), unlock=True)
+
+
+def test_wake_check_reads_script_only_pois_and_trigger_takes_iterators(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi.design import _pacing
+    # Every volume spawns from its script: the early return for no group maxima still reports the wakes.
+    props = {"SleeperVolumeGroup": ",".join(["GroupAllFeral,0,0"] * 4), "SleeperVolumeFlags": "0,0,0,0",
+             **{f"SVS{i}": "spawn GroupAllFeral 2^waitalive 0" for i in range(4)}}
+    stats, findings = _pacing(5, props, [], None, None)
+    assert stats["wake_types"] == {"active": 4}
+    assert "sleepers-mostly-active" in {x["check"] for x in findings}
+    # A script that only plays a sound named *_spawn spawns nobody.
+    props["SVS3"] = "sound horde_spawn"
+    assert _pacing(5, props, [], None, None)[0]["wake_types"] == {"active": 3}
+    b = _room(Builder, paint)
+    b.put(3, 1, 9, "keyRackBoxMetal01", 2)
+    b.trigger(3, 1, 9, fires=iter([1]), unlock=True)
+    assert b.triggers[(3, 1, 9)][0] == (1,)

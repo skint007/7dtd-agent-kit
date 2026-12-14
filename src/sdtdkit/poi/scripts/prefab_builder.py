@@ -387,6 +387,7 @@ class Builder:
         """Block trigger record (BlockTrigger v5), e.g. a false floor where any block giving way drops them all.
         unlock: set on the SOURCE (key rack, power switch, button). A door it fires is unlocked, then toggled open
         (TEFeatureDoor.OnBlockTriggered checks the firing record's Unlock flag)."""
+        fires, fired_by = tuple(fires), tuple(fired_by)
         clash = (set(fires) | set(fired_by)) & self.ambush_channels
         if clash:
             raise ValueError(f"trigger channel {sorted(clash)} belongs to an ambush room: wire blocks before calling "
