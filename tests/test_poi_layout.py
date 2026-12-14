@@ -1394,3 +1394,10 @@ def test_issue_47_loot_room_arches(kit, tmp_path):
         b.clear(20, 1, z0, 20, 3, z1)
         b.mark_inside(20, 1, z0, 20, 3, z1)
     assert not check(b, "arcade")[1]
+    # an arch against the one-block front wall, the lot outside it
+    b = _gallery_lot(Builder, paint, 10)
+    b.fill(20, 1, 6, 20, 3, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(20, 1, 3, 20, 3, 5)
+    b.mark_inside(20, 1, 3, 20, 3, 5)
+    b.clear(19, 1, 1, 21, 4, 1)                            # the lot right outside the front wall there
+    assert not check(b, "frontwall")[1]

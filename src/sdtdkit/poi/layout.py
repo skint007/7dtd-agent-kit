@@ -852,9 +852,9 @@ def _arches(g, cells: set, y: int) -> set:
         return lo, hi
     def closed(p, d, a, piers=2):                 # 2: two cells of wall past the run's end p; 1: a one-cell pier and
         q, r = (p[0] + d[0], p[1] + d[1]), (p[0] + 2 * d[0], p[1] + 2 * d[1])   # the next opening past it, two or
-        if not wall(*q) or wall(*r):                                            # three wide (an arcade of up to
-            return 2 * wall(*q)                                                 # three; not a row of posts)
-        if not piers or r not in floor:
+        if not wall(*q) or wall(*r) or r not in floor:                          # three wide (an arcade of up to
+            return 2 * wall(*q)                                                 # three; not a row of posts; past
+        if not piers:                                                           # a one-block front wall, outside)
             return 0
         lo, hi = run(*r, a)
         far = hi if d[0] + d[1] > 0 else lo
@@ -1041,9 +1041,12 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
     if beyond and not escaped:                     # each space past an arch that's no other room is one on the way
-        lo = min(c[1] for c in beyond) - 1
-        hi = lo + 2                                # rooms on this floor, not upstairs or on a mezzanine
-        left = {(x, z) for x, _, z in beyond} - {(x, z) for x, yy, z in set().union(*room_cells.values()) if lo <= yy <= hi}
+        floor_of = {}
+        for x, yy, z in beyond:
+            floor_of[x, z] = min(yy, floor_of.get((x, z), yy))
+        # less the rooms already found on its own floor (not upstairs or on a mezzanine)
+        left = set(floor_of) - {(x, z) for x, yy, z in set().union(*room_cells.values())
+                                if (x, z) in floor_of and floor_of[x, z] - 1 <= yy <= floor_of[x, z] + 1}
         while left:
             part, todo = set(), [left.pop()]
             while todo:
