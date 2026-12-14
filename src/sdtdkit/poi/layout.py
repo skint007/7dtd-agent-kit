@@ -34,6 +34,7 @@ EXIT_REACH = 2         # an exit sign is over a doorway when the door's top (or 
 FENCE_GAP = 3          # a hole of up to this many cells between two lined-up fence ends is a gap, not a driveway
 BYPASS_STEPS = 8       # a door whose sides are joined by a walk this short is a door you can step round
 BYPASS_INDOOR = 15     # a way into the loot room past the other rooms is a shortcut when it is this short indoors
+STASH_REACH = 6        # the loot room, for that check: floor this many steps from the stash
 
 
 def _window(g, m):
@@ -809,7 +810,16 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 break
     if not starts:
         return {}, []
-    target = set(loot.get("_cells", set()))
+    # the loot room as the cells a few steps from the stash: its flood runs through open arches, so a gallery an
+    # arch joins to it would make the way in past the front door look like a shortcut
+    room = set(loot.get("_cells", set()))
+    target = {c for x, y, z in loot["stash"] for c in ((x + i, y, z + j) for i, j in DIRS) if c in room}
+    edge = list(target)
+    for _ in range(STASH_REACH):
+        edge = [o for x, y, z in edge for o in ((x + i, y, z + j) for i, j in DIRS) if o in room and o not in target]
+        target |= set(edge)
+    if not target:
+        target = room
     if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
@@ -848,6 +858,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     indoor = sum(1 for x, y, z in path if g.inside[z, y, x])
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
+    # the loot room's floor away from the stash (a gallery an arch joins to it) is a room on the way, like any other
+    far = {(x, rooms[i]["y"], z) for i in loot_rooms for x, z in rooms[i].get("_cells", ())} - target
+    if len(far) >= 16:
+        room_cells["far"] = far
+        big.append("far")
     every = set().union(*room_cells.values()) if room_cells else set()
     def short(off):
         """The loot-room cell a walk with `off` off limits reaches within BYPASS_INDOOR steps indoors, or None:
@@ -855,11 +870,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         got, cell = reach(off)
         if cell is None:
             return None
-        # walk again from every outdoor cell it reached: the way in with the fewest steps indoors, not the shortest
-        out = list(furnish.walk(view, starts, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
-                                off_limits=lambda c: g.inside[c[2], c[1], c[0]] or c in off))   # outdoors only: no courtyard
-        got = furnish.walk(view, out, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
-                           off_limits=(lambda c: c in off) if off else None)
+        # walk again counting only steps indoors: the way in with the fewest of them, not the shortest (a courtyard
+        # reached through two indoor cells is a way round, however far across it is)
+        got = furnish.walk(view, starts, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
+                           off_limits=(lambda c: c in off) if off else None,
+                           cost=lambda c: int(g.inside[c[2], c[1], c[0]]))
         cell = next((c for c in got if c in target), None)
         steps, c = 0, cell
         while c is not None:

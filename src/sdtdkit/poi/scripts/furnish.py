@@ -1151,7 +1151,7 @@ def flat_on_floor(b, x, y, z, name=None):
     return lo[1] < 0.05 and hi[1] <= FLAT
 
 
-def walk(b, start, traps="fall", off_limits=None, gates=None, closed=(), thin=(), edges=()):
+def walk(b, start, traps="fall", off_limits=None, gates=None, closed=(), thin=(), edges=(), cost=None):
     """Every cell a player can reach on foot from `start` (a feet cell, or a list of them to walk from all at once:
     seen then keeps the order cells were reached, nearest first): steps up one, drops any height, ladders,
     doors open, catwalks. traps "fall" (a false floor gives way under you) or "avoid" (nobody steps on one).
@@ -1160,11 +1160,13 @@ def walk(b, start, traps="fall", off_limits=None, gates=None, closed=(), thin=()
     never open (locked with no key: the player would have to break them). thin: cells someone can stand in
     although a block is there (a chain-link panel on one edge of its cell), with `edges` the moves between two
     neighbouring cells that the panels stop (frozensets of the two cells); design's layout.thin_fences makes both.
+    cost(cell) -> 0 or 1: the price of stepping into a cell (indoors 1, outdoors 0); the walk then takes the
+    cheapest way to each cell (a 0-1 search) instead of the shortest, and keeps that order.
     Returns {cell: previous cell}."""
     gates = dict(gates or {})
     shut = set(closed) | set(gates)
     while True:
-        seen = _walk(b, start, traps, off_limits, _door_cells(b, shut), set(thin), set(edges))
+        seen = _walk(b, start, traps, off_limits, _door_cells(b, shut), set(thin), set(edges), cost)
         opened = {d for d in shut & set(gates) if _reaches(b, seen, gates[d])}
         if not opened:
             return seen
@@ -1206,7 +1208,7 @@ def _sight(b, feet, target):
     return True
 
 
-def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()):
+def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset(), cost=None):
     K = {}
 
     def k(x, y, z):
@@ -1228,6 +1230,7 @@ def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()
         return {}
     starts = [tuple(s) for s in start] if isinstance(start[0], (tuple, list)) else [tuple(start)]
     seen = dict.fromkeys(starts)
+    dist = dict.fromkeys(starts, 0)
     q = deque(starts)
     while q:
         c = q.popleft()
@@ -1265,7 +1268,16 @@ def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()
             nexts = [n for n in nexts if n[0] == x and n[2] == z or
                      frozenset({c, (n[0], y, n[2])}) not in edges and frozenset({(x, n[1], z), n}) not in edges]
         for nxt in nexts:
-            if nxt not in seen:
+            if cost is None:
+                if nxt not in seen:
+                    seen[nxt] = c
+                    q.append(nxt)
+                continue
+            d = dist[c] + cost(nxt)                       # 0-1 search: free steps go to the front of the queue
+            if nxt not in dist or d < dist[nxt]:
+                dist[nxt] = d
                 seen[nxt] = c
-                q.append(nxt)
+                (q.appendleft if d == dist[c] else q.append)(nxt)
+    if cost is not None:                                  # cheapest first, as the plain walk keeps nearest first
+        return {c: seen[c] for c in sorted(seen, key=lambda c: dist[c])}
     return seen
