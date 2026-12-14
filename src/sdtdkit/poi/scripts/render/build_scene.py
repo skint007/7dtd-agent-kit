@@ -274,14 +274,31 @@ def material_key(pptr):
 _entities = {}
 
 
-def entity_model(model):
-    """-> [(material key, verts in model space, uvs, triangles)]"""
-    if model in _entities:
-        return _entities[model]
-    parts = model[2:].split("/")
-    rel = f"automatic_assets_entities/{parts[1].lower()}.bundle"
+def mod_bundle(path):
+    """A mod's own asset bundle (#@modfolder:Resources/X.unity3d): {prefab name (lower case): [GameObjects]}."""
+    global _current_env
+    if path not in _envs:
+        env = UnityPy.load(path)
+        roots = {}
+        for key, obj in env.container.items():
+            if obj.type.name == "GameObject":
+                roots.setdefault(os.path.splitext(os.path.basename(key))[0].lower(), []).append(obj)
+        _envs[path] = (env, roots)
+    _current_env = _envs[path][0]
+    return _envs[path][1]
+
+
+def entity_model(model, mod=None):
+    """-> [(material key, verts in model space, uvs, triangles)]. mod: (bundle file, prefab name) for a mod's model."""
+    if (model, mod) in _entities:         # one Model string names a different bundle in each mod
+        return _entities[model, mod]
     out = []
-    objs = bundle(rel).get("assets/assetbundles/automatic/" + model[2:].lower()) if os.path.exists(f"{ADDR}/{rel}") else None
+    if mod:
+        objs = mod_bundle(mod[0]).get(mod[1].lower()) if os.path.isfile(mod[0]) else None
+    else:
+        parts = model[2:].split("/")
+        rel = f"automatic_assets_entities/{parts[1].lower()}.bundle"
+        objs = bundle(rel).get("assets/assetbundles/automatic/" + model[2:].lower()) if os.path.exists(f"{ADDR}/{rel}") else None
     if objs:
         root = root_transform(objs)
         skip = set()
@@ -326,7 +343,7 @@ def entity_model(model):
         walk(root, np.eye(4))       # the game resets the root's own position, rotation and scale
     else:
         print("  no model for", model)
-    _entities[model] = out
+    _entities[model, mod] = out
     return out
 
 
@@ -545,7 +562,7 @@ def main():
             offset = np.array([float(c) for c in pr.get("ModelOffset", "0,0.5,0").split(",")])
             zero = np.array([-0.5 if dim and dim[0] % 2 == 0 else 0.0, -0.5, -0.5 if dim and dim[2] % 2 == 0 else 0.0])
             origin = cell + R @ offset + R @ zero + np.array([0.5, 0.5, 0.5])
-            for key, v, uv, tris in entity_model(pr["Model"]):
+            for key, v, uv, tris in entity_model(pr["Model"], game.mod_model(names[bid])):
                 w = v @ R.T + origin
                 scene.add(key, w[tris].reshape(-1, 3), uv[tris].reshape(-1, 2))
             drawn += 1

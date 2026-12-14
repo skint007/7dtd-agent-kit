@@ -30,9 +30,29 @@ def _gamedata(cfg: Config):
     os.environ["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
     from .scripts import gamedata
     gamedata.GAME = str(_game(cfg))
-    if not hasattr(_gamedata, "cache"):
+    key = (os.environ.get("SDTDKIT_MODS", ""), gamedata.stamp())
+    if getattr(_gamedata, "key", None) != key:            # a prefab from another mod brings that mod's blocks
         _gamedata.cache = gamedata.GameData(str(_game(cfg)))
+        _gamedata.key = key
     return _gamedata.cache
+
+
+_MODS = {"set": None, "wrote": None}      # SDTDKIT_MODS as the user set it, and as use_mod_of last wrote it
+
+
+def use_mod_of(base: Path) -> Path | None:
+    """When a prefab lives inside a mod (a folder above it holds ModInfo.xml), SDTDKIT_MODS is the user's list plus
+    that mod, so its blocks are known to every check and render; for any other prefab, just the user's list (a
+    long-running process opens many prefabs). Returns the mod folder."""
+    now = os.environ.get("SDTDKIT_MODS", "")
+    if now != _MODS["wrote"]:                      # changed since: the user's own setting
+        _MODS["set"] = now
+    mods = [p for p in _MODS["set"].split(os.pathsep) if p]
+    mod = next((p for p in Path(base).resolve().parents if (p / "ModInfo.xml").is_file()), None)
+    if mod is not None and str(mod) not in mods:
+        mods.append(str(mod))
+    os.environ["SDTDKIT_MODS"] = _MODS["wrote"] = os.pathsep.join(mods)
+    return mod
 
 
 # --- finding prefabs --------------------------------------------------------------------------
@@ -51,14 +71,17 @@ def find(cfg: Config, name_or_path: str) -> Path:
     p = Path(name_or_path).expanduser()
     for cand in (p, p.with_suffix("") if p.suffix in (".tts", ".xml", ".nim", ".ins", ".mesh", ".jpg") else None):
         if cand is not None and cand.with_name(cand.name + ".tts").is_file():
+            use_mod_of(cand)
             return cand
     if p.suffix == ".tts" and p.is_file():
+        use_mod_of(p)
         return p.with_suffix("")
     hits = []
     for root in search_roots(cfg):
         hits += list(root.rglob(f"{p.name}.tts"))
     if not hits:
         raise PrefabError(f"No prefab {name_or_path!r} in the game's Data/Prefabs or any Mods/*/Prefabs.")
+    use_mod_of(hits[0])
     return hits[0].with_suffix("")
 
 
@@ -127,14 +150,12 @@ def census(cfg: Config, base: Path) -> dict:
     }
 
 
-_TRAITS: dict[str, set] = {}
-
-
 def _traits(gd, base: str, depth: int = 0) -> set:
     """Roles of a block from its whole property tree, following Extends (composite parts like
     TEFeatureStorage/LootList and TEFeatureDoor are nested and usually inherited)."""
-    if base in _TRAITS:
-        return _TRAITS[base]
+    cache = vars(gd).setdefault("_roles", {})         # per GameData: a block's name means another thing in each mod
+    if base in cache:
+        return cache[base]
     node = gd.blocks.get(base)
     out: set = set()
     if node is None or depth > 15:
@@ -167,7 +188,7 @@ def _traits(gd, base: str, depth: int = 0) -> set:
         out.add("treasure_room_blocks")
     if "CreativeMode" in values and values["CreativeMode"] == "Player" and "loot_containers" in out:
         out.add("player_storage")
-    _TRAITS[base] = out
+    cache[base] = out
     return out
 
 
@@ -354,6 +375,7 @@ def lint(cfg: Config, path: str) -> dict:
     errors, warnings, prefabs = [], [], []
     if (p / "ModInfo.xml").is_file() or p.is_dir() and not list(p.glob("*.tts")):
         mod = p
+        use_mod_of(mod / "ModInfo.xml")                     # the mod's own blocks
         if not (mod / "ModInfo.xml").is_file():
             errors.append(f"{mod} has no ModInfo.xml: the game only loads prefabs from folders that are mods.")
         if (mod / "prefabs").is_dir() and not (mod / "Prefabs").is_dir():

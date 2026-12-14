@@ -56,10 +56,10 @@ def info(name):
     v = table().get(name)
     if v is None and os.environ.get("SEVEN_DAYS_TO_DIE"):
         global _GAME
-        if _GAME is None:
-            from gamedata import GameData
-            _GAME = GameData()
-        place = _GAME.props(name).get("Place")
+        from gamedata import GameData, stamp
+        if _GAME is None or _GAME[0] != stamp():  # read again when the mods in use, or their config, change
+            _GAME = (stamp(), GameData())
+        place = _GAME[1].props(name).get("Place")
         if place in PLACE_FRONT:
             v = {"front": PLACE_FRONT[place], "basis": "place", "n": 0, "place": place}
     return v

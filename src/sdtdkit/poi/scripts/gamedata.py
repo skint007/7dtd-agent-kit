@@ -1,14 +1,50 @@
-"""Looks up vanilla block and shape definitions (with `Extends` inheritance) from the game's config."""
+"""Looks up block and shape definitions (with `Extends` inheritance) from the game's config, plus the blocks that mods
+add. Mods come from SDTDKIT_MODS (mod folders, separated by os.pathsep); 7dtd-kit adds the mod a prefab lives in."""
 import os
 import xml.etree.ElementTree as ET
 
 GAME = os.environ.get("SEVEN_DAYS_TO_DIE") or exit("Set SEVEN_DAYS_TO_DIE to the game folder (7dtd-kit does this for you).")
+MODFOLDER = "@modfolder:"
+
+
+def mod_dirs():
+    """The mod folders named in SDTDKIT_MODS that exist, in order."""
+    return [p for p in os.environ.get("SDTDKIT_MODS", "").split(os.pathsep) if p and os.path.isdir(p)]
+
+
+def stamp():
+    """The mods in use and when their config last changed: a GameData read before either changed is stale."""
+    return tuple((m, os.path.getmtime(os.path.join(d, f))) for m in mod_dirs()
+                 for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml"))
+
+
+def _patch_blocks(path, depth=0):
+    """The <block> elements in a mod's patch file and the files it pulls in with <include filename=...> (relative
+    to the including file, as the game reads them)."""
+    for el in ET.parse(path).getroot().iter():
+        if el.tag == "block":
+            yield el
+        elif el.tag.lower() == "include" and el.get("filename") and depth < 8:   # the game ignores case
+            inc = os.path.join(os.path.dirname(path), el.get("filename"))
+            if os.path.isfile(inc):
+                yield from _patch_blocks(inc, depth + 1)
 
 
 class GameData:
-    def __init__(self, game=GAME):
+    def __init__(self, game=GAME, mods=None):
         self.blocks = {b.get("name"): b for b in ET.parse(f"{game}/Data/Config/blocks.xml").getroot().iter("block")}
         self.shapes = {s.get("name"): s for s in ET.parse(f"{game}/Data/Config/shapes.xml").getroot().iter("shape")}
+        self.mod_of = {}            # block name -> the mod folder that adds it
+        for mod in mod_dirs() if mods is None else mods:
+            path = os.path.join(mod, "Config", "blocks.xml")
+            if not os.path.isfile(path):
+                continue
+            # A mod's blocks.xml is a patch file: new blocks sit inside <append> (or <insertAfter> ...) nodes.
+            for b in _patch_blocks(path):
+                name = b.get("name")
+                if name and name not in self.blocks:
+                    self.blocks[name] = b
+                    self.mod_of[name] = os.path.abspath(mod)
 
     def exists(self, name):
         if ":" in name:
@@ -46,3 +82,21 @@ class GameData:
     def multidim(self, name):
         dim = self.props(name).get("MultiBlockDim")
         return tuple(int(v) for v in dim.split(",")) if dim else None
+
+    def mod_model(self, name):
+        """(bundle file, prefab name) for a mod block whose Model is "#@modfolder:Resources/X.unity3d?prefab",
+        or None for vanilla models."""
+        model = self.props(name).get("Model") or ""
+        n, seen = name, set()                      # @modfolder is the mod of the block that sets Model, not a child's
+        while n and n not in seen and n in self.blocks:
+            seen.add(n)
+            own = {p.get("name"): p.get("value") for p in self.blocks[n].findall("property")}
+            if "Model" in own:
+                break
+            n = own.get("Extends")
+        mod = self.mod_of.get(n)
+        if mod is None or MODFOLDER not in model or "?" not in model:
+            return None
+        path, prefab = model.split(MODFOLDER, 1)[1].split("?", 1)
+        # the game drops leading slashes after the mod folder; a prefab may be named by its asset path
+        return os.path.join(mod, path.lstrip("/\\")), os.path.splitext(os.path.basename(prefab))[0]

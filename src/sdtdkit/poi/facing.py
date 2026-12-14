@@ -275,8 +275,10 @@ def report(cfg: Config, name: str, render_png: str | None = None) -> dict:
     gd = _gamedata(cfg)
     if not gd.exists(name):
         raise PrefabError(f"Unknown block {name!r}")
-    v = table().get(name)
-    out = {"block": name, "place": gd.props(name).get("Place"), "model": gd.props(name).get("Model")}
+    from .scripts.fronts import PLACE_FRONT
+    place = gd.props(name).get("Place")
+    v = table().get(name) or (dict(front=PLACE_FRONT[place], basis="place", n=0) if place in PLACE_FRONT else None)
+    out = {"block": name, "place": place, "model": gd.props(name).get("Model")}
     if not v:
         out.update(front=None, basis="unknown",
                    advice="Vanilla doesn't place it often enough to tell and it has no Place property. Render it "
