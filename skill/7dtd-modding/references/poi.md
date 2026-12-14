@@ -33,7 +33,9 @@ use (about 15 s) and cached per game build.
 
 `<name>.tts` (blocks), `.xml` (properties), `.blocks.nim` (block id -> name), `.ins`, `.mesh` (distant view),
 `.jpg`. A POI ships as a mod: `ModInfo.xml` + `Prefabs/POIs/<name>.*`, optional `Config/Localization.csv` for
-its in-world name, and `Config/rwgmixer.xml` for spawn counts. `poi lint <mod>` checks layout and properties.
+its in-world name, and `Config/rwgmixer.xml` for spawn counts. `poi lint <mod>` checks layout and properties,
+including the footprint: a town POI (commercial, industrial, residential, downtown, countrytown, ...) must be
+exactly 25x25, 42x42, 60x60 or 100x100 in x and z, or world generation never places it.
 
 ## Edit passes
 

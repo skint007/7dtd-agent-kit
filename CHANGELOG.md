@@ -9,6 +9,21 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.10.0 (2026-12-13)
+
+- `poi lint` errors on a town POI whose footprint isn't exactly 25x25, 42x42, 60x60 or 100x100: world
+  generation only fills town lots with prefabs their exact size, so such a POI never spawns.
+- `poi design` checks what a player walking a finished POI notices: props in front of windows, TVs and
+  pictures over doors, clocks hung low, exit signs off a doorway, chain-link fences doubled, with corners that
+  don't join or with gaps, doors with no wall beside them or a way round them, rooms filled wall to wall, and a
+  loot room you can walk to from outside without going through the building. Calibrated on 487 vanilla quest POIs.
+- `exterior.fence` lays a chain-link fence along a path with corner pieces, posts, gates and openings. Chain-link
+  panels sit on one edge of their cell (checked in game), which is why straight runs meeting at a corner leave a hole.
+- `furnish.exit_sign` hangs an exit sign over a door. `face` / `back_to` refuse spots in front of windows (and
+  hangings beside or over doors), `hang` refuses clocks below the third cell and the wall over a door, and
+  `dress_room` hangs clocks high and nothing on glass. `walk` takes a list of start cells and walks fence cells
+  as open but for their panels (`thin=`, `edges=`).
+
 ## 0.9.0 (2026-12-13)
 
 - `poi design` compares door controls with 475 vanilla Clear POIs by tier. It flags dense switch routes,

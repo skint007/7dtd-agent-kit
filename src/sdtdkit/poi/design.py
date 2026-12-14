@@ -29,6 +29,9 @@ The checks combine measurements of vanilla POIs with problems players spotted du
   - loot spread: things to search lying about the rooms (trash piles, bags, clothes) against the vanilla band, the
     quest containers all set down beside the loot room's chest, more to search in the loot room than the tier
     has, and an infested quest with no cache
+  - walked in game (layout.py): props in front of windows, hangings over doors, low clocks, stray exit signs,
+    chain-link fences doubled or not joining at corners or gapped, doors with no wall or a way round, rooms
+    filled wall to wall, a loot room reached from outside without going through the building
   - detail: how much of the structure is plain cubes, overall and per part of the building (outside walls and
     their top and bottom courses, inside walls where they meet floor and ceiling, ceilings, roofs), how many
     shapes are in use, and whether windows are framed; each finding names what vanilla puts in that part
