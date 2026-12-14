@@ -593,7 +593,7 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
   gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door).
 - **Leave room to move.** Furniture from wall to wall with one-cell lanes between rows and along the walls is
   `cramped-room` (furniture on 25-75% of the floor, 60% of the rest one cell wide, half of it single-file lanes;
-  one vanilla POI in five has such a room, counting block shelving). Keep a two-wide main aisle and two-wide walkways along walls; fewer
+  nearly one vanilla POI in four has such a room, counting block shelving). Keep a two-wide main aisle and two-wide walkways along walls; fewer
   racks or shelves in wider rows.
 - **The route is the way in.** `loot-room-from-outside` walks from the edge of the lot with locked doors shut, a
   switch- or key-opened door open only once its control can be reached without entering the loot room, and

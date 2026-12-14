@@ -9,6 +9,13 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.11.2 (2026-12-14)
+
+- `cramped-room`: one-high shelving you could step onto counts as shelving again (a raised level is floor only
+  where it's wide enough to stand on, and a tier stays floor under its row of seats), and a low room beside a
+  double-height hall is no longer joined to it through the air over its ceiling.
+- `glass-cube-windows` and `window-mixed-glazing` follow a glazed bay round both of its turns to the wall.
+
 ## 0.11.1 (2026-12-14)
 
 - `cramped-room` finds rooms by the air over head height, so a room packed with block shelving is one room with

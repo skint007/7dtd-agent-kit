@@ -1001,3 +1001,52 @@ def test_spaces_at_the_top_of_the_prefab(kit, tmp_path):
     b.put(4, 2, 4, "concreteShapes:cube", 0, paint(2))
     b.mark_inside(0, 2, 0, 7, 3, 7)
     layout._spaces(_grid(cfg, b, tmp_path, "topstorey"), 2)
+
+
+def _cramped(cfg, b, tmp_path, name):
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    g = _grid(cfg, b, tmp_path, name)
+    dd = design._rooms_and_dressing(g)
+    return layout.cramped_rooms(g, dd["rooms"], dd["_levels"])[0]["cramped_rooms"]
+
+
+def test_one_high_shelving_with_headroom(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # three rows of one-high block shelving with headroom over them: you can step onto it, but it's shelving
+    b = _room(Builder, paint, sx=10, sz=9)
+    for z in (2, 4, 6):
+        for x in range(1, 9):
+            b.put(x, 1, z, "woodShapes:cube", 0)
+    assert _cramped(cfg, b, tmp_path, "lowshelves") == 1
+
+
+def test_low_room_beside_a_double_height_hall(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # a double-height hall beside a low server room whose ceiling is open to the hall above it
+    b = _room(Builder, paint, sx=20, sz=7, sy=10)
+    for x in range(20):
+        for z in range(7):
+            if x in (0, 19) or z in (0, 6):
+                b.fill(x, 5, z, x, 7, z, "concreteShapes:cube", 0, paint(2))
+    b.mark_inside(1, 1, 1, 18, 7, 5)
+    b.fill(10, 3, 1, 18, 3, 5, "concreteShapes:cube", 0, paint(2))     # the server room's ceiling, y 1..2 under it
+    b.fill(9, 1, 1, 9, 2, 5, "concreteShapes:cube", 0, paint(2))       # its wall to the hall (x 1..8, first)
+    for x in range(11, 18):
+        for z in (2, 4):
+            b.put(x, 1, z, "decoServerRackGrey", 0)
+    assert _cramped(cfg, b, tmp_path, "mezzanine") == 1
+
+
+def test_three_sided_glazed_bay(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # a three-sided glazed bay: glass-cube wings, framed panes across the front, the wall's jambs at both ends
+    b = _room(Builder, paint, sx=16, sz=16)
+    for y in (1, 2):
+        for z in (1, 2, 3):
+            b.put(3, y, z, "glassBusinessBlock", 0)
+            b.put(9, y, z, "glassBusinessBlock", 0)
+        for x in range(4, 9):
+            b.put(x, y, 3, "woodShapes:window01", 0)
+    found = _checks(cfg, b, tmp_path, "bay")
+    assert "window-mixed-glazing" in found and len(found["glass-cube-windows"]["cells"]) == 12
