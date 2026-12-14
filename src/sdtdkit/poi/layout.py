@@ -525,13 +525,18 @@ def doors_walked_round(g) -> tuple[dict, list]:
             def meets(e, n):                       # a wall in the end cell; a fence there with its rail on an edge
                 if not g.inb(*e):                  # the panel's end reaches
                     return False
-                if e in thin or _fence(g.name(*e)):
-                    return any(frozenset({e, o}) in edges for o in ((e[0], y, n[2]), (n[0], y, e[2])))
-                return _closes_side(e)
+                if any(frozenset({e, o}) in edges for o in ((e[0], y, n[2]), (n[0], y, e[2]))):
+                    return True                    # a rail on an edge it reaches, whichever cell holds it
+                return not (e in thin or _fence(g.name(*e))) and _closes_side(e)
             if not any(meets(e, n) for e, n in ends[par]):
                 open_.append(cell)                 # no wall meets the panel at either end
                 continue
             sides = diagonal[par][:2] if all(g.inb(*c) for c in diagonal[par][0]) else diagonal[par][1::-1]
+            inner = set(diagonal[par][2][1:4])
+            # beside the panel, not behind a rail from it; or a step below that (the gate up on a pad)
+            sides = [{(o[0], o[1] - h, o[2]) for o in side for h in (0, 1)
+                      if any(frozenset({o, (o[0] + i, y, o[2] + j)}) not in edges
+                             for i, j in DIRS if (o[0] + i, y, o[2] + j) in inner)} for side in sides]
             start = [c for c in sorted(sides[0]) if stand(*c, shut)] or None   # from all of them: a walled-off
             goal, back = set(sides[1]), set(sides[0])                           # cell hides nothing
             outside = not all(g.inb(*c) for c in goal)
