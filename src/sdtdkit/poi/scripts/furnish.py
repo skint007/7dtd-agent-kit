@@ -330,7 +330,8 @@ def double_of(b, single):
 
 def double_door(b, a, c, y, single, locked=False):
     """One double door across the two side-by-side cells a and c ((x, z) pairs) of a doorway at foot height y,
-    the double of `single`'s make (double_of). Clears the 2x2 opening first. Returns the parent cell."""
+    the double of `single`'s make (double_of). Clears the 2x2 opening first (refusing a block that reaches outside
+    it) and moves a key rack's or switch's wiring from a door it replaces to the double. Returns the parent cell."""
     name = double_of(b, single) or single
     if (b.game.multidim(name) or (1, 1, 1))[0] != 2:
         raise ValueError(f"{single} has no double door in the game: set two doorways apart instead")
@@ -346,8 +347,9 @@ def double_door(b, a, c, y, single, locked=False):
     if not all(b.inb(*c) for c in cells):
         raise ValueError(f"{name} at {sorted(want)}, y {y} reaches outside the prefab")
     parents = {b.reserved.get(c, c) for c in cells}       # what stands there now, by its parent cell
-    if any(p not in cells for p in parents):
-        raise ValueError(f"the opening {sorted(want)} at y {y} holds part of a block standing outside it")
+    if any(p not in cells or any(k not in cells for k in b.children_of.get(p, ())) for p in parents):
+        raise ValueError(f"the opening {sorted(want)} at y {y} holds part of a block that reaches outside it")
+    wiring = [b.triggers.pop(p) for p in sorted(parents) if p in b.triggers]   # a switch's or key rack's door
     for p in parents:                                     # clearing a parent frees its other halves
         if not b.is_air(*p):
             b.put(*p, "air")
@@ -355,6 +357,8 @@ def double_door(b, a, c, y, single, locked=False):
     b.put(px, y, pz, name, rot)
     if locked:
         b.lock(px, y, pz)
+    if wiring:
+        b.triggers[(px, y, pz)] = wiring[0]               # the wiring moves to the double's parent
     return (px, y, pz)
 
 

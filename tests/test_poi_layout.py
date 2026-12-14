@@ -685,3 +685,82 @@ def test_walk2_review_round_one(kit, tmp_path):
             b.put(x, y, 6, "glassBusinessBlock", 0)
     found = _checks(cfg, b, tmp_path, "display")
     assert "window-mixed-glazing" not in found and "glass-cube-windows" not in found
+
+
+def test_walk2_review_round_two(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+
+    # a locked leaf beside an open one: furniture in front of the open one still counts
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(6, 1, 8, 7, 2, 8)
+    for x in (6, 7):
+        b.put(x, 1, 8, "commercialDoorV2Grey", 0)
+    b.lock(6, 1, 8)
+    b.put(7, 1, 7, "cntFileCabinetTallRandomLootHelper", 0)
+    assert (7, 1, 7) in [tuple(c) for c in _checks(cfg, b, tmp_path, "halflocked")["furniture-at-door"]["cells"]]
+
+    # double_door keeps a switch's wiring and won't clear a block reaching outside the opening
+    b = _room(Builder, paint)
+    b.clear(6, 1, 0, 9, 2, 0)
+    b.put(6, 1, 0, "commercialDoorV2Grey", 0)
+    b.put(7, 1, 0, "commercialDoorV2Grey", 0)
+    f.gated_door(b, (6, 1, 0), (5, 2, 1), "south", 1, "powerSwitch01")
+    par = f.double_door(b, (6, 0), (7, 0), 1, "commercialDoorV2Grey", locked=True)
+    assert par in b.triggers and all(c == par or c not in b.triggers for c in ((6, 1, 0), (7, 1, 0)))
+    with pytest.raises(ValueError, match="reaches outside"):
+        f.double_door(b, (7, 0), (8, 0), 1, "commercialDoorV2Grey")
+    assert b.name(*par) == "commercialDoorDoubleV2Grey"
+
+    # a porch light hung on a door counts; a desk photo on a counter is not hung on anything
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    for x in (4, 10):
+        b.clear(x, 1, 8, x, 2, 8)
+        b.put(x, 1, 8, "commercialDoorV2Grey", 0)
+    b.put(4, 2, 9, "lightPorchBlack", fronts_rot(f, "lightPorchBlack", "south"))
+    b.put(10, 1, 9, "woodShapes:cube", 0)
+    b.put(10, 2, 9, "pictureDeskFrameBigFam", 0)
+    found = _checks(cfg, b, tmp_path, "porch")
+    assert [tuple(c) for c in found["prop-hung-on-door"]["cells"]] == [(4, 2, 9)]
+
+    # glass: a display case under a low ceiling is not a window; a storefront's lower row of cubes between jambs is
+    b = _room(Builder, paint)
+    for x in range(3, 9):
+        b.put(x, 1, 6, "woodShapes:cube", 0)
+        b.put(x, 2, 6, "glassBusinessBlock", 0)
+        b.put(x, 3, 6, "woodShapes:cube", 0)                          # a soffit right over it
+    assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "lowceiling")
+    b = _room(Builder, paint)
+    for x in range(3, 10):
+        b.put(x, 1, 0, "glassBusinessBlock", 0)                       # the lower row, panes above gone
+        b.clear(x, 2, 0, x, 2, 0)
+    b.put(10, 1, 0, "woodShapes:window01", 0)
+    found = _checks(cfg, b, tmp_path, "storefront")
+    assert "glass-cube-windows" in found and "window-mixed-glazing" in found
+
+    # door-walked-round won't step up under a plate laid in the head cell
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    b = _room(Builder, paint, sx=12, sz=10)
+    b.fill(1, 1, 5, 10, 4, 5, "concreteShapes:cube", 0, paint(2))      # a wall with a door
+    b.clear(4, 1, 5, 4, 2, 5)
+    b.put(4, 1, 5, "commercialDoorV2Grey", 0)
+    b.clear(6, 2, 5, 6, 3, 5)                                          # a raised gap beside it, one up
+    for z in (4, 6):
+        b.put(6, 1, z, "concreteShapes:cube", 0)
+        d.put_toward(b, 6, 3, z, "concreteShapes:plate", "bottom")     # low plates over the step-up
+    g = _grid(cfg, b, tmp_path, "platehead")
+    stats, _ = layout.doors_walked_round(g)
+    assert stats["doors_walked_round"] == 0
+
+
+def test_glass_roof_is_not_a_window(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _room(Builder, paint)
+    b.fill(1, 5, 1, 14, 5, 14, "steelShapes:cube", 0)                 # beams over the room, glass between them
+    for x in range(2, 14):
+        for z in range(2, 14):
+            if x % 4 and z % 4:
+                b.put(x, 5, z, "glassBusinessBlock", 0)
+    assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "glassroof")

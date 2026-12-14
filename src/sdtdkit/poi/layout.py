@@ -536,7 +536,8 @@ def doors_walked_round(g) -> tuple[dict, list]:
                     o = (c[0] + dx, c[1] + dy, c[2] + dz)
                     if o in dist or not stand(*o, closed):
                         continue
-                    if dy == 1 and not free((c[0], c[1] + 2, c[2])):
+                    up = (c[0], c[1] + 2, c[2])
+                    if dy == 1 and not (free(up) and (up in thin or not furnish.flat_on_floor(view, *up))):
                         continue
                     if frozenset({c, (o[0], c[1], o[2])}) in edges or frozenset({(c[0], o[1], c[2]), o}) in edges:
                         continue                   # through a fence panel
@@ -819,8 +820,8 @@ def _door_normal(g, grp):
     return (0, 1) if int(g.rot[par[2], par[1], par[0]]) % 2 == 0 else (1, 0)
 
 
-ON_WALL = re.compile(r"(?i)^(tv\w*Wall|picture|painting|poster|sign|wallClock|wallMirror|mirror|calendar|breakerBox|candleWall|"
-                     r"lightSconce|wallLight|light.*Wall|keyRack|powerSwitch|pushButton|fireExtinguisher|bulletin|"
+ON_WALL = re.compile(r"(?i)^(tv\w*Wall|picture(?!Desk)|painting|poster|sign|wallClock|wallMirror|mirror|calendar|breakerBox|"
+                     r"candleWall|lightSconce|lightPorch|light\w*Wall|wall\w*Light|wallTorch|torchWall|keyRack|powerSwitch|pushButton|fireExtinguisher|bulletin|"
                      r"miniblind|curtain|vent|pipe|conduit|cobweb|spiderWeb|elevatorInside)")
 CURTAIN = re.compile(r"(?i)^(curtain|drapes|miniblind|blind)")   # hung across a door or a French window on purpose
 # things a player walks over or that vanilla itself leaves in doorways all the time (measured on 487 v3.5 quest POIs)
@@ -875,10 +876,12 @@ def doors_and_their_ways(g) -> tuple[dict, list]:
             pairs.append(min(grp))
         nx, nz = _door_normal(g, grp)
         door_cells = {o for par in leaves for o in _cells_of(g, par)}
-        # a locked door nothing opens is shut off on purpose; one a key rack or switch opens is still the route
-        locked = any((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4 for par in leaves) and not leaves & gated
+        def shut_off(c):                           # this leaf is locked and nothing opens it: closed on purpose (a
+            par = g.parent.get(c, c)               # leaf a key rack or switch opens is still the route)
+            return bool((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4) and par not in gated
         freight = any("rollUp" in m or "garage" in m.lower() for m in names)   # goods and belts stand by these
         for c in grp:
+            locked = shut_off(c)
             for k in (1, -1):
                 for dy in (0, 1):
                     o = (c[0] + k * nx, c[1] + dy, c[2] + k * nz)
@@ -1023,11 +1026,23 @@ def window_glazing(g) -> tuple[dict, list]:
             for z, y, x in np.argwhere(g.type == i):
                 cells[(int(x), int(y), int(z))] = bool(GLASS_CUBE.match(m))
 
-    def in_wall(c):                                # up through the opening's glass to a lintel; a display case on a
-        x, y, z = c                                # counter or a skylight has open air over it
-        while (x, y, z) in cells:
-            y += 1
-        return g.inb(x, y, z) and g.solid(x, y, z)
+    def in_wall(c):                                # along the wall through the opening's glass to a jamb at each end;
+        x, y, z = c                                # a display case on a counter has open air beside it; a roof or a
+        def closed(o):                             # skylight is a sheet, glass or beam on all four sides, sky above
+            return o in cells or not g.inb(*o) or g.solid(*o)
+        if (g.inb(x, y + 1, z) and g.passable(x, y + 1, z, doors=False)
+                and all(closed((x + dx, y, z + dz)) for dx, dz in DIRS)):
+            return False
+        for ax, az in ((1, 0), (0, 1)):
+            ends = []
+            for k in (1, -1):
+                x, z = c[0] + k * ax, c[2] + k * az
+                while (x, c[1], z) in cells:
+                    x, z = x + k * ax, z + k * az
+                ends.append(not g.inb(x, c[1], z) or g.solid(x, c[1], z) and (x, c[1], z) not in cells)
+            if all(ends):
+                return True
+        return False
     cells = {c: v for c, v in cells.items() if not v or in_wall(c)}
     seen, mixed, cubes = set(), [], 0
     for c in sorted(cells):
