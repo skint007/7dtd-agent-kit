@@ -477,16 +477,22 @@ def test_review_round_two_cases(kit, tmp_path):
 def test_review_round_three_cases(kit, tmp_path):
     cfg, Builder, paint, f = kit
     b = _room(Builder, paint)
-    b.put(5, 1, 5, "cntCabinetBottomBrokenDoor", 0)
-    b.put(4, 1, 5, "cntCabinetBottomBrokenDoor", 0)
-    import fronts
-    with pytest.raises(ValueError):                    # cabinets are no wall behind a bed
-        for x in (4, 5):
-            cells = f.covered_cells(b, x, 1, 6, "bed02RandomHelper", fronts.rot_back_to("bed02RandomHelper", "south"))
-            if {(c[0], c[2]) for c in cells} == {(4, 6), (5, 6)}:
-                f.back_to(b, x, 1, 6, "bed02RandomHelper", "south")
-                raise AssertionError("accepted")
-        raise ValueError("no fitting rotation")
+    for x in range(2, 10):                             # a run of cabinets is no wall behind a bed
+        b.put(x, 1, 5, "cntCabinetBottomBrokenDoor", 0)
+    for x in (4, 5, 6, 7):
+        with pytest.raises(ValueError, match="headboard"):
+            f.back_to(b, x, 1, 6, "bed02RandomHelper", "south")
     b = _room(Builder, paint)
     b.put(8, 1, 8, "cntArmoireDoorsBrown", 0)
     assert f.by_door(b, 9, 1, 8) or f.by_door(b, 8, 1, 7) or f.by_door(b, 7, 1, 8) or f.by_door(b, 8, 1, 9)
+
+
+def test_review_round_four_cases(kit):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    b.clear(7, 1, 0, 9, 3, 0)
+    b.put(8, 1, 0, "rollUpGate3x3White", 0)
+    assert f.by_door(b, 8, 1, 1)                       # a tagged gate keeps its threshold
+    b = _room(Builder, paint)
+    b.put(8, 1, 0, "concreteShapes:doorTrim1mDouble", 0)
+    assert not f.by_door(b, 8, 1, 2)                   # trim two cells away is no door
