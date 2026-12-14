@@ -273,9 +273,11 @@ def is_window(name):
 
 def at_window(b, cells):
     """A window beside any of the cells (a prop there stands in front of it). The window's own wall cells aside."""
+    def name(c):                                           # a wide window's other panes are its children
+        return b.name(*b.reserved.get(c, c))
     return next(((cx + dx, cy, cz + dz) for cx, cy, cz in cells for dx, dz in STEP.values()
-                 if (cx + dx, cy, cz + dz) not in cells and is_window(b.name(cx + dx, cy, cz + dz))
-                 and "oor" not in b.name(cx + dx, cy, cz + dz)), None)
+                 if (cx + dx, cy, cz + dz) not in cells and is_window(name((cx + dx, cy, cz + dz)))
+                 and "oor" not in name((cx + dx, cy, cz + dz))), None)
 
 
 MOUNTED = ("tv", "picture", "painting", "poster", "signPoster", "signBulletin", "wallClock", "wallMirror", "calendar",

@@ -348,3 +348,45 @@ def test_review_round_three_cases(kit, tmp_path):
     b = _room(Builder, paint)
     b.put(5, 1, 0, "glassBusinessBlock", 0)
     f.back_to(b, 5, 1, 1, "sinkKitchen", "south")
+
+
+def test_review_round_four_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    # an opening the helper leaves beside a corner is meant
+    b = _ground(Builder)
+    ex.fence(b, [(2, 2), (12, 2), (12, 12), (2, 12), (2, 2)], 1, openings=[(11, 2)])
+    found = _checks(cfg, b, tmp_path, "cornergap")
+    assert "fence-corner" not in found and "fence-gap" not in found
+    # an exit light down a one-wide corridor is not over a doorway
+    b = _room(Builder, paint)
+    b.fill(1, 1, 6, 14, 4, 6, "concreteShapes:cube", 0, paint(2))
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.put(7, 3, 7, "signExitLight", 0)
+    assert "exit-sign-off-doorway" in _checks(cfg, b, tmp_path, "corridor")
+
+    def lot(fenced, plinth):
+        b = _ground(Builder, 30, 30)
+        if fenced:                                         # a fence on the lot line, its gate the way in
+            ex.fence(b, [(0, 0), (29, 0), (29, 29), (0, 29), (0, 0)], 1, gates=[(15, 0)])
+        b.fill(5, 1, 5, 24, 4, 14, "concreteShapes:cube", 0, paint(2))
+        for x0, x1 in ((6, 11), (13, 17), (19, 23)):
+            b.clear(x0, 1, 6, x1, 3, 13)
+            b.mark_inside(x0, 1, 6, x1, 3, 13)
+        for c in ((8, 1, 5), (12, 1, 9), (18, 1, 9)):
+            b.clear(c[0], 1, c[2], c[0], 2, c[2])
+            b.put(*c, "commercialDoorV2Grey", 0 if c[2] == 5 else 1)
+        b.clear(24, 1, 10, 24, 2, 10)                     # an unlocked back door into the loot room, round the side
+        b.put(24, 1, 10, "commercialDoorV2Grey", 1)
+        y = 1
+        if plinth:
+            b.put(22, 1, 12, "concreteShapes:cube")
+            y = 2
+        b.put(22, y, 12, "cntLootChestHeroInsecureT1", 0)
+        b.put(21, 1, 12, "cntAmmoPileSmall", 0)
+        g = _grid(cfg, b, tmp_path, f"lot{int(fenced)}{int(plinth)}")
+        return layout.loot_from_outside(g, design._loot_room(g, {}), {}, design._rooms_and_dressing(g)["rooms"])
+    for fenced, plinth in ((True, False), (False, True)):
+        stats, findings = lot(fenced, plinth)
+        assert findings and stats["loot_room_reached_past_rooms"] == 0, (fenced, plinth)

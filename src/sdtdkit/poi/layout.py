@@ -73,9 +73,11 @@ def windows_and_doors(g) -> tuple[dict, list]:
     in_front, win_cells = {}, 0
     over_door, low_clocks, stray_exits, clocks, exits = set(), [], [], 0, 0
     doors = []
-    for z, y, x in np.argwhere(g.type != 0):
-        x, y, z = int(x), int(y), int(z)
-        n = g.name_id(int(g.type[z, y, x]))
+    kids = [(c, g.name(*par)) for c, par in g.parent.items() if _window(g, g.name(*par))]   # panes of a wide window
+    for x, y, z, n in [(int(x), int(y), int(z), g.name_id(int(g.type[z, y, x]))) for z, y, x in np.argwhere(g.type != 0)] + \
+            [(c[0], c[1], c[2], n) for c, n in kids]:
+        if (x, y, z) in g.parent and not _window(g, n):
+            continue
         if _window(g, n):
             win_cells += 1
             axis = _wall_axis(g, x, y, z)
@@ -100,9 +102,17 @@ def windows_and_doors(g) -> tuple[dict, list]:
                 if g.traits(m)["door"] and "Trim" not in m:
                     return True
                 below = (c[0], c[1] - 1, c[2])
-                return (g.inb(*below) and g.passable(*c, doors=False) and g.passable(*below, doors=False)
-                        and not g.solid(*below) and any(g.solid(c[0] + a, c[1], c[2] + e) and g.solid(c[0] - a, c[1], c[2] - e)
-                                                        for a, e in ((1, 0), (0, 1))))
+                if not (g.inb(*below) and g.passable(*c, doors=False) and g.passable(*below, doors=False)
+                        and not g.solid(*below)):
+                    return False
+                for a, e in ((1, 0), (0, 1)):      # walls either side across the opening, and beyond it along the
+                    if g.solid(c[0] + a, c[1], c[2] + e) and g.solid(c[0] - a, c[1], c[2] - e):   # way through a
+                        for k in (1, -1):          # wider space: a doorway, not a cell of a corridor
+                            n = (c[0] + k * e, c[1], c[2] + k * a)
+                            if g.passable(*n, doors=False) and not (g.solid(n[0] + a, n[1], n[2] + e)
+                                                                   and g.solid(n[0] - a, n[1], n[2] - e)):
+                                return True
+                return False
             if not any(doorway((x + i, y - dy, z + j)) for i in (-1, 0, 1) for j in (-1, 0, 1)
                        for dy in range(1, EXIT_REACH + 2)):
                 stray_exits.append((x, y, z))
@@ -284,6 +294,10 @@ def fences(g) -> tuple[dict, list]:
             return any(g.inb(v[0] - i, y, v[1] - j) and g.traits(g.name(v[0] - i, y, v[1] - j))["kind"] == "solid"
                        and not g.passable(v[0] - i, y, v[1] - j, doors=False)
                        and not _fence(g.name(v[0] - i, y, v[1] - j)) for i in (0, 1) for j in (0, 1))
+        adj = {}
+        for p_, q_ in seg:
+            adj.setdefault(p_, set()).add(q_)
+            adj.setdefault(q_, set()).add(p_)
         ends = [v for v, n_ in deg.items() if n_ == 1 and v not in posts]
         for v in ends:
             (s_,) = [s_ for s_ in seg if v in s_]
@@ -293,13 +307,17 @@ def fences(g) -> tuple[dict, list]:
                 continue
             back = (other[0] - d[0], other[1] - d[1])
             stub = deg.get(other, 0) >= 3 or tuple(sorted((other, back))) in seg and deg.get(back, 0) >= 3
-            near = [w for w in deg if w != v and w != other and max(abs(w[0] - v[0]), abs(w[1] - v[1])) == 1]
-            if "Pole" in g.name(*owner[s_]):                          # a post at the end: an opening straight ahead
-                near = [w for w in near if w != (v[0] + d[0], v[1] + d[1])]   # is meant, a line beside it isn't
+            own = {v} | adj[v] | {w for u in adj[v] for w in adj[u]}  # its own line, two panels back
+            near = [w for w in deg if w not in own and max(abs(w[0] - v[0]), abs(w[1] - v[1])) == 1]
+            ahead = (v[0] + d[0], v[1] + d[1])
+            post_ahead = deg.get(ahead) == 1 and any("Pole" in g.name(*owner[t]) for t in seg if ahead in t)
+            meant = "Pole" in g.name(*owner[s_]) or post_ahead      # a post at either end: an opening straight
+            if meant:                                                 # ahead is meant, a line beside it isn't
+                near = [w for w in near if w != ahead]
             if near or stub:                                          # or pokes a cell or two past a junction
                 loose.add(owner[s_])                                  # stops a post's width from another line
                 continue
-            if "Pole" in g.name(*owner[s_]):
+            if meant:
                 continue                                              # an opening between posts is meant (a drive)
             for k in range(1, FENCE_GAP + 1):
                 w = (v[0] + k * d[0], v[1] + k * d[1])
@@ -584,71 +602,105 @@ def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
 # ---- loot room from outside ---------------------------------------------------------------------------------------
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
-    """The shortest walk to the loot room from the edge of the prefab, with locked doors shut, a switch- or key-opened
-    door open only once its control is reached outside the loot room, and windows left whole: which rooms it goes
-    through. Not walkable at all (a locked door on every way in) passes."""
+    """Can a player walk to the loot room from outside the lot without going through the building? Walks from every
+    cell on the lot's edge that can be stepped into from beyond it, with locked doors shut, a switch- or key-opened
+    door open only once its control is reached outside the loot room, and windows whole: first with every other
+    room off limits, then (in a POI of 4+ rooms) with one other room allowed at a time. Also reports the shortest
+    walk's figures. Not walkable at all (a locked door on every way in) passes."""
     import furnish
     from .design import _WalkView
     if not loot or loot.get("open") and not any(g.inside[z, y, x] for x, y, z in loot["stash"]):
         return {}, []                              # a stash out in the open: there is no building to go through
     view = _WalkView(g)
-    starts = []
-    for x in range(g.sx):
-        for z in range(g.sz):
-            if x in (0, g.sx - 1) or z in (0, g.sz - 1):        # the lowest place to stand at the lot's edge: the
-                y = next((y for y in range(1, g.sy - 1)          # ground, not a fence, a car roof or a pilaster
-                          if not g.inside[z, y, x] and furnish.standable(view, x, y, z)
-                          and furnish.kind(view, x, y, z) == "free"            # not in a gate on the boundary
-                          and furnish.kind(view, x, y - 1, z) == "floor"), None)
-                if y is not None:
-                    starts.append((x, y, z))
-    if not starts:
-        return {}, []
+    thin, edges = thin_fences(g)
+    walkable = ("free", "door", "ladder", "catwalk")
+
+    def kind(c):
+        return "free" if c in thin else furnish.kind(view, *c)
+
+    def stand(c):
+        x, y, z = c
+        return kind(c) in walkable and kind((x, y + 1, z)) in walkable and kind((x, y - 1, z)) not in ("free", "door")
     locked = []
     for z, y, x in g.np.argwhere(g.type != 0):
         c = (int(x), int(y), int(z))
         if c not in g.parent and g.traits(g.name(*c))["door"] and (int(g.raw[c[2], c[1], c[0]]) >> 22) & 4:
             locked.append(c)
-    thin, edges = thin_fences(g)
+    shut = set(locked) | set(gates)
+    shut_cells = furnish._door_cells(view, shut)
+    starts = []
+    for x in range(g.sx):
+        for z in range(g.sz):
+            if x not in (0, g.sx - 1) and z not in (0, g.sz - 1):
+                continue
+            # the lowest place to stand at the lot's edge that someone beyond it can step into: the ground (not a
+            # fence top, a car roof or a pilaster), not behind a fence panel on the lot line, not a shut door
+            for y in range(1, g.sy - 1):
+                c = (x, y, z)
+                if g.inside[z, y, x] or not stand(c) or kind((x, y - 1, z)) != "floor" or c in shut_cells:
+                    continue
+                if any(not g.inb(x + i, y, z + j) and frozenset({c, (x + i, y, z + j)}) not in edges for i, j in DIRS):
+                    starts.append(c)
+                break
+    if not starts:
+        return {}, []
     target = set(loot.get("_cells", set()))
     if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
+    target |= {(x, y + dy, z) for x, y, z in target for dy in (-1, 1)}   # a stash up on a plinth or a step
+
+    def walk(closed, off=()):
+        return furnish.walk(view, starts, traps="avoid", closed=sorted(closed), thin=thin, edges=edges,
+                            off_limits=(lambda c: c in off) if off else None)
     # A switch- or key-opened door opens once its control is reached without setting foot in the loot room (a
     # control in there opens the way back out, which is fine); the walker's own gates would open it for every
     # start cell as soon as any walk reached it.
-    shut, opened = set(locked) | set(gates), True
+    opened = True
     while opened:
-        reach = furnish.walk(view, starts, traps="avoid", closed=sorted(shut), thin=thin, edges=edges,
-                             off_limits=lambda c: c in target)
+        reach = walk(shut, target)
         opened = {d for d in shut & set(gates) if furnish._reaches(view, reach, gates[d])}
         shut -= opened
-    seen = furnish.walk(view, starts, traps="avoid", closed=sorted(shut), thin=thin, edges=edges)
+    seen = walk(shut)
     hit = next((c for c in seen if c in target), None)
     if hit is None:
         return {"loot_room_walkable_from_outside": False}, []
-    path, c = [], hit
-    while c is not None:
-        path.append(c)
-        c = seen[c]
     index = {}
     for i, r in enumerate(rooms):
         for x, z in r.get("_cells", ()):
             index[(x, r["y"], z)] = i
-    mine = index.get(hit)
-    passed = {index[c] for c in path if c in index and index[c] != mine}
+    loot_rooms = {index[c] for c in target if c in index}
+    path, c = [], hit
+    while c is not None:
+        path.append(c)
+        c = seen[c]
+    passed = {index[c] for c in path if c in index and index[c] not in loot_rooms}
     indoor = sum(1 for x, y, z in path if g.inside[z, y, x])
+    big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
+    room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
+    every = set().union(*room_cells.values()) if room_cells else set()
+    least, way = None, None
+    if len(big) >= 1:                              # a way in past no other room at all
+        s0 = walk(shut, every)
+        way = next((c for c in s0 if c in target), None)
+        least = 0 if way else None
+    if least is None and len(big) >= 3:            # or past just one of them
+        for i in big[:60]:
+            s1 = walk(shut, every - room_cells[i])
+            way = next((c for c in s1 if c in target), None)
+            if way:
+                least = 1
+                break
     stats = dict(loot_room_walkable_from_outside=True, rooms_before_loot_from_outside=len(passed),
-                 indoor_steps_to_loot_from_outside=indoor)
+                 indoor_steps_to_loot_from_outside=indoor, loot_room_reached_past_rooms=least)
     findings = []
-    big = sum(1 for r in rooms if r["floor"] >= 16)
-    if (not passed and big >= 2) or (len(passed) <= 1 and big >= 4):
-        findings.append(dict(check="loot-room-from-outside", severity="warn", cells=[path[-1], hit],
-                             message=f"A player can walk from the edge of the lot to the loot room through "
-                                     f"{len(passed)} other room{'s' if len(passed) != 1 else ''} ({indoor} steps indoors), "
-                                     "with locked doors shut and switch-opened doors closed: round the side and in, "
-                                     "skipping the building. Close the way: fence or wall the yard, lock or gate that "
-                                     "door (opened from inside, as the way back out), or move the loot room's way in so "
-                                     "the route goes through the building. `cells` holds the walk's first cell and the "
-                                     "loot-room cell it reaches."))
+    if least is not None:
+        findings.append(dict(check="loot-room-from-outside", severity="warn", cells=[way],
+                             message=f"A player can walk from the edge of the lot to the loot room past "
+                                     f"{'no other room' if least == 0 else 'only one other room'}, with locked doors "
+                                     "shut and switch-opened doors closed: round the side and in, skipping the building "
+                                     f"(the shortest walk in goes past {len(passed)}, {indoor} steps indoors). Close the "
+                                     "way: fence or wall the yard, lock or gate that door (opened from inside, as the way "
+                                     "back out), or move the loot room's way in so the route goes through the building. "
+                                     "`cells` holds the loot-room cell that walk reaches."))
     return stats, findings
