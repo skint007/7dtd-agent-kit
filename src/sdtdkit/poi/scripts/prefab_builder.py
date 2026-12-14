@@ -59,6 +59,8 @@ def sleeper_wakes(tier, counts, rng, *, loot_room=-1, triggerable=None):
     if tier not in SLEEPER_WAKE_MIX or not counts or not -len(counts) <= loot_room < len(counts):
         raise ValueError("Use tier 1-5 and choose a loot room in the route")
     loot_room %= len(counts)
+    if triggerable is not None:
+        triggerable = set(triggerable)
     rooms = [i for i, n in enumerate(counts) if n and i != loot_room]
     mix = SLEEPER_WAKE_MIX[tier]
     # Largest remainder, so a POI lands on the tier's mix instead of drifting with the dice.
@@ -171,6 +173,7 @@ class Builder:
         self.volumes = []
         self.trigger_volumes = []    # (start, size, channels): a box that fires its channels when a player walks in
         self.triggers = {}           # cell -> (indices it fires, indices that fire it)
+        self.ambush_channels = set() # channels Builder.ambush took; Builder.trigger refuses them
         self.props = []              # (name, value) top-level XML properties, in order
 
     # ---- blocks ----
@@ -384,6 +387,10 @@ class Builder:
         """Block trigger record (BlockTrigger v5), e.g. a false floor where any block giving way drops them all.
         unlock: set on the SOURCE (key rack, power switch, button). A door it fires is unlocked, then toggled open
         (TEFeatureDoor.OnBlockTriggered checks the firing record's Unlock flag)."""
+        clash = (set(fires) | set(fired_by)) & self.ambush_channels
+        if clash:
+            raise ValueError(f"trigger channel {sorted(clash)} belongs to an ambush room: wire blocks before calling "
+                             "ambush, or pick another channel")
         self.triggers[(x, y, z)] = (tuple(fires), tuple(fired_by), bool(unlock))
 
     def lock(self, x, y, z, locked=True):
@@ -467,8 +474,10 @@ class Builder:
         """A room whose sleepers don't exist until a player walks in, then spawn out of sight and go for them:
         a "trigger" sleeper volume fired by a trigger_volume on its own channel (vanilla's usual tier 4-5 room).
         entry is the trigger box (x0, y0, z0, x1, y1, z1); it defaults to the room's own box. Keep it inside the
-        room, past the door, so the player commits before the room spawns. Returns the channel."""
+        room, past the door, so the player commits before the room spawns. Returns the channel. Wire block triggers
+        (gated doors, false floors) first: Builder.trigger refuses a channel an ambush already took."""
         channel = self.free_channel()
+        self.ambush_channels.add(channel)
         self.trigger_volume(*(entry or (x0, y0, z0, x1, y1, z1)), fires=(channel,))
         self.sleeper_volume(x0, y0, z0, x1, y1, z1, group, smin, smax, trigger="trigger", triggered_by=(channel,), **kw)
         return channel

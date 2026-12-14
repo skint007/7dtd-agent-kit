@@ -1048,7 +1048,7 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
 SLEEPER_TRIGGER = ("active", "passive", "attack", "trigger", "wander")
 # Share of "active" sleeper volumes among those that spawn anyone (passive left out) in V3.5 clear POIs with at
 # least four: (75th, 90th percentile). Tiers 1-3 reach 100% at the 90th, so only 4 and 5 are checked.
-ACTIVE_SHARE = {4: (0.80, 0.93), 5: (0.75, 0.83)}
+ACTIVE_SHARE = {4: (0.80, 0.93), 5: (0.56, 0.69)}
 SPILL_LAYERS = 3       # a loot room's sleeper box reaching this many layers past its own floor and ceiling slabs
                        # covers the room above or below (vanilla tier 3-5: 4 of 91 loot rooms)
 
@@ -1622,6 +1622,15 @@ def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, b
     return out
 
 
+def _wakes(props, maxima):
+    """How each sleeper volume that spawns anyone wakes (flags' low 3 bits), passive ones left out. A volume spawns
+    from its group maximum or from a spawn command in its SVS<index> script; the game reads a missing flag as 0."""
+    flags = [int(x, 16) & 7 for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()]
+    flags += [0] * (len(maxima) - len(flags))
+    return [f for i, (f, n) in enumerate(zip(flags, maxima))
+            if (n > 0 or "spawn" in props.get(f"SVS{i}", "")) and f != 1]
+
+
 def _pacing(tier, props, rooms, loot, volume):
     """Volume limits describe possible encounters. Markers are alternate sites, not extra zombies."""
     from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS, SLEEPER_WAKE_MIX
@@ -1648,8 +1657,7 @@ def _pacing(tier, props, rooms, loot, volume):
                                      f"{quiet} of {len(rooms)} indoor rooms have no normal sleeper sites. "
                                      f"Vary the groups and leave some rooms quiet. Use sleeper_plan for tier {tier} "
                                      f"with about {target} spawns across the route."))
-    flags = [int(x, 16) & 7 for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()]
-    wakes = [f for f, n in zip(flags, maxima) if n > 0 and f != 1]
+    wakes = _wakes(props, maxima)
     sneaky = sum(f == 0 for f in wakes)
     stats.update(wake_types={SLEEPER_TRIGGER[min(f, 4)]: n for f, n in sorted(Counter(wakes).items())})
     if tier in ACTIVE_SHARE and len(wakes) >= 4 and sneaky > ACTIVE_SHARE[tier][0] * len(wakes):

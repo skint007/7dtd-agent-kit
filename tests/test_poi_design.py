@@ -458,3 +458,30 @@ def test_ambush_wires_its_own_channel_and_mostly_active_is_flagged(kit, tmp_path
     stats, findings = _pacing(5, xml_props(base), [], None, None)
     assert "sleepers-mostly-active" in {x["check"] for x in findings}
     assert "sleepers-mostly-active" not in {x["check"] for x in _pacing(3, xml_props(base), [], None, None)[1]}
+
+
+def test_wake_count_reads_scripts_default_flags_and_guards_channels(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import pytest as _pytest
+    from prefab_builder import sleeper_wakes
+    from sdtdkit.poi.design import _pacing
+    # Volumes spawning from an SVS script count even with a group maximum of 0; missing flags read as active.
+    props = {"SleeperVolumeGroup": ",".join(["GroupGenericZombie,1,1"] * 4 + ["GroupAllFeral,0,0"] * 4),
+             "SleeperVolumeFlags": "0,0,0,0,3,3,3,3", **{f"SVS{i}": "spawn GroupAllFeral 1^waitalive 0" for i in range(4, 8)}}
+    stats, findings = _pacing(5, props, [], None, None)
+    assert stats["wake_types"] == {"active": 4, "trigger": 4}
+    assert "sleepers-mostly-active" not in {x["check"] for x in findings}
+    stats, findings = _pacing(5, {"SleeperVolumeGroup": props["SleeperVolumeGroup"].replace("0,0", "1,1")}, [], None, None)
+    assert stats["wake_types"] == {"active": 8}
+    assert "sleepers-mostly-active" in {x["check"] for x in findings}
+    # An iterator works like the set it lists.
+    counts = [1, 1, 1, 1, 1, 7]
+    assert sleeper_wakes(5, counts, random.Random(0), triggerable=iter([0, 1])) == \
+        sleeper_wakes(5, counts, random.Random(0), triggerable={0, 1})
+    # A gate wired after an ambush can't share its channel.
+    b = _room(Builder, paint)
+    ch = b.ambush(1, 1, 1, 6, 4, 6, "GroupGenericZombie", 1, 2)
+    b.put(3, 1, 9, "keyRackBoxMetal01", 2)
+    with _pytest.raises(ValueError):
+        b.trigger(3, 1, 9, fires=(ch,), unlock=True)
+    b.trigger(3, 1, 9, fires=(b.free_channel(),), unlock=True)
