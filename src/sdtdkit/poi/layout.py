@@ -429,6 +429,8 @@ def doors_walked_round(g) -> tuple[dict, list]:
     """Doors with no wall beside them, and doors whose two sides a short walk joins without going through."""
     from .design import DEBRIS, WALL_DECOR
     groups, foot = _door_groups(g)
+    from .design import _trigger_records
+    wired = {c for c, r in _trigger_records(g).items() if r["by"]}   # doors a key rack, switch or button opens
 
     def _closes_side(e):                           # a wall, a fence, or furniture standing beside the door
         m = g.name(*e)
@@ -556,6 +558,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
                 for dx, dz in DIRS:
                     fall = c[1] - 1                    # off an edge: down to where someone lands (a drop into a yard)
                     while (fall > 0 and free((c[0] + dx, c[1], c[2] + dz)) and (c[0] + dx, c[1], c[2] + dz) not in closed
+                           and free((c[0] + dx, c[1] + 1, c[2] + dz))   # head room to step off
                            and free((c[0] + dx, fall, c[2] + dz))
                            and (c[0] + dx, fall, c[2] + dz) not in closed and not stand(c[0] + dx, fall, c[2] + dz, closed)):
                         fall -= 1
@@ -582,7 +585,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
             return found
         # drops (off a ledge into a yard) only for a locked or switch-opened gate, where any way round counts; and not
         # from the yard out to the lot edge, where a drop is a one-way way out
-        shut_in = bool((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4)   # locked, or opened by a switch
+        shut_in = bool((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4) or par in wired   # locked, or a switch's
         found = search(start, goal, drops=(limit is None or shut_in) and not outside)
         if found is None and not outside:          # a drop only works one way: try from the other side too
             other = next((c for c in sorted(goal) if stand(*c, shut)), None)
