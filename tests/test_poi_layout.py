@@ -1382,3 +1382,8 @@ def test_issue_47_loot_room_arches(kit, tmp_path):
     b.put(21, 1, 2, "commercialDoorV2Grey", 0)
     b.mark_inside(21, 1, 2, 21, 2, 2)
     assert check(b, "opengallery")[1]
+    # inside marks on the floor only: nowhere to stand by the stash indoors, so the cells round the stash again
+    b = _gallery_lot(Builder, paint, 10)
+    b.clear(10, 1, 2, 10, 2, 2)
+    b.inside[:, 2:, :] = False
+    assert not check(b, "flooronly")[1]

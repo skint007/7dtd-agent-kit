@@ -926,8 +926,8 @@ def _loot_core(g, loot: dict, thin=frozenset()) -> tuple[set, set]:
                 if nb in standing and nb not in core:
                     core.add(nb)
                     todo.append(nb)
-    if not core:
-        return cells, set()
+    if not core:                                    # nowhere to stand by the stash
+        return set(), set()
     cols = {(x, z) for x, _, z in core}
     free = {(x, z) for x, _, z in standing} - cols  # the floor through the arches (not shelf tops out of reach)
     rest, todo = set(), [(a[0] + i, a[1] + j) for a in cut for i, j in DIRS if (a[0] + i, a[1] + j) in free]
@@ -1002,6 +1002,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         loot = dict(loot, _cells=inner)
         escaped = not inner
     target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
+    escaped = escaped or not target and bool(loot.get("open"))
+    target = target or set(loot.get("_cells", set()))
     if escaped:                                    # still nothing indoors to go by: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
@@ -1035,7 +1037,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
     if beyond and not escaped:                     # each space past an arch that's no other room is one on the way
-        left = {(x, z) for x, _, z in beyond} - {(x, z) for x, _, z in set().union(*room_cells.values())}
+        lo, hi = min(c[1] for c in beyond) - 1, max(c[1] for c in beyond)    # rooms on this floor, not upstairs
+        left = {(x, z) for x, _, z in beyond} - {(x, z) for x, yy, z in set().union(*room_cells.values()) if lo <= yy <= hi}
         while left:
             part, todo = set(), [left.pop()]
             while todo:
@@ -1045,6 +1048,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                     if (o[0] + i, o[1] + j) in left:
                         left.discard((o[0] + i, o[1] + j))
                         todo.append((o[0] + i, o[1] + j))
+            if len(part) < 4:                      # a threshold, not a room
+                continue
             key = ("beyond", min(part))
             room_cells[key] = {c for c in beyond if (c[0], c[2]) in part}
             big += [key] if len(part) >= 16 else []
