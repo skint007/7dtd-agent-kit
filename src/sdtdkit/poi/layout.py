@@ -525,8 +525,10 @@ def doors_walked_round(g) -> tuple[dict, list]:
             def meets(e, n):                       # a wall in the end cell; a fence there with its rail on an edge
                 if not g.inb(*e):                  # the panel's end reaches
                     return False
-                if any(frozenset({e, o}) in edges for o in ((e[0], y, n[2]), (n[0], y, e[2]))):
-                    return True                    # a rail on an edge it reaches, whichever cell holds it
+                if any(frozenset({a_, o}) in edges for a_ in (e, n) for o in ((e[0], y, n[2]), (n[0], y, e[2]))):
+                    return True                    # a rail on an edge meeting the corner it passes, either cell's
+                if g.traits(g.name(*e))["door"]:
+                    return True                    # a gate in the fence that meets it
                 return not (e in thin or _fence(g.name(*e))) and _closes_side(e)
             if not any(meets(e, n) for e, n in ends[par]):
                 open_.append(cell)                 # no wall meets the panel at either end
@@ -534,7 +536,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
             sides = diagonal[par][:2] if all(g.inb(*c) for c in diagonal[par][0]) else diagonal[par][1::-1]
             inner = set(diagonal[par][2][1:4])
             # beside the panel, not behind a rail from it; or a step below that (the gate up on a pad)
-            sides = [{(o[0], o[1] - h, o[2]) for o in side for h in (0, 1)
+            sides = [{(o[0], o[1] - h, o[2]) for o in side for h in (0, 1) if o[1] - h >= 0
                       if any(frozenset({o, (o[0] + i, y, o[2] + j)}) not in edges
                              for i, j in DIRS if (o[0] + i, y, o[2] + j) in inner)} for side in sides]
             start = [c for c in sorted(sides[0]) if stand(*c, shut)] or None   # from all of them: a walled-off
