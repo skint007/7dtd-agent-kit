@@ -12,13 +12,19 @@ def mod_dirs():
     return [p for p in os.environ.get("SDTDKIT_MODS", "").split(os.pathsep) if p and os.path.isdir(p)]
 
 
+def stamp():
+    """The mods in use and when their config last changed: a GameData read before either changed is stale."""
+    return tuple((m, os.path.getmtime(os.path.join(d, f))) for m in mod_dirs()
+                 for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml"))
+
+
 def _patch_blocks(path, depth=0):
     """The <block> elements in a mod's patch file and the files it pulls in with <include filename=...> (relative
     to the including file, as the game reads them)."""
     for el in ET.parse(path).getroot().iter():
         if el.tag == "block":
             yield el
-        elif el.tag == "include" and el.get("filename") and depth < 8:
+        elif el.tag.lower() == "include" and el.get("filename") and depth < 8:   # the game ignores case
             inc = os.path.join(os.path.dirname(path), el.get("filename"))
             if os.path.isfile(inc):
                 yield from _patch_blocks(inc, depth + 1)

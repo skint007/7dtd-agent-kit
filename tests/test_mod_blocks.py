@@ -110,3 +110,20 @@ def test_mod_blocks_review_round_one(mod, tmp_path):
     assert os.environ["SDTDKIT_MODS"] == ""
     lint(cfg, str(folder))                                               # linting the mod folder brings its blocks
     assert str(folder) in os.environ["SDTDKIT_MODS"].split(os.pathsep)
+
+
+def test_mod_blocks_review_round_two(mod):
+    cfg, folder = mod
+    from sdtdkit.poi.analyze import _gamedata, find
+    from sdtdkit.poi.facing import report
+    pois = folder / "Prefabs" / "POIs"
+    pois.mkdir(parents=True)
+    (pois / "test_poi.tts").write_bytes(b"")
+    find(cfg, str(pois / "test_poi"))
+    assert report(cfg, "testPropSlot")["front"] == "north"                # from its Place, like fronts
+    assert not _gamedata(cfg).exists("testPropMore")
+    # a prop added to the mod while a long-running process has it open; an <Include> written in capitals
+    (folder / "Config" / "more.xml").write_text('<configs><append xpath="/blocks"><block name="testPropMore"/>'
+                                                '</append></configs>')
+    (folder / "Config" / "blocks.xml").write_text(MOD_BLOCKS.replace("</configs>", '<Include filename="more.xml"/></configs>'))
+    assert _gamedata(cfg).exists("testPropMore")

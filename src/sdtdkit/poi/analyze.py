@@ -30,7 +30,7 @@ def _gamedata(cfg: Config):
     os.environ["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
     from .scripts import gamedata
     gamedata.GAME = str(_game(cfg))
-    key = os.environ.get("SDTDKIT_MODS", "")
+    key = (os.environ.get("SDTDKIT_MODS", ""), gamedata.stamp())
     if getattr(_gamedata, "key", None) != key:            # a prefab from another mod brings that mod's blocks
         _gamedata.cache = gamedata.GameData(str(_game(cfg)))
         _gamedata.key = key
