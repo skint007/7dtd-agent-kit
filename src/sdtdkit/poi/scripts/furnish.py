@@ -209,6 +209,8 @@ def hang(b, x, y, z, name, side, tex=0, clear=1):
             return False
         if over_stairs(b, cx, cy, cz) or fills_cell(b, cx, cy + 1, cz) or over_door(b, cx + dx, cy, cz + dz):
             return False
+    if not name.startswith("signExit") and at_door(b, cells):
+        return False                                       # in front of a door or on its lintel
     ax, az = abs(dz), abs(dx)                                 # one step along the wall
     for cx, cy, cz in cells:
         for sgn in (1, -1):
@@ -236,6 +238,8 @@ def exit_sign(b, door, side, name=EXIT_SIGN):
     """Hang an exit sign on the wall right over a door (its parent cell `door`), on the `side` of the wall it is
     read from: the cell above the door's top, where vanilla hangs almost all of them. Returns False when that cell isn't
     free or the wall over the door doesn't close its face."""
+    if kind(b, *door) != "door" or b.name(*door).startswith("cnt"):
+        raise ValueError(f"{b.name(*door)} at {door} is not a door")
     cells = covered_cells(b, *door, b.name(*door), b.rot(*door))
     top = max(c[1] for c in cells)
     dx, dz = STEP[side]

@@ -40,7 +40,7 @@ def _window(g, m):
 
 def _wall_like(g, c):
     if not g.inb(*c):
-        return False
+        return True                                # the wall runs on past the prefab's edge
     m = g.name(*c)
     return g.solid(*c) or _window(g, m) or g.traits(m)["door"]
 
@@ -79,7 +79,10 @@ def windows_and_doors(g) -> tuple[dict, list]:
         if _window(g, n):
             win_cells += 1
             axis = _wall_axis(g, x, y, z)
-            for dx, dz in (((0, 1), (0, -1)) if axis == "x" else ((1, 0), (-1, 0)) if axis == "z" else ()):
+            dirs = ((0, 1), (0, -1)) if axis == "x" else ((1, 0), (-1, 0)) if axis == "z" else \
+                tuple(d for d in DIRS if g.inb(x + d[0], y, z + d[1]) and g.inside[z + d[1], y, x + d[0]]
+                      and not (g.inb(x - d[0], y, z - d[1]) and g.inside[z - d[1], y, x - d[0]]))   # a corner window
+            for dx, dz in dirs:
                 c = (x + dx, y, z + dz)
                 if g.inb(*c) and _blocks_view(g, m := g.name(*c)):
                     in_front.setdefault(g.parent.get(c, c), (m, (x, y, z)))
@@ -100,7 +103,8 @@ def windows_and_doors(g) -> tuple[dict, list]:
                     for cx, cz in ((x + dx + k * ax, z + dz + k * az), (x + k * ax, z + k * az)):
                         m = g.name(cx, y - dy, cz)
                         if g.traits(m)["door"] and "Trim" not in m or \
-                                (cx, cz) != (x + k * ax, z + k * az) and g.passable(cx, y - dy, cz, doors=False) \
+                                (cx, cz) != (x + k * ax, z + k * az) and g.inb(cx, y - dy - 1, cz) \
+                                and g.passable(cx, y - dy, cz, doors=False) \
                                 and g.passable(cx, y - dy - 1, cz, doors=False) and not g.solid(cx, y - dy - 1, cz):
                             over = True
             if not over:
@@ -230,7 +234,9 @@ def thin_fences(g) -> tuple[set, set]:
         for s_, c in owner.items():
             if "Door" in g.name(*c):
                 continue
-            cells.update({c, (c[0], c[1] + 1, c[2])})
+            cells.add(c)
+            if _fence(g.name(c[0], c[1] + 1, c[2])):
+                cells.add((c[0], c[1] + 1, c[2]))
             a, b_ = _sides(*s_, y)
             for h in (0, 1):
                 moves.add(frozenset({(a[0], y + h, a[2]), (b_[0], y + h, b_[2])}))
@@ -419,7 +425,10 @@ def doors_walked_round(g) -> tuple[dict, list]:
         cell = min(grp)
         par = g.parent.get(cell, cell)
         xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
+        limit = BYPASS_STEPS
         if _fence(g.name(*par)):                   # a gate's panel is on one edge of its cell, like the fence's
+            if (int(g.raw[par[2], par[1], par[0]]) >> 22) & 4:
+                limit = None                       # a locked or switch-opened gate: any way round, however long
             side, held = gate_line(grp, par)
             if not held:
                 open_.append(cell)
@@ -450,7 +459,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
         found = None
         while q and found is None:
             c = q.popleft()
-            if dist[c] >= BYPASS_STEPS:
+            if limit and dist[c] >= limit:
                 continue
             for dx, dz in DIRS:
                 for dy in (0, 1, -1):
@@ -481,8 +490,9 @@ def doors_walked_round(g) -> tuple[dict, list]:
         findings.append(dict(check="door-walked-round", severity="warn", cells=[c for c, _ in sorted(round_)][:20],
                              message=f"{len(round_)} doors or gates can be walked round: with the door shut, its two sides "
                                      f"are {min(s for _, s in round_)}-{max(s for _, s in round_)} steps apart through a gap "
-                                     f"beside it (a missing wall cell, a hole in the fence next to a gate). A locked or "
-                                     "switch-opened door then gates nothing. Close the gap."))
+                                     f"beside it (a missing wall cell, a hole in the fence next to a gate; for a locked or "
+                                     "switch-opened gate, any way round at all: a yard fence that doesn't close). The door "
+                                     "then gates nothing. Close the gap."))
     return stats, findings
 
 
@@ -553,8 +563,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     through. Not walkable at all (a locked door on every way in) passes."""
     import furnish
     from .design import _WalkView
-    if not loot or loot.get("open"):
-        return {}, []
+    if not loot or loot.get("open") and not any(g.inside[z, y, x] for x, y, z in loot["stash"]):
+        return {}, []                              # a stash out in the open: there is no building to go through
     view = _WalkView(g)
     starts = []
     for x in range(g.sx):
@@ -562,6 +572,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             if x in (0, g.sx - 1) or z in (0, g.sz - 1):        # the lowest place to stand at the lot's edge: the
                 y = next((y for y in range(1, g.sy - 1)          # ground, not a fence, a car roof or a pilaster
                           if not g.inside[z, y, x] and furnish.standable(view, x, y, z)
+                          and furnish.kind(view, x, y, z) == "free"            # not in a gate on the boundary
                           and furnish.kind(view, x, y - 1, z) == "floor"), None)
                 if y is not None:
                     starts.append((x, y, z))
@@ -573,7 +584,9 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         if c not in g.parent and g.traits(g.name(*c))["door"] and (int(g.raw[c[2], c[1], c[0]]) >> 22) & 4:
             locked.append(c)
     thin, edges = thin_fences(g)
-    target = loot.get("_cells", set())
+    target = set(loot.get("_cells", set()))
+    if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
+        target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)}
     # A switch- or key-opened door opens once its control is reached without setting foot in the loot room (a
     # control in there opens the way back out, which is fine); the walker's own gates would open it for every
     # start cell as soon as any walk reached it.
@@ -602,7 +615,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     stats = dict(loot_room_walkable_from_outside=True, rooms_before_loot_from_outside=len(passed),
                  indoor_steps_to_loot_from_outside=indoor)
     findings = []
-    if len(passed) <= 1 and sum(1 for r in rooms if r["floor"] >= 16) >= 4:
+    big = sum(1 for r in rooms if r["floor"] >= 16)
+    if (not passed and big >= 2) or (len(passed) <= 1 and big >= 4):
         findings.append(dict(check="loot-room-from-outside", severity="warn", cells=[path[-1], hit],
                              message=f"A player can walk from the edge of the lot to the loot room through "
                                      f"{len(passed)} other room{'s' if len(passed) != 1 else ''} ({indoor} steps indoors), "

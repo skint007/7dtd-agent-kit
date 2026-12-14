@@ -217,3 +217,77 @@ def test_walk_from_many_starts_and_thin_fences(kit, tmp_path):
     inside = f.walk(view, (10, 1, 10), thin=thin, edges=edges)
     assert (5, 1, 7) in inside                             # a fence cell is stood in: its panel is on its outer edge
     assert (4, 1, 7) not in inside
+
+
+def test_review_round_one_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    # the fence helper checks everything before it builds, and keeps gates off turns
+    b = _ground(Builder)
+    b.put(5, 2, 2, "concreteShapes:cube")
+    out = ex.fence(b, [(2, 2), (10, 2)], 1)
+    assert (5, 1, 2) not in out["cells"] and b.name(5, 2, 2) == "concreteShapes:cube"
+    b = _ground(Builder)
+    b.put(6, 2, 2, "concreteShapes:cube")
+    with pytest.raises(ValueError):
+        ex.fence(b, [(2, 2), (10, 2)], 1, gates=[(6, 2)])
+    assert b.name(3, 1, 2) == "air"                        # nothing was built
+    with pytest.raises(ValueError, match="turns"):
+        ex.fence(_ground(Builder), [(2, 10), (10, 10), (10, 15)], 1, gates=[(9, 10), (10, 10)])
+    # a locked gate in a yard fence that doesn't close is walked round
+    b = _ground(Builder)
+    ex.fence(b, [(2, 20), (2, 4), (20, 4), (20, 20)], 1, gates=[(10, 4)])
+    gate = next(c for c in [(10, 1, 4)] if "Door" in b.name(*c))
+    b.lock(*gate)
+    assert "door-walked-round" in _checks(cfg, b, tmp_path, "yard")
+    # a block over a panel is not headroom
+    b = _ground(Builder)
+    ex.fence(b, [(2, 5), (10, 5)], 1)
+    b.put(4, 2, 5, "air")
+    b.put(4, 2, 5, "concreteShapes:cube")
+    thin, _ = layout.thin_fences(_grid(cfg, b, tmp_path, "low"))
+    assert (4, 2, 5) not in thin
+    # a window at the end of a wall, and an exit sign at the prefab's edge
+    b = _room(Builder, paint)
+    for y in (1, 2):
+        b.put(0, y, 5, "woodShapes:window01", 1)
+    b.put(1, 1, 5, "cntFileCabinetTallRandomLootHelper", 1)
+    b.put(5, 3, 1, "signExitFrameMount", fronts_rot(f, "signExitFrameMount", "south"))
+    found = _checks(cfg, b, tmp_path, "edge")
+    assert "prop-in-front-of-window" in found and "exit-sign-off-doorway" in found
+    # hang keeps out of a doorway's approach; exit_sign wants a door
+    b = _room(Builder, paint)
+    b.fill(1, 1, 14, 14, 4, 14, "concreteShapes:cube", 0, paint(2))
+    b.clear(8, 1, 12, 8, 2, 12)
+    b.put(8, 1, 12, "commercialDoorV2Grey", 0)
+    assert not f.hang(b, 8, 2, 13, "pictureSmallRandomHelper", "north")
+    with pytest.raises(ValueError, match="not a door"):
+        f.exit_sign(b, (3, 1, 0), "north")
+
+
+def test_loot_room_from_outside_small_and_open(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    def build(doorway):
+        b = _ground(Builder, 30, 30)
+        b.fill(5, 1, 5, 24, 4, 14, "concreteShapes:cube", 0, paint(2))
+        for x0, x1 in ((6, 11), (13, 17), (19, 23)):
+            b.clear(x0, 1, 6, x1, 3, 13)
+            b.mark_inside(x0, 1, 6, x1, 3, 13)
+        for c in ((8, 1, 5), (12, 1, 9), (18, 1, 9)):
+            b.clear(c[0], 1, c[2], c[0], 2, c[2])
+            b.put(*c, "commercialDoorV2Grey", 0 if c[2] == 5 else 1)
+        b.clear(24, 1, 10, 24, 2, 10)                     # the loot room's back way onto the lot
+        if not doorway:
+            b.put(24, 1, 10, "commercialDoorV2Grey", 1)
+        b.put(22, 1, 12, "cntLootChestHeroInsecureT1", 0)
+        b.put(21, 1, 12, "cntAmmoPileSmall", 0)
+        g = _grid(cfg, b, tmp_path, f"small{int(doorway)}")
+        loot = design._loot_room(g, {})
+        return layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
+    for doorway in (False, True):
+        stats, findings = build(doorway)
+        assert findings, doorway

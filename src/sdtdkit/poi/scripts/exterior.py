@@ -163,8 +163,9 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
     open path to the right. A corner where the line turns away from that side gets a corner piece; one where it
     turns toward it is left empty, the two runs meeting at the cell's corner. `gates`: cells on the path that get a
     gate instead (two side by side make a double gate), with a post either side; `openings`: cells left open (a
-    driveway), with a post either side. Cells already holding a block
-    (a wall the fence runs up to) are left alone. Returns {"cells": [...], "gates": [gate parent cells]}."""
+    driveway), with a post either side. Cells already holding a block, or with one over them (a wall the fence
+    runs up to), are left alone. A gate can't go on a turn. Everything is checked before anything is built, so a
+    ValueError leaves the builder as it was. Returns {"cells": [...], "gates": [gate parent cells]}."""
     pts = [tuple(p) for p in path]
     if len(pts) < 2:
         raise ValueError("A fence path needs at least two points")
@@ -190,10 +191,15 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
         cells[i][2] = cells[i - 1][3]
     gates = {tuple(c) for c in gates}
     openings = {tuple(c) for c in openings}
-    placed, gate_parents, run = [], [], 0
+    turns = {(x, z) for x, z, d_in, d_out in cells if d_in != d_out}
+    if gates & turns:
+        raise ValueError(f"A gate can't go where the fence turns: {sorted(gates & turns)}")
+    plan, placed, gate_parents, run = [], [], [], 0       # check everything, then build: a refusal changes nothing
     for i, (x, z, d_in, d_out) in enumerate(cells):
-        if not b.is_air(x, y, z):
-            run = 0
+        if not b.is_air(x, y, z) or not b.is_air(x, y + 1, z):
+            if (x, z) in gates:
+                raise ValueError(f"Gate cell {(x, y, z)} needs two clear cells")
+            run = 0                                        # a wall the fence runs up to, or something over the cell
             continue
         if (x, z) in gates or (x, z) in openings:
             run = 0
@@ -203,8 +209,7 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
             if d_out == side[d_in]:                        # turned toward the panels' side: the runs meet at a corner
                 continue
             r = CORNER_ROT[frozenset((e_in, e_out))]
-            b.put(x, y, z, kit["bottom_corner"], r)
-            b.put(x, y + 1, z, kit["top_corner"], r)
+            plan += [((x, y, z), kit["bottom_corner"], r), ((x, y + 1, z), kit["top_corner"], r)]
             run = 0
         else:
             r = EDGE_ROT[e_in]
@@ -212,26 +217,34 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
             prv = cells[i - 1] if closed or i > 0 else None
             by_gate = any(c and ((c[0], c[1]) in gates or (c[0], c[1]) in openings) for c in (nxt, prv))
             post = by_gate or (post_every and run % post_every == post_every - 1)
-            b.put(x, y, z, kit["bottom_post"] if post else kit["bottom"], r)
-            b.put(x, y + 1, z, kit["top_post"] if post else kit["top"], r)
+            plan += [((x, y, z), kit["bottom_post"] if post else kit["bottom"], r),
+                     ((x, y + 1, z), kit["top_post"] if post else kit["top"], r)]
             run += 1
         placed.append((x, y, z))
     todo = [(x, z, d) for x, z, d, _ in cells if (x, z) in gates]
+    taken = {c for c, _, _ in plan}
     while todo:
         x, z, d = todo.pop(0)
         r = EDGE_ROT[side[d]]
-        pair = next(((ox, oz, od) for ox, oz, od in todo if abs(ox - x) + abs(oz - z) == 1), None)
+        step = {"east": (1, 0), "west": (-1, 0), "north": (0, 1), "south": (0, -1)}[d]
+        pair = next(((ox, oz, od) for ox, oz, od in todo if (abs(ox - x), abs(oz - z)) == (abs(step[0]), abs(step[1]))), None)
         if pair and b.game.exists(kit["gate2"]):
             todo.remove(pair)
             for px, pz in ((x, z), (pair[0], pair[1])):    # the parent whose other leaf lands on the partner cell
                 if [(c[0], c[2]) for c in b.other_cells(px, y, pz, kit["gate2"], r) if c[1] == y] == \
                         [(pair[0], pair[1]) if (px, pz) == (x, z) else (x, z)]:
-                    b.put(px, y, pz, kit["gate2"], r)
+                    plan.append(((px, y, pz), kit["gate2"], r))
                     gate_parents.append((px, y, pz))
                     break
             else:
                 raise ValueError(f"No rotation puts a double gate's leaves on {(x, z)} and {pair[:2]}")
         else:
-            b.put(x, y, z, kit["gate"], r)
+            plan.append(((x, y, z), kit["gate"], r))
             gate_parents.append((x, y, z))
+    for pos, name, r in plan:                              # every cell of every piece must be free and in bounds
+        for c in [pos, *b.other_cells(*pos, name, r)]:
+            if not b.inb(*c) or (c != pos and c in taken) or not b.is_air(*c):
+                raise ValueError(f"{name} at {pos} needs the cell {c}")
+    for pos, name, r in plan:
+        b.put(*pos, name, r)
     return {"cells": placed, "gates": gate_parents}
