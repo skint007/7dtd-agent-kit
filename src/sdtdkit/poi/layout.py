@@ -668,7 +668,7 @@ def _spaces(g, y) -> list:
         # one-high shelving can be stepped onto but is still shelving
         raised = set()
         for lvl in {h for _, _, h in reach if h > y}:
-            at = {(x, z) for x, z, h in reach if h == lvl}
+            at = {(x, z) for x, z, h in reach if h == lvl and not SHELVING.search(g.name(x, lvl - 1, z))}
             while at:
                 grp, todo = {at.pop()}, []
                 todo = list(grp)
@@ -679,8 +679,7 @@ def _spaces(g, y) -> list:
                             at.discard((x + dx, z + dz))
                             grp.add((x + dx, z + dz))
                             todo.append((x + dx, z + dz))
-                if (any({(x + 1, z), (x, z + 1), (x + 1, z + 1)} <= grp for x, z in grp)
-                        and not any(SHELVING.search(g.name(x, lvl - 1, z)) for x, z in grp)):
+                if any({(x + 1, z), (x, z + 1), (x + 1, z + 1)} <= grp for x, z in grp):
                     raised |= grp
                     # and the blocks beside it at the same height with seats on them (a tier's front row)
                     todo = list(grp)
@@ -694,6 +693,7 @@ def _spaces(g, y) -> list:
                                 todo.append(o)
         cells = {c for c in region if c in floor or g.solid(c[0], y, c[1]) and g.solid(c[0], y - 1, c[1])
                  and not g.traits(g.name(c[0], y, c[1]))["door"] and not g.traits(g.name(c[0], y, c[1]))["stair"]
+                 and "stairs" not in g.name(*g.parent.get((c[0], y, c[1]), (c[0], y, c[1]))).lower()   # spiral too
                  and c not in raised}
         if not cells & floor:
             continue
@@ -1156,7 +1156,8 @@ def window_glazing(g) -> tuple[dict, list]:
             for ex, ez, k in stops:
                 lx, lz = ex - k * ax, ez - k * az  # the run's last glass: glazing turning a corner closes it too
                 def follow(px, pz, dx, dz, turns):  # glazing carrying on round the turn (and round a bay's second
-                    for j in (1, -1):               # turn) to a jamb: the jamb it reaches, or None
+                    found = set()                   # turn) to jambs: every jamb it reaches
+                    for j in (1, -1):
                         tx, tz = px + j * dz, pz + j * dx
                         if (tx, y, tz) not in cells:
                             continue
@@ -1164,15 +1165,15 @@ def window_glazing(g) -> tuple[dict, list]:
                             tx, tz = tx + j * dz, tz + j * dx
                         ex2, ez2 = tx + j * dz, tz + j * dx
                         if not g.inb(ex2, y, ez2) or jamb(ex2, ez2):
-                            return (ex2, ez2)
-                        if turns > 1 and (found := follow(tx, tz, j * dz, j * dx, turns - 1)):
-                            return found
-                    return None
+                            found.add((ex2, ez2))
+                        elif turns > 1:
+                            found |= follow(tx, tz, j * dz, j * dx, turns - 1)
+                    return found
                 if not g.inb(ex, y, ez) or jamb(ex, ez):
-                    ends.append((ex, ez))
+                    ends.append({(ex, ez)})
                 else:
-                    ends.append(follow(lx, lz, k * ax, k * az, 3) if run >= 2 else None)
-            if all(ends) and ends[0] != ends[1]:   # two ends on two jambs: a loop back to one column is a case
+                    ends.append(follow(lx, lz, k * ax, k * az, 3) if run >= 2 else set())
+            if any(a != b_ for a in ends[0] for b_ in ends[1]):   # two ends on two jambs: a loop to one column is a case
                 return True
         return False
     cells = {c: v for c, v in cells.items() if not v or in_wall(c)}

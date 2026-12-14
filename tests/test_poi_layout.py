@@ -1087,3 +1087,20 @@ def test_issue_40_review_round_one(kit, tmp_path):
             b.put(x, 1, z, "woodShapes:cube", 0)
     found = _checks(cfg, b, tmp_path, "caseloop")
     assert "glass-cube-windows" not in found and "window-mixed-glazing" not in found
+
+
+def test_issue_40_review_round_two(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # a clear two-wide raised walkway with low cabinets along it, a one-cell aisle: the walkway is floor
+    b = _room(Builder, paint, sx=16, sz=6)
+    b.fill(1, 1, 1, 14, 1, 2, "concreteShapes:cube", 0, paint(2))
+    for x in range(1, 15):
+        b.put(x, 1, 3, "cntCabinetBottomRandomLootHelper", 0)
+    assert _cramped(cfg, b, tmp_path, "walkway") == 0
+    # a spiral stair in the corner of a 29-cell stockroom is not its thirtieth cell of furniture
+    b = _room(Builder, paint, sx=8, sz=7)
+    b.put(1, 1, 1, "metalStairsSpiralLeft", 0)
+    for x in range(2, 7):
+        for z in (2, 4):
+            b.fill(x, 1, z, x, 2, z, "woodShapes:cube", 0)
+    assert _cramped(cfg, b, tmp_path, "spiral") == 0
