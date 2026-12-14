@@ -343,7 +343,7 @@ def by_door(b, x, y, z):
             if distance == 1:
                 if "oor" in n or tagged:
                     return True
-                if solid(b, *cell):
+                if solid(b, *cell) and kind(b, *cell) not in ("catwalk", "ladder", "door"):
                     break                                  # a wall in between: a door beyond it is not this cell's
             if tagged and not n.startswith("cnt") and (b.rot(*parent) % 2 == 0) == bool(dz):
                 return True

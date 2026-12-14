@@ -506,3 +506,12 @@ def test_review_round_five_cases(kit):
     assert f.by_door(b, 8, 1, 2)                       # two cells straight through a door
     b.fill(7, 1, 1, 9, 3, 1, "concreteShapes:cube")
     assert not f.by_door(b, 8, 1, 2)                   # not past a wall that stands in between
+
+
+def test_review_round_seven_catwalk_threshold(kit):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    b.clear(8, 1, 0, 8, 2, 0)
+    b.put(8, 1, 0, "commercialDoorV2Grey", 0)
+    b.put(8, 1, 1, f.WALK, 0)
+    assert f.by_door(b, 8, 1, 2)                       # a catwalk is walked through, not a wall

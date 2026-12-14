@@ -1421,7 +1421,8 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     if roof_at_window:
         findings.append(dict(check="roof-through-window", severity="info", cells=roof_at_window[:20],
                              message="Sloped pieces sit indoors beside a window. Check whether a lower roof crosses "
-                                     "the wall. Mark the upper rooms with mark_inside before building the roof."))
+                                     "the wall. Mark the upper rooms with mark_inside and build the roof with "
+                                     "details.gable_roof(..., skip_inside=True)."))
     if approaches:
         findings.append(dict(check="door-approach-crowded", severity="info", cells=approaches[:20],
                              message=f"Furniture two cells in front of or behind {len(approaches)} doors forces an "
