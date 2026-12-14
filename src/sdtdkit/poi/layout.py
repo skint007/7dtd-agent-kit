@@ -1006,9 +1006,9 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     escaped = escaped or not target and bool(loot.get("open"))
     target = target or set(loot.get("_cells", set()))
-    if loot.get("open") and not escaped:           # found indoors: every stash's cells are in it too, as before
-        target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i in (-1, 0, 1)
-                   for j in (-1, 0, 1) if g.inb(x + i, sy, z + j) and g.inside[z + j, sy, x + i]}
+    if loot.get("open") and not escaped:           # found indoors: every stash and the cells beside it too (not
+        target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS + ((0, 0),)   # round a corner)
+                   if g.inb(x + i, sy, z + j) and g.inside[z + j, sy, x + i]}
     if escaped:                                    # still nothing indoors to go by: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
