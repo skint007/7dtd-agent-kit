@@ -946,3 +946,47 @@ def test_walk_gaps_review_round_one(kit, tmp_path):
                 for y in (2, 3):
                     b.put(x, y, z, "glassBusinessBlock", 0)
     assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "wrapcase")
+
+
+def test_walk_gaps_review_round_two(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    def cramped(b, name):
+        g = _grid(cfg, b, tmp_path, name)
+        dd = design._rooms_and_dressing(g)
+        return layout.cramped_rooms(g, dd["rooms"], dd["_levels"])[0]["cramped_rooms"]
+
+    # a cramped server room beside an empty one, two storeys: the air upstairs doesn't join them
+    b = _room(Builder, paint, sx=20, sz=7, sy=10)
+    b.fill(1, 3, 1, 18, 3, 5, "concreteShapes:cube", 0, paint(2))      # the ceiling over y 1..2, a floor for upstairs
+    for x in range(20):
+        for z in (0, 6):
+            b.fill(x, 4, z, x, 6, z, "concreteShapes:cube", 0, paint(2))
+    for z in range(7):
+        for x in (0, 19):
+            b.fill(x, 4, z, x, 6, z, "concreteShapes:cube", 0, paint(2))
+    b.mark_inside(1, 1, 1, 18, 6, 5)
+    b.fill(10, 1, 1, 10, 2, 5, "concreteShapes:cube", 0, paint(2))     # the wall between the two rooms
+    for x in range(2, 9):
+        for z in (2, 4):
+            b.put(x, 1, z, "decoServerRackGrey", 0)
+    assert cramped(b, "twostorey") == 1
+    # rows of racks on one-high plinths in a tall room
+    b = _room(Builder, paint, sx=12, sz=8)
+    for x in range(2, 10):
+        for z in (2, 3, 5):
+            b.put(x, 1, z, "concreteShapes:cube", 0, paint(2))
+            b.put(x, 2, z, "decoServerRackGrey", 0)
+    assert cramped(b, "plinths") == 1
+    # a two-high glass-cube front turning a corner with a one-pane return to the side wall
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.fill(11, 1, 0, 15, 4, 0, "air")
+    for y in (1, 2):
+        for x in range(4, 12):
+            b.put(x, y, 0, "glassBusinessBlock", 0)
+        b.put(11, y, 1, "woodShapes:window01", 1)
+    b.fill(11, 1, 2, 11, 4, 2, "concreteShapes:cube", 0, paint(2))
+    found = _checks(cfg, b, tmp_path, "shortreturn")
+    assert "glass-cube-windows" in found and "window-mixed-glazing" in found

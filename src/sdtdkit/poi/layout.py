@@ -572,7 +572,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
 # ---- crowded rooms ------------------------------------------------------------------------------------------------
 
 # Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these, one in
-# six or seven once rooms are found over solid shelving short of the ceiling (_spaces).
+# five once rooms are found over solid shelving short of the ceiling (_spaces).
 CRAMPED_ROOM = 30        # rooms with at least this many floor cells
 CRAMPED_FILL = (25, 75)  # ... furniture on this share of the floor (above 75 the walker misreads the floor)
 CRAMPED_NARROW = 60      # ... this share of the open floor not part of any 2x2 clear square
@@ -586,38 +586,57 @@ def _spaces(g, y) -> list:
     joined over its one-high furniture instead. A block top reached a step at a time from the floor (a raked tier,
     a step, a platform) is floor at another level, not furniture. Returns [{"y", "x", "z", "floor",
     "_cells"}], furniture cells included in `_cells`."""
+    import furnish
+    from .design import _WalkView
     if y + 1 >= g.sy:
         return []
+    view = _WalkView(g)
 
     def air(x, h, z):                              # room space: not wall or a door; furniture models are in the room
         return (g.inb(x, h, z) and g.inside[z, h, x] and not g.solid(x, h, z)
                 and not g.traits(g.name(*g.parent.get((x, h, z), (x, h, z))))["door"])
     floor = {(x, z) for x in range(g.sx) for z in range(g.sz)
              if g.inside[z, y, x] and air(x, y, z) and g.solid(x, y - 1, z)}
-    high = {(x, z) for x in range(g.sx) for z in range(g.sz) if air(x, y + 2, z)}   # head room over anything
-    top = {(x, z) for x in range(g.sx) for z in range(g.sz) if air(x, y + 3, z)}    # over three-high shelving
-    low = {(x, z) for x in range(g.sx) for z in range(g.sz) if air(x, y + 1, z)} - high   # under a low ceiling
 
-    def joined(a, b_):                             # the same floor, the same air over head height, or the same
-        return (a in floor and b_ in floor or a in high and b_ in high    # low space under a two-high ceiling
-                or a in top and b_ in top or a in low and b_ in low)
+    def ceiling(cells):                            # the usual first solid over the floor: the room's ceiling
+        hs = []
+        for x, z in cells:
+            h = y + 1
+            while h < min(g.sy, y + 7) and air(x, h, z):
+                h += 1
+            hs.append(h)
+        return sorted(hs)[len(hs) // 2]
     out, seen = [], set()
     for start in sorted(floor):
         if start in seen:
             continue
-        region, todo = {start}, [start]
+        own, todo = {start}, [start]               # the floor patch it starts from, for its ceiling
         while todo:
             c = todo.pop()
             for dx, dz in DIRS:
                 o = (c[0] + dx, c[1] + dz)
-                if o not in region and (o in floor or o in high or o in top or o in low) and joined(c, o):
+                if o in floor and o not in own:
+                    own.add(o)
+                    todo.append(o)
+        # the air under that ceiling, over furniture short of it (two- and three-high shelving, one-high shelving in
+        # a room two high), joins floor patches; never the air over the ceiling, which is the storey above
+        heads = range(min(ceiling(own) - 1, y + 3), y, -1)
+
+        def joined(a, b_):
+            return a in floor and b_ in floor or any(air(a[0], h, a[1]) and air(b_[0], h, b_[1]) for h in heads)
+        region, todo = set(own), list(own)
+        while todo:
+            c = todo.pop()
+            for dx, dz in DIRS:
+                o = (c[0] + dx, c[1] + dz)
+                if o not in region and g.inb(o[0], y, o[1]) and joined(c, o):
                     region.add(o)
                     todo.append(o)
         seen |= region
         # floor at other levels: block tops reached a step at a time from the floor (raked tiers, steps, a
         # platform); the rest of what stands solid on the floor is furniture (a shelf top is a jump away)
-        def stands(x, z, h):
-            return air(x, h, z) and air(x, h + 1, z) and g.solid(x, h - 1, z)
+        def stands(x, z, h):                       # as the route walker sees it: a rack on a plinth is no floor
+            return g.inside[z, h, x] and furnish.standable(view, x, h, z)
         reach = {(x, z, y) for x, z in region & floor}
         todo = list(reach)
         while todo:
@@ -687,7 +706,7 @@ def cramped_rooms(g, rooms: list, levels=None) -> tuple[dict, list]:
                                      f"more of the floor, {CRAMPED_NARROW}% or more of what's left is one cell wide and "
                                      f"{CRAMPED_LANES}% or more runs single file between furniture, or between furniture and "
                                      "the wall, so every way through is a squeeze past the next zombie (one vanilla POI in "
-                                     "six or seven has a room like this, counting shelving built from blocks; players call them "
+                                     "five has a room like this, counting shelving built from blocks; players call them "
                                      "claustrophobic). Leave a main aisle "
                                      "two cells wide and a clear cell or two along the walls (a real data hall's cold "
                                      "aisle is 1.2 m and its main aisle wider; store aisles are two carts wide).",
@@ -1092,10 +1111,10 @@ def window_glazing(g) -> tuple[dict, list]:
             run = abs(stops[0][0] - stops[1][0]) + abs(stops[0][1] - stops[1][1]) - 1   # glass cells along the axis
             for ex, ez, k in stops:
                 lx, lz = ex - k * ax, ez - k * az  # the run's last glass: glazing turning a corner closes it too
-                def turns(j):                      # glazing carrying on round the turn, two cells or more, to a jamb
-                    if (lx + j * az, y, lz + j * ax) not in cells or (lx + 2 * j * az, y, lz + 2 * j * ax) not in cells:
+                def turns(j):                      # glazing carrying on round the turn to a jamb
+                    if (lx + j * az, y, lz + j * ax) not in cells:
                         return False
-                    tx, tz = lx + 2 * j * az, lz + 2 * j * ax
+                    tx, tz = lx + j * az, lz + j * ax
                     while (tx, y, tz) in cells:
                         tx, tz = tx + j * az, tz + j * ax
                     return not g.inb(tx, y, tz) or jamb(tx, tz)
