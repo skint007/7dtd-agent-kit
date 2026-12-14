@@ -145,8 +145,10 @@ def windows_and_doors(g) -> tuple[dict, list]:
                     for cx, cz in ((x + dx + k * ax, z + dz + k * az), (x + k * ax, z + k * az)):
                         m = g.name(cx, y - dy, cz)
                         dpar = g.parent.get((cx, y - dy, cz), (cx, y - dy, cz))
-                        same_wall = int(g.rot[dpar[2], dpar[1], dpar[0]]) % 2 == (0 if dz else 1)   # not a partition's door
-                        if g.traits(m)["door"] and "Trim" not in m and same_wall or \
+
+                        def same_wall():           # the door hangs in the sign's wall, not in a partition across it
+                            return g.inb(*dpar) and int(g.rot[dpar[2], dpar[1], dpar[0]]) % 2 == (0 if dz else 1)
+                        if g.traits(m)["door"] and "Trim" not in m and same_wall() or \
                                 (cx, cz) != (x + k * ax, z + k * az) and g.inb(cx, y - dy - 1, cz) \
                                 and g.solid(cx, y - dy + 1, cz) \
                                 and g.passable(cx, y - dy, cz, doors=False) \
@@ -334,8 +336,13 @@ def fences(g) -> tuple[dict, list]:
             post_ahead = deg.get(ahead) == 1 and any("Pole" in g.name(*owner[t]) for t in seg if ahead in t)
             meant = "Pole" in g.name(*owner[s_]) or post_ahead      # a post at either end: an opening straight
             if meant:                                                 # ahead is meant, a line beside it isn't,
-                near = [w for w in near if w != ahead and not (       # nor another run's end post across an
-                    deg.get(w) == 1 and any("Pole" in g.name(*owner[t]) for t in seg if w in t))]   # open corner
+                def across_corner(w):                                 # another run's end post at right angles
+                    t = next((t for t in seg if w in t), None)        # (a driveway left at an outside corner)
+                    if deg.get(w) != 1 or t is None or "Pole" not in g.name(*owner[t]):
+                        return False
+                    u = t[0] if t[1] == w else t[1]
+                    return (w[0] - u[0]) * d[0] + (w[1] - u[1]) * d[1] == 0
+                near = [w for w in near if w != ahead and not across_corner(w)]
             if near or stub:                                          # or pokes a cell or two past a junction
                 loose.add(owner[s_])                                  # stops a post's width from another line
                 continue
@@ -511,8 +518,9 @@ def doors_walked_round(g) -> tuple[dict, list]:
             n = (0, 1) if a == "x" else (1, 0)
 
             def doorway(o):                        # the wall row o cells off holds the opening the door closes, not a
-                return o == 0 or not all(          # blank run of plain wall (a trim, a window, a cupboard is fine)
-                    re.search(r":cube$|^terr", g.name(c[0] + o * n[0], y, c[2] + o * n[1])) for c in grp)
+                return o == 0 or not all(          # blank run of plain wall (a trim, a window, a cupboard, a riser
+                    re.search(r":cube$|^terr", g.name(c[0] + o * n[0], y + h, c[2] + o * n[1]))   # under an opening
+                    for c in grp for h in (0, 1))
             o = next((o for o in (0, -1, 1) if walled(grp, a, o) and doorway(o)), None)
             if o is None:
                 if not any(walled(grp, b_, k, any) for b_ in ("x", "z") for k in (0, -1, 1)):
@@ -547,7 +555,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
                 for dx, dz in DIRS:
                     fall = c[1] - 1                    # off an edge: down to where someone lands (a drop into a yard)
                     while (fall > 0 and free((c[0] + dx, c[1], c[2] + dz)) and free((c[0] + dx, fall, c[2] + dz))
-                           and not stand(c[0] + dx, fall, c[2] + dz, closed)):
+                           and (c[0] + dx, fall, c[2] + dz) not in closed and not stand(c[0] + dx, fall, c[2] + dz, closed)):
                         fall -= 1
                     for dy in (0, 1, -1, fall - c[1]) if drops else (0, 1, -1):
                         o = (c[0] + dx, c[1] + dy, c[2] + dz)
@@ -572,10 +580,11 @@ def doors_walked_round(g) -> tuple[dict, list]:
             return found
         # drops (off a ledge into a yard) only for a locked or switch-opened gate, where any way round counts; and not
         # from the yard out to the lot edge, where a drop is a one-way way out
-        found = search(start, goal, drops=limit is None and not outside)
+        shut_in = bool((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4)   # locked, or opened by a switch
+        found = search(start, goal, drops=(limit is None or shut_in) and not outside)
         if found is None and not outside:          # a drop only works one way: try from the other side too
             other = next((c for c in sorted(goal) if stand(*c, shut)), None)
-            found = search(other, back, drops=limit is None) if other else None
+            found = search(other, back, drops=limit is None or shut_in) if other else None
         if found is not None:
             round_.append((cell, found))
     stats = dict(door_groups=len(groups), doors_in_the_open=len(open_), doors_walked_round=len(round_))

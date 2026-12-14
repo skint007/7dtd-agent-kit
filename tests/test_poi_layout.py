@@ -1198,3 +1198,36 @@ def test_issue_33_fences_and_doors(kit, tmp_path):
     b.put(9, 4, 14, "concreteShapes:cube", 0, paint(2))
     stats, _ = layout.doors_walked_round(_grid(cfg, b, tmp_path, "ledge"))
     assert stats["doors_walked_round"] == 1
+
+
+def test_issue_33_review_round_one(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    # an exit sign over a door at the prefab's far edge: no crash
+    b = _room(Builder, paint, sx=10, sz=10)
+    b.clear(8, 1, 9, 8, 2, 9)
+    b.put(8, 1, 9, "commercialDoorV2Grey", 0)
+    b.put(8, 3, 8, f.EXIT_SIGN, fronts_rot(f, f.EXIT_SIGN, "north"))
+    _checks(cfg, b, tmp_path, "edgesign")
+    # a door hung beside a doorway raised a block (a riser under the opening) is not standing in the open
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(4, 2, 8, 4, 3, 8)                              # the opening, over a one-block riser at y 1
+    b.put(4, 1, 7, "commercialDoorV2Grey", 0)
+    assert "door-in-the-open" not in _checks(cfg, b, tmp_path, "riser")
+    # two fence runs meant to join that miss by a cell, end posts diagonal: still a corner that doesn't join
+    b = _ground(Builder)
+    ex.fence(b, [(2, 2), (10, 2)], 1)
+    ex.fence(b, [(11, 3), (20, 3)], 1)
+    assert "fence-corner" in _checks(cfg, b, tmp_path, "misaligned")
+    # a locked door in a yard wall with steps up beside it and a three-cell drop back down into the yard
+    b = _ground(Builder, 30, 30)
+    for x0, z0, x1, z1 in ((5, 15, 25, 15), (5, 5, 5, 15), (25, 5, 25, 15), (5, 5, 25, 5)):
+        b.fill(x0, 1, z0, x1, 3, z1, "concreteShapes:cube", 0, paint(2))   # the yard's wall, three high
+    b.clear(18, 1, 15, 18, 2, 15)
+    b.put(18, 1, 15, "commercialDoorV2Grey", 0)
+    b.lock(18, 1, 15)
+    for h, x in ((1, 19), (2, 20), (3, 21)):                           # steps up outside, beside the door
+        b.fill(x, 1, 16, x, h, 16, "concreteShapes:cube", 0, paint(2))
+    stats, _ = layout.doors_walked_round(_grid(cfg, b, tmp_path, "lockeddoor"))
+    assert stats["doors_walked_round"] == 1
