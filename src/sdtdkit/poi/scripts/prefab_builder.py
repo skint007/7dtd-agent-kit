@@ -43,6 +43,45 @@ SLEEPER_TARGETS = {1: (8, 3), 2: (15, 3), 3: (23, 4), 4: (42, 5), 5: (110, 7)}
 LARGE_GROUPS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 14}
 
 
+# V3.5 clear POIs by tier: percent of sleeper volumes by how they wake, passive ones left out. "active" rooms
+# only wake on noise or being seen, so a player can sneak up on them; vanilla leans on them less as the tier rises.
+SLEEPER_WAKE_MIX = {1: dict(active=71, attack=21, trigger=6, wander=2), 2: dict(active=57, attack=35, trigger=5, wander=3),
+                    3: dict(active=49, attack=39, trigger=10, wander=2), 4: dict(active=43, attack=38, trigger=16, wander=3),
+                    5: dict(active=36, attack=18, trigger=36, wander=10)}
+
+
+def sleeper_wakes(tier, counts, rng, *, loot_room=-1, triggerable=None):
+    """How each planned room wakes, dealt out to match vanilla's mix for the tier (SLEEPER_WAKE_MIX). counts is
+    sleeper_plan's result. Returns one entry per room: None for a quiet room, "attack" for the loot room, and
+    "active", "attack", "trigger" or "wander" for the rest. "trigger" goes only to rooms in triggerable (indices
+    where the script builds the room with Builder.ambush); with triggerable=None every room may take it. A room
+    that would be "trigger" but isn't triggerable takes "attack". Pass a seeded random.Random."""
+    if tier not in SLEEPER_WAKE_MIX or not counts or not -len(counts) <= loot_room < len(counts):
+        raise ValueError("Use tier 1-5 and choose a loot room in the route")
+    loot_room %= len(counts)
+    rooms = [i for i, n in enumerate(counts) if n and i != loot_room]
+    mix = SLEEPER_WAKE_MIX[tier]
+    # Largest remainder, so a POI lands on the tier's mix instead of drifting with the dice.
+    exact = {k: len(rooms) * v / 100 for k, v in mix.items()}
+    quota = {k: int(v) for k, v in exact.items()}
+    for k in sorted(exact, key=lambda k: (quota[k] - exact[k], k))[:len(rooms) - sum(quota.values())]:
+        quota[k] += 1
+    rng.shuffle(rooms)
+    can = [i for i in rooms if triggerable is None or i in triggerable]
+    out = [None] * len(counts)
+    for i in can[:quota.pop("trigger")]:
+        out[i] = "trigger"
+    rest = [i for i in rooms if out[i] is None]
+    kinds = [k for k in ("attack", "wander") for _ in range(quota[k])]
+    kinds += ["attack"] * (len(rest) - quota["active"] - len(kinds))    # trigger quota the script can't take
+    kinds += ["active"] * (len(rest) - len(kinds))
+    for i, kind in zip(rest, kinds):
+        out[i] = kind
+    if counts[loot_room]:
+        out[loot_room] = "attack"
+    return out
+
+
 def sleeper_plan(tier, capacities, rng, *, loot_room=-1, total=None):
     """Plan maximum spawns for rooms in route order. Capacities are usable normal spawn sites,
     excluding infested extras. Zero means quiet: omit that volume and its markers. Pass a seeded
@@ -414,6 +453,25 @@ class Builder:
         lo = (min(x0, x1), min(y0, y1), min(z0, z1))
         hi = (max(x0, x1), max(y0, y1), max(z0, z1))
         self.trigger_volumes.append((lo, tuple(h - l + 1 for l, h in zip(lo, hi)), tuple(fires)))
+
+    def free_channel(self):
+        """The lowest trigger channel (1-255) nothing in the prefab fires or listens on yet."""
+        used = {c for fires, by, _ in self.triggers.values() for c in (*fires, *by)}
+        used |= {c for _, _, fires in self.trigger_volumes for c in fires}
+        used |= {c for v in self.volumes for c in v.get("triggered_by", ())}
+        channel = next((c for c in range(1, 256) if c not in used), None)
+        assert channel is not None, "all 255 trigger channels are in use"
+        return channel
+
+    def ambush(self, x0, y0, z0, x1, y1, z1, group, smin, smax, entry=None, **kw):
+        """A room whose sleepers don't exist until a player walks in, then spawn out of sight and go for them:
+        a "trigger" sleeper volume fired by a trigger_volume on its own channel (vanilla's usual tier 4-5 room).
+        entry is the trigger box (x0, y0, z0, x1, y1, z1); it defaults to the room's own box. Keep it inside the
+        room, past the door, so the player commits before the room spawns. Returns the channel."""
+        channel = self.free_channel()
+        self.trigger_volume(*(entry or (x0, y0, z0, x1, y1, z1)), fires=(channel,))
+        self.sleeper_volume(x0, y0, z0, x1, y1, z1, group, smin, smax, trigger="trigger", triggered_by=(channel,), **kw)
+        return channel
 
     def sleepers_in(self, v):
         (x0, y0, z0), (sx, sy, sz) = v["start"], v["size"]

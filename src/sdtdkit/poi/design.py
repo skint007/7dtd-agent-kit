@@ -1046,6 +1046,9 @@ def _loot_room(g: _Grid, gates: dict) -> dict | None:
 
 
 SLEEPER_TRIGGER = ("active", "passive", "attack", "trigger", "wander")
+# Share of "active" sleeper volumes among those that spawn anyone (passive left out) in V3.5 clear POIs with at
+# least four: (75th, 90th percentile). Tiers 1-3 reach 100% at the 90th, so only 4 and 5 are checked.
+ACTIVE_SHARE = {4: (0.80, 0.93), 5: (0.75, 0.83)}
 SPILL_LAYERS = 3       # a loot room's sleeper box reaching this many layers past its own floor and ceiling slabs
                        # covers the room above or below (vanilla tier 3-5: 4 of 91 loot rooms)
 
@@ -1621,7 +1624,7 @@ def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, b
 
 def _pacing(tier, props, rooms, loot, volume):
     """Volume limits describe possible encounters. Markers are alternate sites, not extra zombies."""
-    from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS
+    from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS, SLEEPER_WAKE_MIX
     groups = props.get("SleeperVolumeGroup", "").split(",")
     maxima = [int(s) if s.strip().isdigit() else 0 for s in groups[2::3]]
     active = [n for n in maxima if n > 0]
@@ -1645,6 +1648,19 @@ def _pacing(tier, props, rooms, loot, volume):
                                      f"{quiet} of {len(rooms)} indoor rooms have no normal sleeper sites. "
                                      f"Vary the groups and leave some rooms quiet. Use sleeper_plan for tier {tier} "
                                      f"with about {target} spawns across the route."))
+    flags = [int(x, 16) & 7 for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()]
+    wakes = [f for f, n in zip(flags, maxima) if n > 0 and f != 1]
+    sneaky = sum(f == 0 for f in wakes)
+    stats.update(wake_types={SLEEPER_TRIGGER[min(f, 4)]: n for f, n in sorted(Counter(wakes).items())})
+    if tier in ACTIVE_SHARE and len(wakes) >= 4 and sneaky > ACTIVE_SHARE[tier][0] * len(wakes):
+        mix, (p75, p90) = SLEEPER_WAKE_MIX[tier], ACTIVE_SHARE[tier]
+        findings.append(dict(check="sleepers-mostly-active", severity="warn" if sneaky > p90 * len(wakes) else "info",
+                             message=f"{sneaky} of {len(wakes)} sleeper volumes are \"active\": they only wake on noise or "
+                                     "being seen, so a player can walk up to most of them. In vanilla tier "
+                                     f"{tier}, three POIs in four stay at or under {round(100 * p75)}% and nine in ten at or under "
+                                     f"{round(100 * p90)}%. Overall they are {mix['active']}% active, {mix['attack']}% attack, "
+                                     f"{mix['trigger']}% trigger and {mix['wander']}% wander. Deal the types out with "
+                                     "sleeper_wakes and build trigger rooms with Builder.ambush."))
     ordinary = sorted(n for i, n in enumerate(maxima) if i != index and n > 0)
     typical = ordinary[len(ordinary) // 2] if ordinary else 0
     if loot and (not loot["open"] or volume) and (stash is None or stash < peak or stash <= typical):
