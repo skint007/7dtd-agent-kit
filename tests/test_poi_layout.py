@@ -1162,3 +1162,39 @@ def test_big_loot_room_with_an_outside_door(kit, tmp_path):
     loot = design._loot_room(g, {})
     stats, findings = layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
     assert findings and stats["loot_room_reached_past_rooms"] == 0
+
+def test_issue_33_fences_and_doors(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    # two five-wide custom gates whose leaves would overlap: refused before anything is built
+    b = _ground(Builder)
+    with pytest.raises(ValueError):
+        ex.fence(b, [(2, 2), (20, 2)], 1, gates=[(8, 2), (12, 2)], openings=[(x, 2) for x in (6, 7, 9, 10, 11, 13, 14)],
+                 kit=dict(ex.CHAINLINK, gate="chainlinkGateDoubleWide"))
+    assert all(b.is_air(x, 1, 2) for x in range(2, 21))
+    # a driveway left at an outside corner of a yard fence is meant
+    b = _ground(Builder)
+    ex.fence(b, [(2, 2), (12, 2), (12, 12), (2, 12), (2, 2)], 1, openings=[(12, 2)])
+    assert "fence-corner" not in _checks(cfg, b, tmp_path, "cornerdrive")
+    # a door standing in front of a blank wall
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.put(4, 1, 7, "commercialDoorV2Grey", 0)
+    assert (4, 1, 7) in [tuple(c) for c in _checks(cfg, b, tmp_path, "blankwall")["door-in-the-open"]["cells"]]
+    # an exit sign on a blank wall beside a door in a partition at right angles to it
+    b = _room(Builder, paint)
+    b.fill(6, 1, 10, 6, 4, 14, "concreteShapes:cube", 0, paint(2))
+    b.clear(6, 1, 14, 6, 2, 14)
+    b.put(6, 1, 14, "commercialDoorV2Grey", 1)
+    b.put(5, 3, 14, f.EXIT_SIGN, fronts_rot(f, f.EXIT_SIGN, "north"))
+    assert "exit-sign-off-doorway" in _checks(cfg, b, tmp_path, "partitionexit")
+    # a locked yard gate with a way into the yard by a four-cell drop off a ledge
+    b = _ground(Builder, 30, 30)
+    out = ex.fence(b, [(5, 5), (15, 5), (15, 15), (5, 15), (5, 5)], 1, gates=[(10, 5)])
+    b.lock(*out["gates"][0])
+    for h, z in ((1, 19), (2, 18), (3, 17), (4, 16)):                  # steps up outside the north fence
+        b.fill(9, 1, z, 9, h, z, "concreteShapes:cube", 0, paint(2))
+    b.put(9, 4, 15, "concreteShapes:cube", 0, paint(2))                 # a ledge over the fence
+    b.put(9, 4, 14, "concreteShapes:cube", 0, paint(2))
+    stats, _ = layout.doors_walked_round(_grid(cfg, b, tmp_path, "ledge"))
+    assert stats["doors_walked_round"] == 1
