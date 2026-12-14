@@ -255,10 +255,13 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
         else:
             plan.append(((x, y, z), kit["gate"], r))
             gate_parents.append((x, y, z))
-    for pos, name, r in plan:                              # every cell of every piece must be free and in bounds
+    claimed = {}                                           # every cell of every piece must be free, in bounds and
+    for pos, name, r in plan:                              # no other piece's (two wide gates can overlap)
         for c in [pos, *b.other_cells(*pos, name, r)]:
-            if not b.inb(*c) or (c != pos and c in taken) or not b.is_air(*c):
-                raise ValueError(f"{name} at {pos} needs the cell {c}")
+            if not b.inb(*c) or (c != pos and c in taken) or not b.is_air(*c) or c in claimed:
+                raise ValueError(f"{name} at {pos} needs the cell {c}"
+                                 + (f", which {claimed[c][1]} at {claimed[c][0]} takes" if c in claimed else ""))
+            claimed[c] = (pos, name)
     for pos, name, r in plan:
         b.put(*pos, name, r)
     return {"cells": placed, "gates": gate_parents}

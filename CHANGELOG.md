@@ -9,6 +9,16 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.11.4 (2026-12-14)
+
+- `exterior.fence` checks that no two pieces claim one cell before it builds anything, so two wide custom gates
+  that overlap are refused instead of leaving half a fence.
+- `door-walked-round` follows a drop into a yard (a way past a locked gate off a ledge), searching from both sides
+  of the door, and steps up only onto blocks, not onto furniture; a door standing in front of a blank wall is
+  `door-in-the-open`.
+- `fence-corner` passes a driveway left at an outside corner (two posts facing across it); `exit-sign-off-doorway`
+  no longer counts a door in a partition at right angles to the sign's wall.
+
 ## 0.11.3 (2026-12-14)
 
 - `loot-room-from-outside` finds the way in with the fewest steps indoors: a courtyard reached through a short

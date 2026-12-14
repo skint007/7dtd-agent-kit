@@ -1162,3 +1162,80 @@ def test_big_loot_room_with_an_outside_door(kit, tmp_path):
     loot = design._loot_room(g, {})
     stats, findings = layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
     assert findings and stats["loot_room_reached_past_rooms"] == 0
+
+def test_issue_33_fences_and_doors(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    # two five-wide custom gates whose leaves would overlap: refused before anything is built
+    b = _ground(Builder)
+    with pytest.raises(ValueError):
+        ex.fence(b, [(2, 2), (20, 2)], 1, gates=[(8, 2), (12, 2)], openings=[(x, 2) for x in (6, 7, 9, 10, 11, 13, 14)],
+                 kit=dict(ex.CHAINLINK, gate="chainlinkGateDoubleWide"))
+    assert all(b.is_air(x, 1, 2) for x in range(2, 21))
+    # a driveway left at an outside corner of a yard fence is meant
+    b = _ground(Builder)
+    ex.fence(b, [(2, 2), (12, 2), (12, 12), (2, 12), (2, 2)], 1, openings=[(12, 2)])
+    assert "fence-corner" not in _checks(cfg, b, tmp_path, "cornerdrive")
+    # a door standing in front of a blank wall
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.put(4, 1, 7, "commercialDoorV2Grey", 0)
+    assert (4, 1, 7) in [tuple(c) for c in _checks(cfg, b, tmp_path, "blankwall")["door-in-the-open"]["cells"]]
+    # an exit sign on a blank wall beside a door in a partition at right angles to it
+    b = _room(Builder, paint)
+    b.fill(6, 1, 10, 6, 4, 14, "concreteShapes:cube", 0, paint(2))
+    b.clear(6, 1, 14, 6, 2, 14)
+    b.put(6, 1, 14, "commercialDoorV2Grey", 1)
+    b.put(5, 3, 14, f.EXIT_SIGN, fronts_rot(f, f.EXIT_SIGN, "north"))
+    assert "exit-sign-off-doorway" in _checks(cfg, b, tmp_path, "partitionexit")
+    # a locked yard gate with a way into the yard by a four-cell drop off a ledge
+    b = _ground(Builder, 30, 30)
+    out = ex.fence(b, [(5, 5), (15, 5), (15, 15), (5, 15), (5, 5)], 1, gates=[(10, 5)])
+    b.lock(*out["gates"][0])
+    for h, z in ((1, 19), (2, 18), (3, 17), (4, 16)):                  # steps up outside the north fence
+        b.fill(9, 1, z, 9, h, z, "concreteShapes:cube", 0, paint(2))
+    b.put(9, 4, 15, "concreteShapes:cube", 0, paint(2))                 # a ledge over the fence
+    b.put(9, 4, 14, "concreteShapes:cube", 0, paint(2))
+    stats, _ = layout.doors_walked_round(_grid(cfg, b, tmp_path, "ledge"))
+    assert stats["doors_walked_round"] == 1
+
+
+def test_issue_33_review_round_one(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    # an exit sign over a door at the prefab's far edge: no crash
+    b = _room(Builder, paint, sx=10, sz=10)
+    b.clear(8, 1, 9, 8, 2, 9)
+    b.put(8, 1, 9, "commercialDoorV2Grey", 0)
+    b.put(8, 3, 8, f.EXIT_SIGN, fronts_rot(f, f.EXIT_SIGN, "north"))
+    _checks(cfg, b, tmp_path, "edgesign")
+    # a door hung beside a doorway raised a block (a riser under the opening) is not standing in the open
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(4, 2, 8, 4, 3, 8)                              # the opening, over a one-block riser at y 1
+    b.put(4, 1, 7, "commercialDoorV2Grey", 0)
+    assert "door-in-the-open" not in _checks(cfg, b, tmp_path, "riser")
+    # two fence runs meant to join that miss by a cell, end posts diagonal: still a corner that doesn't join
+    b = _ground(Builder)
+    ex.fence(b, [(2, 2), (10, 2)], 1)
+    ex.fence(b, [(11, 3), (20, 3)], 1)
+    assert "fence-corner" in _checks(cfg, b, tmp_path, "misaligned")
+    # a locked door in a yard wall with steps up beside it and a three-cell drop back down into the yard
+    b = _ground(Builder, 30, 30)
+    for x0, z0, x1, z1 in ((5, 15, 25, 15), (5, 5, 5, 15), (25, 5, 25, 15), (5, 5, 25, 5)):
+        b.fill(x0, 1, z0, x1, 3, z1, "concreteShapes:cube", 0, paint(2))   # the yard's wall, three high
+    b.clear(18, 1, 15, 18, 2, 15)
+    b.put(18, 1, 15, "commercialDoorV2Grey", 0)
+    b.lock(18, 1, 15)
+    for h, x in ((1, 19), (2, 20), (3, 21)):                           # steps up outside, beside the door
+        b.fill(x, 1, 16, x, h, 16, "concreteShapes:cube", 0, paint(2))
+    stats, _ = layout.doors_walked_round(_grid(cfg, b, tmp_path, "lockeddoor"))
+    assert stats["doors_walked_round"] == 1
+
+
+def test_rollup_fake_front_is_not_in_the_open(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 5, 8, "concreteShapes:cube", 0, paint(2))
+    b.put(6, 1, 7, "rollUpDoor3x3Grey", 0)                 # a fake loading-bay front against the solid wall
+    assert "door-in-the-open" not in _checks(cfg, b, tmp_path, "fakebay")
