@@ -290,8 +290,8 @@ def mod_bundle(path):
 
 def entity_model(model, mod=None):
     """-> [(material key, verts in model space, uvs, triangles)]. mod: (bundle file, prefab name) for a mod's model."""
-    if model in _entities:
-        return _entities[model]
+    if (model, mod) in _entities:         # one Model string names a different bundle in each mod
+        return _entities[model, mod]
     out = []
     if mod:
         objs = mod_bundle(mod[0]).get(mod[1].lower()) if os.path.isfile(mod[0]) else None
@@ -343,7 +343,7 @@ def entity_model(model, mod=None):
         walk(root, np.eye(4))       # the game resets the root's own position, rotation and scale
     else:
         print("  no model for", model)
-    _entities[model] = out
+    _entities[model, mod] = out
     return out
 
 

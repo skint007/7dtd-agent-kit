@@ -79,3 +79,34 @@ def test_prefab_in_a_mod_brings_its_blocks(mod, monkeypatch):
     assert find(cfg, str(pois / "test_poi")) == pois / "test_poi"
     assert str(folder) in os.environ["SDTDKIT_MODS"].split(os.pathsep)
     assert _gamedata(cfg).exists("testPropSlot")
+
+
+def test_mod_blocks_review_round_one(mod, tmp_path):
+    cfg, folder = mod
+    from gamedata import GameData
+    import fronts
+    from sdtdkit.poi.analyze import find, lint
+    # blocks in a file the patch includes; a child of another mod's block draws from that mod's bundle
+    (folder / "Config" / "blocks.xml").write_text(MOD_BLOCKS.replace("</configs>", '<include filename="more.xml"/></configs>'))
+    (folder / "Config" / "more.xml").write_text('<configs><append xpath="/blocks"><block name="testPropMore">'
+                                                '<property name="Model" value="#@modfolder:/Resources/More.unity3d?'
+                                                'assets/more/testMore.prefab"/></block></append></configs>')
+    addon = tmp_path / "addon"
+    (addon / "Config").mkdir(parents=True)
+    (addon / "Config" / "blocks.xml").write_text('<configs><append xpath="/blocks"><block name="testPropChild">'
+                                                 '<property name="Extends" value="testPropSlot"/></block></append></configs>')
+    g = GameData(mods=[str(folder), str(addon)])
+    assert g.mod_model("testPropMore") == (str(folder / "Resources/More.unity3d"), "testMore")
+    assert g.mod_model("testPropChild") == (str(folder / "Resources/TestProps.unity3d"), "testSlot")
+    # a prefab outside any mod, opened after one inside it, doesn't keep the mod; `..` in the path doesn't count
+    pois = folder / "Prefabs" / "POIs"
+    pois.mkdir(parents=True)
+    (pois / "test_poi.tts").write_bytes(b"")
+    (tmp_path / "plain.tts").write_bytes(b"")
+    assert fronts.info("testPropSlot") is None                          # vanilla only, so far
+    find(cfg, str(pois / "test_poi"))
+    assert fronts.info("testPropSlot")["front"] == "north"              # fronts reads the mod in use
+    find(cfg, str(folder / ".." / "plain"))
+    assert os.environ["SDTDKIT_MODS"] == ""
+    lint(cfg, str(folder))                                               # linting the mod folder brings its blocks
+    assert str(folder) in os.environ["SDTDKIT_MODS"].split(os.pathsep)

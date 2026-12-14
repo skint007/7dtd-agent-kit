@@ -12,6 +12,18 @@ def mod_dirs():
     return [p for p in os.environ.get("SDTDKIT_MODS", "").split(os.pathsep) if p and os.path.isdir(p)]
 
 
+def _patch_blocks(path, depth=0):
+    """The <block> elements in a mod's patch file and the files it pulls in with <include filename=...> (relative
+    to the including file, as the game reads them)."""
+    for el in ET.parse(path).getroot().iter():
+        if el.tag == "block":
+            yield el
+        elif el.tag == "include" and el.get("filename") and depth < 8:
+            inc = os.path.join(os.path.dirname(path), el.get("filename"))
+            if os.path.isfile(inc):
+                yield from _patch_blocks(inc, depth + 1)
+
+
 class GameData:
     def __init__(self, game=GAME, mods=None):
         self.blocks = {b.get("name"): b for b in ET.parse(f"{game}/Data/Config/blocks.xml").getroot().iter("block")}
@@ -22,7 +34,7 @@ class GameData:
             if not os.path.isfile(path):
                 continue
             # A mod's blocks.xml is a patch file: new blocks sit inside <append> (or <insertAfter> ...) nodes.
-            for b in ET.parse(path).getroot().iter("block"):
+            for b in _patch_blocks(path):
                 name = b.get("name")
                 if name and name not in self.blocks:
                     self.blocks[name] = b
@@ -69,8 +81,16 @@ class GameData:
         """(bundle file, prefab name) for a mod block whose Model is "#@modfolder:Resources/X.unity3d?prefab",
         or None for vanilla models."""
         model = self.props(name).get("Model") or ""
-        mod = self.mod_of.get(name)
+        n, seen = name, set()                      # @modfolder is the mod of the block that sets Model, not a child's
+        while n and n not in seen and n in self.blocks:
+            seen.add(n)
+            own = {p.get("name"): p.get("value") for p in self.blocks[n].findall("property")}
+            if "Model" in own:
+                break
+            n = own.get("Extends")
+        mod = self.mod_of.get(n)
         if mod is None or MODFOLDER not in model or "?" not in model:
             return None
         path, prefab = model.split(MODFOLDER, 1)[1].split("?", 1)
-        return os.path.join(mod, path), prefab
+        # the game drops leading slashes after the mod folder; a prefab may be named by its asset path
+        return os.path.join(mod, path.lstrip("/\\")), os.path.splitext(os.path.basename(prefab))[0]
