@@ -593,7 +593,7 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
   gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door).
 - **Leave room to move.** Furniture from wall to wall with one-cell lanes between rows and along the walls is
   `cramped-room` (furniture on 25-75% of the floor, 60% of the rest one cell wide, half of it single-file lanes;
-  one vanilla POI in five or six has such a room, counting block shelving). Keep a two-wide main aisle and two-wide walkways along walls; fewer
+  one vanilla POI in five has such a room, counting block shelving). Keep a two-wide main aisle and two-wide walkways along walls; fewer
   racks or shelves in wider rows.
 - **The route is the way in.** `loot-room-from-outside` walks from the edge of the lot with locked doors shut, a
   switch- or key-opened door open only once its control can be reached without entering the loot room, and
@@ -603,7 +603,7 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
 - **Footprints are lot sizes.** A town POI must be exactly 25x25, 42x42, 60x60 or 100x100 or world generation
   never places it (`poi lint`); grow the lot round the building and finish the strip as part of the lot.
 - **Keep a door's way clear.** The cell straight in front of and behind every door stays empty to head height:
-  a candle, lamp or TV there hangs on the door itself (`prop-hung-on-door`, which no vanilla POI does) and furniture
+  a candle, lamp or TV there hangs on the door itself (`prop-hung-on-door`, 2 of 487 vanilla POIs) and furniture
   there is walked into (`furniture-at-door`). Vanilla stands a bed or a washer against a door it wants unused in
   a third of its POIs; if that's the point, lock the door. `face`, `back_to` and `hang` refuse the cell.
 - **Two doors side by side are a double door.** A row of single doors reads as separate doors with no frame
@@ -623,9 +623,11 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
 - **A bathroom needs floor.** Tub, toilet and sink filling the room wall to wall with the door opening onto a
   fixture is `bathroom-no-floor`. Make it at least 2x3 with full-thickness walls: the tub along one wall, the toilet
   and sink at either end, the cell inside the door clear. Half-thick partitions that meet at a corner leave gaps.
-- **Shelving built from blocks is furniture.** Half-cube shelves two high read as walls to the room finder;
-  `cramped-room` now counts solid blocks that stop short of the ceiling as furniture, so a library or a stock
-  room packed with block shelving is caught like one packed with racks.
+- **Shelving built from blocks is furniture.** `cramped-room` finds rooms by their floor and by the air over
+  head height, so solid blocks short of the ceiling (half-cube shelves, crates, one-high shelving in a low room)
+  count as furniture and a library or stock room packed with block shelving is caught like one packed with racks.
+  Raked tiers, steps and platforms reached a step at a time are floor; auditorium seating is left to the seating
+  checks.
 
 ## Paint direction
 

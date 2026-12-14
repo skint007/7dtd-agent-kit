@@ -450,7 +450,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
         return (g.inb(x, y, z) and (x, y, z) not in closed and (x, y + 1, z) not in closed
                 and free((x, y, z)) and free((x, y + 1, z)) and (x, y - 1, z) not in thin
                 and ((x, y + 1, z) in thin or not furnish.flat_on_floor(view, x, y + 1, z))
-                and kind((x, y - 1, z)) not in ("free", "door"))
+                and (kind((x, y, z)) == "catwalk" or kind((x, y - 1, z)) not in ("free", "door")))   # a plate walkway
 
     panels = fence_panels(g)
 
@@ -572,59 +572,112 @@ def doors_walked_round(g) -> tuple[dict, list]:
 # ---- crowded rooms ------------------------------------------------------------------------------------------------
 
 # Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these, one in
-# five or six once solid shelving short of the ceiling counts as furniture (_solid_furniture).
+# five once rooms are found over solid shelving short of the ceiling (_spaces).
 CRAMPED_ROOM = 30        # rooms with at least this many floor cells
 CRAMPED_FILL = (25, 75)  # ... furniture on this share of the floor (above 75 the walker misreads the floor)
 CRAMPED_NARROW = 60      # ... this share of the open floor not part of any 2x2 clear square
 CRAMPED_LANES = 50       # ... and this share a one-cell lane with furniture on at least one side
 
 
-def _solid_furniture(g, r) -> set:
-    """Floor cells of room `r` taken by solid blocks that stop short of the ceiling (shelving built from half
-    cubes, a counter, a run of crates): room design splits floor areas at solid blocks, so these read as walls.
-    Found by flooding the air two and three cells over the floor (over two- and three-high shelving) from the
-    room's floor, inside its outline plus a cell."""
-    y = r["y"]
-    x0, x1 = r["x"][0] - 1, r["x"][1] + 1
-    z0, z1 = r["z"][0] - 1, r["z"][1] + 1
-    floor = set(r["_cells"])
-    out = set()
-    for head in (y + 2, y + 3):
-        if head >= g.sy:
-            break
-        seen = {(x, z) for x, z in floor if g.passable(x, head, z, doors=False)}
-        todo = list(seen)
+def _spaces(g, y) -> list:
+    """The rooms at floor level y as a player sees them: the air over head height joins floor cells that solid
+    furniture short of the ceiling (block shelving, counters, crates) splits apart, so a room packed with block
+    shelving is one room with narrow aisles, not a scatter of small floor patches. A room only two cells high is
+    joined over its one-high furniture instead. A block top reached a step at a time from the floor (a raked tier,
+    a step, a platform) is floor at another level, not furniture. Returns [{"y", "x", "z", "floor",
+    "_cells"}], furniture cells included in `_cells`."""
+    import furnish
+    from .design import _WalkView
+    if y + 1 >= g.sy:
+        return []
+    view = _WalkView(g)
+
+    def air(x, h, z):                              # room space: not wall or a door; furniture models are in the room
+        return (g.inb(x, h, z) and g.inside[z, h, x] and not g.solid(x, h, z)
+                and not g.traits(g.name(*g.parent.get((x, h, z), (x, h, z))))["door"])
+    floor = {(x, z) for x in range(g.sx) for z in range(g.sz)
+             if g.inside[z, y, x] and air(x, y, z) and g.solid(x, y - 1, z)}
+
+    def ceiling(cells):                            # the usual first solid over the floor: the room's ceiling
+        hs = []
+        for x, z in cells:
+            h = y + 1
+            while h < min(g.sy, y + 7) and air(x, h, z):
+                h += 1
+            hs.append(h)
+        return sorted(hs)[len(hs) // 2]
+    out, seen = [], set()
+    for start in sorted(floor):
+        if start in seen:
+            continue
+        own, todo = {start}, [start]               # the floor patch it starts from, for its ceiling
         while todo:
-            x, z = todo.pop()
+            c = todo.pop()
             for dx, dz in DIRS:
-                o = (x + dx, z + dz)
-                if (o not in seen and x0 <= o[0] <= x1 and z0 <= o[1] <= z1 and g.inb(o[0], head, o[1])
-                        and g.inside[o[1], head, o[0]] and g.passable(o[0], head, o[1], doors=False)):
-                    seen.add(o)
+                o = (c[0] + dx, c[1] + dz)
+                if o in floor and o not in own:
+                    own.add(o)
                     todo.append(o)
-        out |= {(x, z) for x, z in seen - floor
-                if all(g.solid(x, h, z) and not g.traits(g.name(x, h, z))["door"] for h in range(y, head - 1))
-                and g.solid(x, y - 1, z)}
+        # the air under that ceiling, over furniture short of it (two- and three-high shelving, one-high shelving in
+        # a room two high), joins floor patches; never the air over the ceiling, which is the storey above
+        heads = range(min(ceiling(own) - 1, y + 3), y, -1)
+
+        def joined(a, b_):
+            return a in floor and b_ in floor or any(air(a[0], h, a[1]) and air(b_[0], h, b_[1]) for h in heads)
+        region, todo = set(own), list(own)
+        while todo:
+            c = todo.pop()
+            for dx, dz in DIRS:
+                o = (c[0] + dx, c[1] + dz)
+                if o not in region and g.inb(o[0], y, o[1]) and joined(c, o):
+                    region.add(o)
+                    todo.append(o)
+        seen |= region
+        # floor at other levels: block tops reached a step at a time from the floor (raked tiers, steps, a
+        # platform); the rest of what stands solid on the floor is furniture (a shelf top is a jump away)
+        def stands(x, z, h):                       # as the route walker sees it: a rack on a plinth is no floor
+            return g.inb(x, h + 1, z) and g.inside[z, h, x] and furnish.standable(view, x, h, z)
+        reach = {(x, z, y) for x, z in region & floor}
+        todo = list(reach)
+        while todo:
+            x, z, h = todo.pop()
+            for dx, dz in DIRS:
+                for h2 in (h - 1, h, h + 1):
+                    o = (x + dx, z + dz, h2)
+                    if (o not in reach and (o[0], o[1]) in region and y <= h2 <= y + 3
+                            and stands(o[0], o[1], h2)):
+                        reach.add(o)
+                        todo.append(o)
+        raised = {(x, z) for x, z, h in reach if h > y}
+        cells = {c for c in region if c in floor or g.solid(c[0], y, c[1]) and g.solid(c[0], y - 1, c[1])
+                 and not g.traits(g.name(c[0], y, c[1]))["door"] and c not in raised}
+        if not cells & floor:
+            continue
+        xs, zs = [c[0] for c in cells], [c[1] for c in cells]
+        out.append(dict(y=y, x=(min(xs), max(xs)), z=(min(zs), max(zs)), floor=len(cells & floor), _cells=cells))
     return out
 
 
-def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
-    """Rooms filled so full that every way through is one cell wide (racks or shelves from wall to wall)."""
+def cramped_rooms(g, rooms: list, levels=None) -> tuple[dict, list]:
+    """Rooms filled so full that every way through is one cell wide (racks or shelves from wall to wall). Rooms are
+    found by `_spaces` at each floor level of `rooms` and `levels` (design's floor levels, so a floor that shelving
+    cuts into aisles too small to be rooms is scanned too); it keeps block shelving inside the room it fills."""
     import furnish
     from .design import _WalkView
     view = _WalkView(g)
     out = []
-    for r in rooms:
-        cells, y = r.get("_cells"), r["y"]
-        if not cells:
-            continue
-        cells = set(cells) | _solid_furniture(g, r)
+    levels = sorted(set(levels or ()) | {r["y"] for r in rooms})   # a floor split into small aisles has no room
+    for r in (sp for y in levels for sp in _spaces(g, y)):
+        cells, y = r["_cells"], r["y"]
         if len(cells) < CRAMPED_ROOM or min(r["x"][1] - r["x"][0], r["z"][1] - r["z"][0]) < 3:
             continue
         # as the route walker sees it (design's passable lets a player through props the game doesn't, server racks)
         open_ = {(x, z) for x, z in cells if furnish.standable(view, x, y, z)}
         if not open_:
             continue
+        seats = sum(g.name(*g.parent.get((x, y, z), (x, y, z))).startswith("theaterSeat") for x, z in cells - open_)
+        if seats * 2 >= len(cells - open_):
+            continue                               # an auditorium: rows of seats with legroom are how it's meant
         wide = set()
         for x, z in open_:
             if {(x + 1, z), (x, z + 1), (x + 1, z + 1)} <= open_:
@@ -653,7 +706,7 @@ def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
                                      f"more of the floor, {CRAMPED_NARROW}% or more of what's left is one cell wide and "
                                      f"{CRAMPED_LANES}% or more runs single file between furniture, or between furniture and "
                                      "the wall, so every way through is a squeeze past the next zombie (one vanilla POI in "
-                                     "five or six has a room like this, counting shelving built from blocks; players call them "
+                                     "five has a room like this, counting shelving built from blocks; players call them "
                                      "claustrophobic). Leave a main aisle "
                                      "two cells wide and a clear cell or two along the walls (a real data hall's cold "
                                      "aisle is 1.2 m and its main aisle wider; store aisles are two carts wide).",
@@ -685,7 +738,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         x, y, z = c
         up = (x, y + 1, z)
         return (kind(c) in walkable and kind(up) in walkable and (up in thin or not furnish.flat_on_floor(view, *up))
-                and kind((x, y - 1, z)) not in ("free", "door"))
+                and (kind(c) == "catwalk" or kind((x, y - 1, z)) not in ("free", "door")))
     locked = []
     for z, y, x in g.np.argwhere(g.type != 0):
         c = (int(x), int(y), int(z))
@@ -702,7 +755,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             # fence top, a car roof or a pilaster), not behind a fence panel on the lot line, not a shut door
             for y in range(max(1, -g.yoffset), g.sy - 1):       # not under the world's ground (YOffset)
                 c = (x, y, z)
-                if g.inside[z, y, x] or not stand(c) or kind((x, y - 1, z)) not in ("floor", "block") or c in shut_cells:
+                if (g.inside[z, y, x] or not stand(c) or c in shut_cells
+                        or kind(c) != "catwalk" and kind((x, y - 1, z)) not in ("floor", "block")):   # or a plate bridge
                     continue
                 if y > max(1, -g.yoffset) + 1 and not g.name(x, y - 1, z).startswith("terr"):
                     break                          # a roof or a wall top reaching the lot line, not the ground
@@ -798,7 +852,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
 GLASS_CUBE = re.compile(r"(?i)^glass.*block$")     # shop-front glass cubes: one flat sheet per cell, no frame
 FIXTURE = re.compile(r"(?i)^(cnt|deco)?(toilet(?!Paper)|bathTub|clawFoot|shower(?!Head|Handle)|urinal)|^(utility|pedestal|wallMount|"
                      r"counterMounted|bathroom)\w*Sink|^sinkBathroom")
-BATH_SEED = re.compile(r"(?i)^(cnt|deco)?(toilet(?!Paper)|bathTub|clawFoot)")
+BATH_SEED = re.compile(r"(?i)^(cnt|deco)?(toilet(?!Paper)|bathTub|clawFoot|urinal)")
 GLASS_CUBES = 6        # glass-cube window cells before it's a glazing choice, not a pane or two
 BATH_FIXTURES = 3      # fixture cells (a tub takes two) in a bathroom with no floor: vanilla 19 of 487 POIs
 BATH_REACH = 30        # a space round a toilet or tub this big (floor cells, fixtures counted) is a room, not a bathroom
@@ -883,8 +937,9 @@ def doors_and_their_ways(g) -> tuple[dict, list]:
             return bool(re.search(r"rollUp|garage", g.name(*g.parent.get(c, c)), re.I))
         for c in grp:
             locked = shut_off(c)
+            tall = max(o[1] for o in _cells_of(g, g.parent.get(c, c))) - c[1] + 1   # a roll-up door is three high
             for k in (1, -1):
-                for dy in (0, 1):
+                for dy in range(max(2, tall)):
                     o = (c[0] + k * nx, c[1] + dy, c[2] + k * nz)
                     if not g.inb(*o):
                         continue
@@ -895,7 +950,7 @@ def doors_and_their_ways(g) -> tuple[dict, list]:
                     back = _hung_on(g, par, m)
                     if back is not None and (o[0] + STEP[back][0], o[1], o[2] + STEP[back][1]) in door_cells:
                         hung.setdefault(par, m)
-                    elif not stall and not locked and not freight(c) and _furniture_in_way(g, m):
+                    elif dy < 2 and not stall and not locked and not freight(c) and _furniture_in_way(g, m):
                         in_way.setdefault(par, m)
     stats = dict(single_doors_side_by_side=len(pairs), props_hung_on_doors=len(hung), furniture_at_doors=len(in_way))
     findings = []
@@ -1035,14 +1090,36 @@ def window_glazing(g) -> tuple[dict, list]:
         if ((not g.inb(x, y + 1, z) or g.passable(x, y + 1, z, doors=False))
                 and all(closed((x + dx, y, z + dz)) for dx, dz in DIRS)):
             return False
+        top = y
+        while (x, top + 1, z) in cells:
+            top += 1
+
+        def jamb(ex, ez):                          # wall (or a door) from the glass's row to over its top, as an
+            for h in range(y, top + 2):            # opening's side is; a display case's upright stops at the glass
+                if not g.inb(ex, h, ez):
+                    continue
+                if (ex, h, ez) in cells or not (g.solid(ex, h, ez) or g.traits(g.name(ex, h, ez))["door"]):
+                    return False
+            return True
         for ax, az in ((1, 0), (0, 1)):
-            ends = []
+            ends, stops = [], []
             for k in (1, -1):
-                x, z = c[0] + k * ax, c[2] + k * az
-                while (x, c[1], z) in cells:
-                    x, z = x + k * ax, z + k * az
-                ends.append(not g.inb(x, c[1], z) or (g.solid(x, c[1], z) or g.traits(g.name(x, c[1], z))["door"])
-                            and (x, c[1], z) not in cells)
+                ex, ez = x + k * ax, z + k * az
+                while (ex, y, ez) in cells:
+                    ex, ez = ex + k * ax, ez + k * az
+                stops.append((ex, ez, k))
+            run = abs(stops[0][0] - stops[1][0]) + abs(stops[0][1] - stops[1][1]) - 1   # glass cells along the axis
+            for ex, ez, k in stops:
+                lx, lz = ex - k * ax, ez - k * az  # the run's last glass: glazing turning a corner closes it too
+                def turns(j):                      # glazing carrying on round the turn to a jamb
+                    if (lx + j * az, y, lz + j * ax) not in cells:
+                        return False
+                    tx, tz = lx + j * az, lz + j * ax
+                    while (tx, y, tz) in cells:
+                        tx, tz = tx + j * az, tz + j * ax
+                    return not g.inb(tx, y, tz) or jamb(tx, tz)
+                corner = run >= 2 and (turns(1) or turns(-1))
+                ends.append(not g.inb(ex, y, ez) or jamb(ex, ez) or corner)
             if all(ends):
                 return True
         return False
