@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from sdtdkit import config
-from sdtdkit.poi.analyze import lot_size_problem
+from sdtdkit.poi.analyze import lot_size_problem, lot_tag_problem
 
 
 def _cfg():
@@ -70,6 +70,9 @@ def test_lot_sizes():
     assert lot_size_problem("rural", 40, 42) is None                 # rural lots take custom sizes
     assert lot_size_problem("wilderness", 37, 51) is None
     assert lot_size_problem("rural, countrytown", 40, 42)[0] == "warn"
+    assert lot_tag_problem("countrytown")[0] == "error"
+    assert lot_tag_problem("rural, countrytown")[0] == "warn"
+    assert lot_tag_problem("countrytown, nodiagonal") is None and lot_tag_problem("commercial") is None
 
 
 def test_props_and_hangings_by_windows_doors_and_clocks(kit, tmp_path):

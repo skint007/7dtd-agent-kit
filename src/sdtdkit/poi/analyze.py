@@ -317,6 +317,20 @@ LOT_SIZES = (25, 42, 60, 100)
 TOWN_DISTRICTS = {"commercial", "industrial", "residential", "downtown", "countrytown", "countryresidential", "oldwest"}
 
 
+def lot_tag_problem(tags: str) -> tuple[str, str] | None:
+    """Country-town street tiles tag every lot "nodiagonal" or "diagonal" (v3.5: 26 and 11 lots), and a lot with
+    tags only takes a prefab carrying one of them, so a countrytown POI without either never lands in one."""
+    t = {x.strip().lower() for x in tags.split(",") if x.strip()}
+    if "countrytown" not in t or t & {"nodiagonal", "diagonal"}:
+        return None
+    other = sorted(t & (TOWN_DISTRICTS | {"rural", "wilderness"}) - {"countrytown"})
+    msg = ("Tags has countrytown but neither nodiagonal nor diagonal: every country-town lot is tagged one or the "
+           "other and only takes a prefab with that tag (vanilla tags its country-town POIs \"countrytown, "
+           "nodiagonal\"), so it never spawns in a country town. Add nodiagonal (an untagged lot elsewhere still "
+           "takes it).")
+    return ("warn" if other else "error"), msg
+
+
 def lot_size_problem(tags: str, sx: int, sz: int) -> tuple[str, str] | None:
     """('error' | 'warn', message) when the footprint keeps a POI out of the town lots its Tags ask for."""
     t = {x.strip().lower() for x in tags.split(",") if x.strip()}
@@ -381,8 +395,9 @@ def lint(cfg: Config, path: str) -> dict:
             sx, sy, sz = (int(s) for s in props.get("PrefabSize", "").split(","))
             if max(sx, sz) > 150:
                 warnings.append(f"{name}: {sx}x{sz} is wider than 150; world generation refuses prefabs that large in most tiles.")
-            if msg := lot_size_problem(props.get("Tags", ""), sx, sz):
-                (errors if msg[0] == "error" else warnings).append(f"{name}: {msg[1]}")
+            for msg in (lot_size_problem(props.get("Tags", ""), sx, sz), lot_tag_problem(props.get("Tags", ""))):
+                if msg:
+                    (errors if msg[0] == "error" else warnings).append(f"{name}: {msg[1]}")
             from .scripts.tts import Prefab
             pf = Prefab(str(b.with_name(name + ".tts")))
             if (pf.sx, pf.sy, pf.sz) != (sx, sy, sz):

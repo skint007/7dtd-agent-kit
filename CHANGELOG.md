@@ -12,7 +12,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 ## 0.10.0 (2026-12-13)
 
 - `poi lint` errors on a town POI whose footprint isn't exactly 25x25, 42x42, 60x60 or 100x100: world
-  generation only fills town lots with prefabs their exact size, so such a POI never spawns.
+  generation only fills town lots with prefabs their exact size, so such a POI never spawns. It also flags a
+  countrytown POI without `nodiagonal`: every country-town lot asks for that tag or `diagonal`.
 - `poi design` checks what a player walking a finished POI notices: props in front of windows, TVs and
   pictures over doors, clocks hung low, exit signs off a doorway, chain-link fences doubled, with corners that
   don't join or with gaps, doors with no wall beside them or a way round them, rooms filled wall to wall, and a
