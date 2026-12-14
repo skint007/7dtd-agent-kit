@@ -247,13 +247,21 @@ def exit_sign(b, door, side, name=EXIT_SIGN):
         if cy != top:
             continue
         sx, sy, sz = cx + dx, top + 1, cz + dz
-        if b.inb(sx, sy, sz) and b.is_air(sx, sy, sz) and closes(b, cx, sy, cz, side):
-            b.put(sx, sy, sz, name, fronts.rot_back_to(name, OPPOSITE[side]))
+        rot = fronts.rot_back_to(name, OPPOSITE[side])
+        try:
+            sign = covered_cells(b, sx, sy, sz, name, rot)
+        except ValueError:
+            continue
+        if all(b.inb(*c) and b.is_air(*c) and closes(b, c[0] - dx, c[1], c[2] - dz, side) for c in sign):
+            b.put(sx, sy, sz, name, rot)
             return True
     return False
 
 
-VIEW_OK = ("curtain", "blind", "plant", "vine", "cobweb", "spiderWeb", "light", "recessedLight", "sign")
+# what may stand at a window (as design's layout check lets it): curtains and blinds, plants, a sink under it, signs
+VIEW_OK = ("curtain", "blind", "plant", "vine", "tree", "mushroom", "cobweb", "spiderWeb", "light", "recessedLight", "sign",
+           "sink", "shower", "tarp", "rollUp", "chainlink", "bandit", "questGenerator", "trapWindow", "sleeper",
+           "infestedSleeper", "cntQuest")
 
 
 def is_window(name):

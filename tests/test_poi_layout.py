@@ -329,3 +329,22 @@ def test_review_round_two_cases(kit, tmp_path):
     found = _checks(cfg, b, tmp_path, "partition")
     assert "prop-in-front-of-window" in found
     assert len(found["exit-sign-off-doorway"]["cells"]) == 2
+
+
+def test_review_round_three_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    # a one-cell opening between posts is meant
+    b = _ground(Builder)
+    ex.fence(b, [(2, 5), (12, 5)], 1, openings=[(6, 5)])
+    found = _checks(cfg, b, tmp_path, "gap1")
+    assert "fence-corner" not in found and "fence-gap" not in found
+    # a hanging exit light over an open doorway
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(7, 1, 8, 7, 2, 8)
+    b.put(7, 3, 9, "signExitLight", 0)
+    assert "exit-sign-off-doorway" not in _checks(cfg, b, tmp_path, "light")
+    # a sink may go under a shop window
+    b = _room(Builder, paint)
+    b.put(5, 1, 0, "glassBusinessBlock", 0)
+    f.back_to(b, 5, 1, 1, "sinkKitchen", "south")

@@ -95,8 +95,16 @@ def windows_and_doors(g) -> tuple[dict, list]:
         elif n.startswith("signExit") and (x, y, z) not in g.parent and (
                 int(g.rot[z, y, x]) >= 4 or not fronts.back_at(n, int(g.rot[z, y, x]))):
             exits += 1                             # hung from the ceiling or no known front: a door close below
-            if not any(g.traits(m := g.name(x + i, y - dy, z + j))["door"] and "Trim" not in m
-                       for i in (-1, 0, 1) for j in (-1, 0, 1) for dy in range(1, EXIT_REACH + 2)):
+            def doorway(c):                        # a door, or a two-high opening with wall either side
+                m = g.name(*c)
+                if g.traits(m)["door"] and "Trim" not in m:
+                    return True
+                below = (c[0], c[1] - 1, c[2])
+                return (g.inb(*below) and g.passable(*c, doors=False) and g.passable(*below, doors=False)
+                        and not g.solid(*below) and any(g.solid(c[0] + a, c[1], c[2] + e) and g.solid(c[0] - a, c[1], c[2] - e)
+                                                        for a, e in ((1, 0), (0, 1))))
+            if not any(doorway((x + i, y - dy, z + j)) for i in (-1, 0, 1) for j in (-1, 0, 1)
+                       for dy in range(1, EXIT_REACH + 2)):
                 stray_exits.append((x, y, z))
         elif n.startswith("signExit") and (back := fronts.back_at(n, int(g.rot[z, y, x]))):
             exits += 1
@@ -286,6 +294,8 @@ def fences(g) -> tuple[dict, list]:
             back = (other[0] - d[0], other[1] - d[1])
             stub = deg.get(other, 0) >= 3 or tuple(sorted((other, back))) in seg and deg.get(back, 0) >= 3
             near = [w for w in deg if w != v and w != other and max(abs(w[0] - v[0]), abs(w[1] - v[1])) == 1]
+            if "Pole" in g.name(*owner[s_]):                          # a post at the end: an opening straight ahead
+                near = [w for w in near if w != (v[0] + d[0], v[1] + d[1])]   # is meant, a line beside it isn't
             if near or stub:                                          # or pokes a cell or two past a junction
                 loose.add(owner[s_])                                  # stops a post's width from another line
                 continue
@@ -614,7 +624,6 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         opened = {d for d in shut & set(gates) if furnish._reaches(view, reach, gates[d])}
         shut -= opened
     seen = furnish.walk(view, starts, traps="avoid", closed=sorted(shut), thin=thin, edges=edges)
-    target = loot.get("_cells", set())
     hit = next((c for c in seen if c in target), None)
     if hit is None:
         return {"loot_room_walkable_from_outside": False}, []
