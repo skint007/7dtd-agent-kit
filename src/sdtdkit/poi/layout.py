@@ -992,11 +992,12 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     escaped = bool(loot.get("open"))
     if escaped:                                    # the room's flood ran out of a doorway: flood it again indoors
         y0 = min(c[1] for c in loot["_cells"]) if loot.get("_cells") else min(c[1] for c in loot["stash"])
-        todo = [(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS]
+        todo = [(x + i, sy - h, z + j) for x, sy, z in loot["stash"] for i, j in DIRS for h in (0, 1)]   # or off a
+        y0 -= 1                                                                                          # plinth
         inner = set()
         while todo:
             c = todo.pop()
-            if (c not in inner and g.inb(*c) and y0 <= c[1] <= y0 + 3 and g.inside[c[2], c[1], c[0]]
+            if (c not in inner and g.inb(*c) and y0 <= c[1] <= y0 + 4 and g.inside[c[2], c[1], c[0]]
                     and (g.passable(*c, doors=False) or re.search(r"[dD]oorTrim", g.name(*c)))):
                 inner.add(c)
                 todo += [(c[0] + d[0], c[1] + d[1], c[2] + d[2]) for d in DIRS6]
@@ -1005,8 +1006,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     escaped = escaped or not target and bool(loot.get("open"))
     target = target or set(loot.get("_cells", set()))
-    if loot.get("open") and not escaped:           # found indoors: a stash on another floor is in it too, as before
-        target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] if abs(sy - y0) > 1 for i in (-1, 0, 1)
+    if loot.get("open") and not escaped:           # found indoors: every stash's cells are in it too, as before
+        target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i in (-1, 0, 1)
                    for j in (-1, 0, 1) if g.inb(x + i, sy, z + j) and g.inside[z + j, sy, x + i]}
     if escaped:                                    # still nothing indoors to go by: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
