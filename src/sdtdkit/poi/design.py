@@ -29,6 +29,9 @@ The checks combine measurements of vanilla POIs with problems players spotted du
   - loot spread: things to search lying about the rooms (trash piles, bags, clothes) against the vanilla band, the
     quest containers all set down beside the loot room's chest, more to search in the loot room than the tier
     has, and an infested quest with no cache
+  - walked in game (layout.py): props in front of windows, hangings over doors, low clocks, stray exit signs,
+    chain-link fences doubled or not joining at corners or gapped, doors with no wall or a way round, rooms
+    filled wall to wall, a loot room reached from outside without going through the building
   - detail: how much of the structure is plain cubes, overall and per part of the building (outside walls and
     their top and bottom courses, inside walls where they meet floor and ceiling, ceilings, roofs), how many
     shapes are in use, and whether windows are framed; each finding names what vanilla puts in that part
@@ -814,7 +817,7 @@ def _rooms_and_dressing(g: _Grid) -> dict:
             zs = [c[1] for c in cells]
             sleepers = sum(n_arr[z, y, x].startswith("sleeper") for x, z in cells)
             rooms.append(dict(pictures=pictures, sleeper_sites=sleepers, y=y, x=(min(xs), max(xs)), z=(min(zs), max(zs)),
-                              floor=len(cells), debris=deb, wall_decor=wd))
+                              floor=len(cells), debris=deb, wall_decor=wd, _cells=cells))
     total_floor = int(floor.sum())
     return dict(floor_cells=total_floor, debris=int((floor & is_debris).sum()),
                 wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
@@ -1607,6 +1610,11 @@ def measure(cfg: Config, base: Path) -> dict:
             1 for x, y, z in touched for n in [g.name_id(int(g.type[z, y, x]))]
             if n.startswith("cnt") and ("Helper" in n or g.gd.props(n).get("Class") == "CompositeTileEntity"))
     d = _rooms_and_dressing(g)
+    from . import layout
+    for check in (layout.windows_and_doors(g), layout.fences(g), layout.doors_walked_round(g),
+                  layout.cramped_rooms(g, d["rooms"])):
+        k_stats.update(check[0])
+        k_find += check[1]
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
     art = [r["pictures"] for r in d["rooms"] if len(r["pictures"]) > (r["floor"] + 79) // 80]
     if art:
@@ -1866,6 +1874,11 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                          "fetch satchel when a quest picks it and the rest turn into purses, backpacks and "
                                          "small piles, which is most of what a player finds to search on the way in. Set "
                                          "them down a room apart, on the route and in its dead ends.", cells=near[:20]))
+    if loot:
+        from . import layout
+        o_stats, o_find = layout.loot_from_outside(g, loot, gates, m["rooms"])
+        s.update(o_stats)
+        findings += o_find
     volume = _loot_volume(props, loot, g) if loot else None
     pacing, advice = _pacing(t, props, m["rooms"], loot, volume)
     s.update(pacing)

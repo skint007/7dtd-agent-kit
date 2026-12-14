@@ -19,8 +19,9 @@ measured on v3.4 and v3.5 vanilla POIs or came from a player walking a generated
    shortcut you mean to prevent unreachable (walk with `off_limits=` the room or set piece that must not be
    skipped, `traps="avoid"`, or from outside). Fail the build when one breaks.
 5. `7dtd-kit poi design <prefab>`: furniture, props facing the wrong way, stairs, false floors, dressing,
-   exterior wear, banded paint on columns, the loot room's enclosure and gated-door wiring, and how plain each
-   part of the building is, against the vanilla band of the tier. Fix every
+   exterior wear, banded paint on columns, the loot room's enclosure and gated-door wiring, what a player walking
+   it notices (Walked in game, below), and how plain each part of the building is, against the vanilla band of
+   the tier. Fix every
    finding, or know why it's deliberate (a collapsed flight shows as `stair-bottom-hangs`).
 6. `poi edit weather` for worn paint and chipped trim, then render it from all four sides and cut-away floors
    (`--ymax`), and show the user.
@@ -563,6 +564,44 @@ decor 3.3 / 5.6 / 9.8. `furnish.dress_room` defaults land near the median once s
   along a wall, so a seeded build keeps its layout.
 - Loot containers that look like junk (`cntTrashPile*`, bags, clothes piles) are wanted, a few to a room: see
   "Loot on the way in" under Loot room. They count toward the tier's loot containers; the decor ones above don't.
+
+## Walked in game
+
+Each of these came from a player walking a finished pack. `poi design` checks them (`layout.py`) and the
+helpers avoid them, but plan for them rather than fixing findings afterwards.
+
+- **Windows stay clear.** Nothing stands or hangs right in front of a window, inside or out: no TV, cabinet,
+  shelf, stack of boxes or bench (`prop-in-front-of-window`; vanilla lets 8% of window cells be blocked, players
+  notice every one). Glass blocks in a shop front are windows too. `furnish.face` / `back_to` raise rather than
+  put a prop there, and `dress_room` hangs nothing on glass.
+- **The wall over a door is the exit sign's.** No TV, picture, board, clock or mirror in front of a door or on
+  its lintel (`mounted-over-door`; `hang` and `back_to` refuse). An exit sign goes in the cell over the door's
+  top, as 98% of vanilla's do: `furnish.exit_sign(b, door, side)`. One on a blank wall is `exit-sign-off-doorway`.
+- **Clocks hang high**: the third cell above the floor or higher (`clock-too-low`; `hang` refuses lower and
+  `dress_room` puts them there).
+- **Chain-link fences are panels on cell edges.** Each piece stands on the edge of its cell opposite its front
+  (rotation 0 on the south edge, then west, north, east; seen in game), so two straight runs meeting at a corner
+  leave a block-wide hole and one pokes past the other (`fence-corner`). A corner piece at rotation r joins the
+  edges of rotations r - 1 and r; a gate turns the way its rails do. Build fences with
+  `exterior.fence(b, path, y, gates=..., openings=...)`: a list of turning points (repeat the first to close a
+  loop), panels on the outside of a loop, corner pieces where it turns, posts beside gates and openings. Never
+  run a yard fence a block inside the lot's fence (`fence-doubled`), and close every line: `fence-gap` finds
+  holes of up to three cells. The route walker takes `thin=` / `edges=` from `layout.thin_fences(g)` to walk
+  fence cells as the open cells they are.
+- **A door needs its wall.** A door with nothing either side is `door-in-the-open` (usually the wall was never
+  built); a door or gate whose two sides a short walk joins without going through it is `door-walked-round` (a
+  gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door).
+- **Leave room to move.** Furniture from wall to wall with one-cell lanes between rows and along the walls is
+  `cramped-room` (furniture on 25-75% of the floor, 60% of the rest one cell wide, half of it single-file lanes;
+  one vanilla POI in nine has such a room). Keep a two-wide main aisle and two-wide walkways along walls; fewer
+  racks or shelves in wider rows.
+- **The route is the way in.** `loot-room-from-outside` walks from the edge of the lot with locked doors shut, a
+  switch- or key-opened door open only once its control can be reached without entering the loot room, and
+  windows whole: if it reaches the loot room through one other room or none (a yard that doesn't close, the loot
+  room's back door unlocked onto the lot), the player skips the building. A gated way back out from the loot room
+  is fine. Stats `rooms_before_loot_from_outside` and `loot_room_walkable_from_outside` say what it found.
+- **Footprints are lot sizes.** A town POI must be exactly 25x25, 42x42, 60x60 or 100x100 or world generation
+  never places it (`poi lint`); grow the lot round the building and finish the strip as part of the lot.
 
 ## Paint direction
 

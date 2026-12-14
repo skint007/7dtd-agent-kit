@@ -59,6 +59,14 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
   `DuplicateRepeatDistance` 2000 and a `RoadExit` POI marker in front of the entrance.
 - `rwgmixer.xml` `prefab_spawn_adjust ... min_count` only raises a prefab's score until it has that many; it is
   not a guarantee. Very wide prefabs (over ~150) are refused by most tiles.
+- Town lots (`POISpawn` markers in street tiles) take a prefab exactly their size, either way round: the lot sizes
+  are `Marker.MarkerSizes`, 25x25, 42x42, 60x60 and 100x100 (v3.5). Only districts with `spawn_custom_size_prefabs`
+  in rwgmixer.xml (`rural`, `forest_rural`) take anything from the next lot size down + 1 up to the lot, and
+  wilderness POIs go on open ground at any size. So a 48x58 commercial POI is never placed: pad it to 60x60.
+  Vanilla pads every town POI that way (330 at 42x42, 204 at 60x60). `poi lint` errors on it.
+- A lot whose marker has tags only takes a prefab with one of them in Tags. Every country-town lot is tagged
+  `nodiagonal` or `diagonal`, so a country-town POI needs `nodiagonal` (vanilla: "countrytown, nodiagonal");
+  residential cul-de-sac lots take `culdesac`. Only the tag `has` keeps a prefab out of untagged lots.
 - `YOffset` is minus the number of ground layers at the prefab's border; missing it leaves a POI sitting proud.
 - The game's POI list (`GetPOIPrefabs`) only holds prefabs with quest tags; `GetAllPrefabs` has all of them.
 - The `.tts` stores only multi-block parents; the game re-adds children on load and overwrites those cells.

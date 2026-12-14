@@ -53,7 +53,11 @@ If `configured` is false or `problems` names a path:
   Plan fights with `prefab_builder.sleeper_plan` before placing sleeper volumes, and pick how each room wakes
   with `sleeper_wakes` (build its "trigger" rooms with `Builder.ambush`), never "active" everywhere. Leave quiet
   rooms in the route and make the stash the strongest encounter. Keep a clear approach at each stair and connect its
-  top to the deck. Use full-width posts where fence panels end. Avoid identical adjacent appliances and
+  top to the deck. Use full-width posts where fence panels end; build chain-link fences with `exterior.fence`
+  (panels sit on cell edges, so hand-placed straight runs leave holes at corners). Keep windows and the wall over
+  doors clear (exit signs go there: `furnish.exit_sign`), clocks three cells up, two-wide aisles in furnished
+  rooms, and no way into the loot room from outside but the route. Town POIs must be exactly 25, 42, 60 or 100
+  square or world generation never places them. Avoid identical adjacent appliances and
   let `dress_room` leave some walls bare.
   Leave a working aisle behind bars, build public bathrooms with `furnish.stall_row`, mount medicine
   cabinets one cell above foot level and keep art off stair supports. Choose indoor seating for waiting
