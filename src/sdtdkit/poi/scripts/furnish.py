@@ -338,15 +338,24 @@ def double_door(b, a, c, y, single, locked=False):
     if abs(ax - cx) + abs(az - cz) != 1:
         raise ValueError(f"{a} and {c} are not side by side")
     want = {(ax, az), (cx, cz)}
-    b.clear(ax, y, az, cx, y + 1, cz)
-    for rot in ((0, 2) if az == cz else (1, 3)):
-        for px, pz in sorted(want):
-            if {(o[0], o[2]) for o in b.other_cells(px, y, pz, name, rot) if o[1] == y} | {(px, pz)} == want:
-                b.put(px, y, pz, name, rot)
-                if locked:
-                    b.lock(px, y, pz)
-                return (px, y, pz)
-    raise ValueError(f"no turn of {name} fits {sorted(want)}")
+    fit = next(((px, pz, rot) for rot in ((0, 2) if az == cz else (1, 3)) for px, pz in sorted(want)
+                if {(o[0], o[2]) for o in b.other_cells(px, y, pz, name, rot) if o[1] == y} | {(px, pz)} == want), None)
+    if fit is None:
+        raise ValueError(f"no turn of {name} fits {sorted(want)}")
+    cells = [(x, h, z) for x, z in sorted(want) for h in (y, y + 1)]
+    if not all(b.inb(*c) for c in cells):
+        raise ValueError(f"{name} at {sorted(want)}, y {y} reaches outside the prefab")
+    parents = {b.reserved.get(c, c) for c in cells}       # what stands there now, by its parent cell
+    if any(p not in cells for p in parents):
+        raise ValueError(f"the opening {sorted(want)} at y {y} holds part of a block standing outside it")
+    for p in parents:                                     # clearing a parent frees its other halves
+        if not b.is_air(*p):
+            b.put(*p, "air")
+    px, pz, rot = fit
+    b.put(px, y, pz, name, rot)
+    if locked:
+        b.lock(px, y, pz)
+    return (px, y, pz)
 
 
 def _roomy(b, x, y, z, limit=12):
@@ -463,7 +472,7 @@ def standable(b, x, y, z):
     walkway is no way round)."""
     walk = ("free", "door", "ladder", "catwalk")
     here = kind(b, x, y, z)
-    return (b.inb(x, y, z) and here in walk and kind(b, x, y + 1, z) in walk
+    return (b.inb(x, y, z) and here in walk and kind(b, x, y + 1, z) in walk and not flat_on_floor(b, x, y + 1, z)
             and (here in ("ladder", "catwalk") or kind(b, x, y - 1, z) not in ("free", "door")))
 
 
@@ -1200,9 +1209,12 @@ def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()
     def passable(x, y, z):
         return k(x, y, z) in ("free", "door", "ladder", "catwalk") and (x, y, z) not in shut
 
+    def head(x, y, z):                                    # room for a head: a mat laid in the cell is a ceiling
+        return passable(x, y, z) and ((x, y, z) in thin or not flat_on_floor(b, x, y, z))
+
     def can_stand(x, y, z):
-        return passable(x, y, z) and passable(x, y + 1, z) and (k(x, y - 1, z) in ("floor", "trap", "block", "ladder")
-                                                               or k(x, y, z) in ("ladder", "catwalk"))
+        return passable(x, y, z) and head(x, y + 1, z) and (k(x, y - 1, z) in ("floor", "trap", "block", "ladder")
+                                                            or k(x, y, z) in ("ladder", "catwalk"))
     if start is not None and len(start) == 0:
         return {}
     starts = [tuple(s) for s in start] if isinstance(start[0], (tuple, list)) else [tuple(start)]
@@ -1215,12 +1227,12 @@ def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()
         for dx, dz in STEP.values():
             for dy in (0, 1):
                 nxt = (x + dx, y + dy, z + dz)
-                if dy == 1 and not passable(x, y + 2, z):
+                if dy == 1 and not head(x, y + 2, z):
                     continue
                 if b.inb(*nxt) and can_stand(*nxt):
                     nexts.append(nxt)
             nx, nz = x + dx, z + dz
-            if b.inb(nx, y, nz) and passable(nx, y, nz) and passable(nx, y + 1, nz) and not can_stand(nx, y, nz):
+            if b.inb(nx, y, nz) and passable(nx, y, nz) and head(nx, y + 1, nz) and not can_stand(nx, y, nz):
                 fy = y
                 while fy > 0 and passable(nx, fy - 1, nz) and k(nx, fy - 1, nz) != "ladder" and k(nx, fy, nz) != "catwalk":
                     fy -= 1
@@ -1228,13 +1240,13 @@ def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()
                     nexts.append((nx, fy, nz))
             if traps == "fall" and b.inb(nx, y - 1, nz) and k(nx, y - 1, nz) == "trap" and passable(nx, y, nz):
                 fy = y - 1
-                while fy > 0 and (passable(nx, fy - 1, nz) or k(nx, fy - 1, nz) == "trap"):
+                while fy > 0 and k(nx, fy, nz) != "catwalk" and (passable(nx, fy - 1, nz) or k(nx, fy - 1, nz) == "trap"):
                     fy -= 1
                 nexts.append((nx, fy, nz))
         if k(x, y, z) == "ladder" or k(x, y - 1, z) == "ladder":
             for dy in (1, -1):
                 nxt = (x, y + dy, z)
-                if b.inb(*nxt) and passable(*nxt) and passable(x, y + dy + 1, z):
+                if b.inb(*nxt) and passable(*nxt) and head(x, y + dy + 1, z):
                     nexts.append(nxt)
         if traps == "avoid":
             nexts = [n for n in nexts if k(n[0], n[1] - 1, n[2]) != "trap"]
