@@ -333,7 +333,7 @@ def double_door(b, a, c, y, single, locked=False):
     the double of `single`'s make (double_of). Clears the 2x2 opening first (refusing a block that reaches outside
     it) and moves a key rack's or switch's wiring from a door it replaces to the double. Returns the parent cell."""
     name = double_of(b, single) or single
-    if (b.game.multidim(name) or (1, 1, 1))[0] != 2:
+    if (b.game.multidim(name) or (1, 1, 1))[:2] != (2, 2) or b.game.props(name).get("BlockTag") != "Door":
         raise ValueError(f"{single} has no double door in the game: set two doorways apart instead")
     (ax, az), (cx, cz) = sorted([tuple(a), tuple(c)])
     if abs(ax - cx) + abs(az - cz) != 1:
@@ -350,6 +350,7 @@ def double_door(b, a, c, y, single, locked=False):
     if any(p not in cells or any(k not in cells for k in b.children_of.get(p, ())) for p in parents):
         raise ValueError(f"the opening {sorted(want)} at y {y} holds part of a block that reaches outside it")
     wiring = [b.triggers[p] for p in sorted(parents) if p in b.triggers]       # a switch's or key rack's door
+    locked = locked or any(int(b.blocks[p[2], p[1], p[0]]) >> 22 & 4 for p in parents)   # keeps its lock
     if len(set(wiring)) > 1:
         raise ValueError(f"the doors at {sorted(want)} are wired to different controls: one double door takes one")
     for p in parents:
@@ -1200,7 +1201,7 @@ def _sight(b, feet, target):
         c = (int(ex + (tx - ex) * f), int(ey + (ty - ey) * f), int(ez + (tz - ez) * f))
         if c in (tuple(target), tuple(feet), (feet[0], feet[1] + 1, feet[2])):
             continue
-        if kind(b, *c) in ("block", "floor", "door"):
+        if kind(b, *c) in ("block", "floor", "door") or flat_on_floor(b, *c):
             return False
     return True
 

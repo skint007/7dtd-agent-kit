@@ -377,7 +377,7 @@ def fences(g) -> tuple[dict, list]:
 
 # ---- doors you can walk round ---------------------------------------------------------------------------------------
 
-NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal")   # hatches, toilets' and cupboards' doors
+NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal|[sS]hutter")   # hatches, toilets' and cupboards' doors
 
 
 def _door_groups(g):
@@ -572,7 +572,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
 # ---- crowded rooms ------------------------------------------------------------------------------------------------
 
 # Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these, one in
-# six once solid shelving short of the ceiling counts as furniture (_solid_furniture).
+# five or six once solid shelving short of the ceiling counts as furniture (_solid_furniture).
 CRAMPED_ROOM = 30        # rooms with at least this many floor cells
 CRAMPED_FILL = (25, 75)  # ... furniture on this share of the floor (above 75 the walker misreads the floor)
 CRAMPED_NARROW = 60      # ... this share of the open floor not part of any 2x2 clear square
@@ -653,7 +653,7 @@ def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
                                      f"more of the floor, {CRAMPED_NARROW}% or more of what's left is one cell wide and "
                                      f"{CRAMPED_LANES}% or more runs single file between furniture, or between furniture and "
                                      "the wall, so every way through is a squeeze past the next zombie (one vanilla POI in "
-                                     "six has a room like this, counting shelving built from blocks; players call them "
+                                     "five or six has a room like this, counting shelving built from blocks; players call them "
                                      "claustrophobic). Leave a main aisle "
                                      "two cells wide and a clear cell or two along the walls (a real data hall's cold "
                                      "aisle is 1.2 m and its main aisle wider; store aisles are two carts wide).",
@@ -800,7 +800,7 @@ FIXTURE = re.compile(r"(?i)^(cnt|deco)?(toilet(?!Paper)|bathTub|clawFoot|shower(
                      r"counterMounted|bathroom)\w*Sink|^sinkBathroom")
 BATH_SEED = re.compile(r"(?i)^(cnt|deco)?(toilet(?!Paper)|bathTub|clawFoot)")
 GLASS_CUBES = 6        # glass-cube window cells before it's a glazing choice, not a pane or two
-BATH_FIXTURES = 3      # fixture cells (a tub takes two) in a bathroom with no floor: vanilla 13 of 487 POIs
+BATH_FIXTURES = 3      # fixture cells (a tub takes two) in a bathroom with no floor: vanilla 19 of 487 POIs
 BATH_REACH = 30        # a space round a toilet or tub this big (floor cells, fixtures counted) is a room, not a bathroom
 
 
@@ -959,7 +959,7 @@ def on_flat_plates(g) -> tuple[dict, list]:
                              message=f"{len(floating)} rails stand in the cell above a plate laid flat on "
                                      f"a floor ({', '.join(names[:6])}{', ...' if len(names) > 6 else ''}). The plate is the "
                                      "bottom tenth of its cell, so these float most of a block over it: ring ropes in the "
-                                     "air over a mat (vanilla: 12 of 487 POIs). Raise the floor with full blocks "
+                                     "air over a mat (vanilla: 13 of 487 POIs). Raise the floor with full blocks "
                                      "instead (a ring is a platform a block high, its posts and ropes standing on it), or "
                                      "leave the plate out under them."))
     return {"rails_on_flat_plates": len(floating)}, findings
@@ -1010,7 +1010,7 @@ def bathrooms_without_floor(g) -> tuple[dict, list]:
     if small:
         findings.append(dict(check="bathroom-no-floor", severity="warn", cells=[r["at"] for r in small[:20]],
                              message=f"{len(small)} bathrooms fill three or more cells with fixtures and leave no floor to stand on "
-                                     "(vanilla: 13 of 487 POIs): "
+                                     "(vanilla: 19 of 487 POIs): "
                                      "the tub, toilet and sink fill the space wall to wall and the door opens onto a fixture. A real small bathroom is about 1.5 x 2.4 m with a "
                                      "clear strip in front of the fixtures: give it at least two clear cells, one of them "
                                      "right inside the door (a 2x3 room takes a tub, a toilet and a sink).",

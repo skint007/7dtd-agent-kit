@@ -593,7 +593,7 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
   gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door).
 - **Leave room to move.** Furniture from wall to wall with one-cell lanes between rows and along the walls is
   `cramped-room` (furniture on 25-75% of the floor, 60% of the rest one cell wide, half of it single-file lanes;
-  one vanilla POI in six has such a room, counting block shelving). Keep a two-wide main aisle and two-wide walkways along walls; fewer
+  one vanilla POI in five or six has such a room, counting block shelving). Keep a two-wide main aisle and two-wide walkways along walls; fewer
   racks or shelves in wider rows.
 - **The route is the way in.** `loot-room-from-outside` walks from the edge of the lot with locked doors shut, a
   switch- or key-opened door open only once its control can be reached without entering the loot room, and
@@ -603,7 +603,7 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
 - **Footprints are lot sizes.** A town POI must be exactly 25x25, 42x42, 60x60 or 100x100 or world generation
   never places it (`poi lint`); grow the lot round the building and finish the strip as part of the lot.
 - **Keep a door's way clear.** The cell straight in front of and behind every door stays empty to head height:
-  a candle, lamp or TV there hangs on the door itself (`prop-hung-on-door`, vanilla 3 of 487 POIs) and furniture
+  a candle, lamp or TV there hangs on the door itself (`prop-hung-on-door`, which no vanilla POI does) and furniture
   there is walked into (`furniture-at-door`). Vanilla stands a bed or a washer against a door it wants unused in
   a third of its POIs; if that's the point, lock the door. `face`, `back_to` and `hang` refuse the cell.
 - **Two doors side by side are a double door.** A row of single doors reads as separate doors with no frame
