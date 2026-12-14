@@ -387,7 +387,7 @@ def fences(g) -> tuple[dict, list]:
 
 # ---- doors you can walk round ---------------------------------------------------------------------------------------
 
-NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|closetDoor|Diagonal|[sS]hutter")   # hatches, toilets' and cupboards' doors
+NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal|[sS]hutter")   # hatches, toilets' and cupboards' doors
 
 
 def _door_groups(g):
@@ -527,8 +527,9 @@ def doors_walked_round(g) -> tuple[dict, list]:
                     open_.append(cell)                 # nothing either side: a door standing in a room
                     continue
                 o = next((o for o in (0, -1, 1) if walled(grp, a, o, any) and doorway(o)), None)
-                if o is None:                      # a door standing in front of a blank wall (vanilla sets garage
-                    if "arage" not in g.name(*par):  # doors against walls as fake fronts)
+                if o is None:                      # a door standing in front of a blank wall (vanilla sets garage and
+                    if not re.search(r"arage|rollUp|closetDoor", g.name(*par)):   # roll-up doors against walls as
+                        # fake fronts, and closet doors on cupboards)
                         open_.append(cell)
                     continue
             far, near = (1, -1) if o == 0 else (1, -2) if o == -1 else (-1, 2)
@@ -554,7 +555,8 @@ def doors_walked_round(g) -> tuple[dict, list]:
                     continue
                 for dx, dz in DIRS:
                     fall = c[1] - 1                    # off an edge: down to where someone lands (a drop into a yard)
-                    while (fall > 0 and free((c[0] + dx, c[1], c[2] + dz)) and free((c[0] + dx, fall, c[2] + dz))
+                    while (fall > 0 and free((c[0] + dx, c[1], c[2] + dz)) and (c[0] + dx, c[1], c[2] + dz) not in closed
+                           and free((c[0] + dx, fall, c[2] + dz))
                            and (c[0] + dx, fall, c[2] + dz) not in closed and not stand(c[0] + dx, fall, c[2] + dz, closed)):
                         fall -= 1
                     for dy in (0, 1, -1, fall - c[1]) if drops else (0, 1, -1):

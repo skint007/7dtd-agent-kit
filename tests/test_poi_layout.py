@@ -1231,3 +1231,11 @@ def test_issue_33_review_round_one(kit, tmp_path):
         b.fill(x, 1, 16, x, h, 16, "concreteShapes:cube", 0, paint(2))
     stats, _ = layout.doors_walked_round(_grid(cfg, b, tmp_path, "lockeddoor"))
     assert stats["doors_walked_round"] == 1
+
+
+def test_rollup_fake_front_is_not_in_the_open(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 5, 8, "concreteShapes:cube", 0, paint(2))
+    b.put(6, 1, 7, "rollUpDoor3x3Grey", 0)                 # a fake loading-bay front against the solid wall
+    assert "door-in-the-open" not in _checks(cfg, b, tmp_path, "fakebay")
