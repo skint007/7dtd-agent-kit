@@ -1426,3 +1426,10 @@ def test_issue_47_diagonal_gates(kit, tmp_path):
     # a fence at the panel's end with its rail on the cell's far edge doesn't meet the panel
     assert gate("farrail", lambda b: ex.fence(b, [(14, 11), (17, 11)], 1))["doors_in_the_open"] == 1
     assert gate("nearrail", lambda b: ex.fence(b, [(11, 14), (11, 17)], 1))["doors_in_the_open"] == 0
+    # a yard sealed by walls that meet the panel's ends: no way round from outside its walls
+    def sealed(b):
+        b.fill(11, 1, 8, 11, 4, 15, "concreteShapes:cube", 0, paint(2))
+        b.fill(11, 1, 8, 16, 4, 8, "concreteShapes:cube", 0, paint(2))
+        b.fill(16, 1, 8, 16, 4, 11, "concreteShapes:cube", 0, paint(2))
+        b.fill(15, 1, 11, 15, 4, 11, "concreteShapes:cube", 0, paint(2))
+    assert gate("sealed", sealed)["doors_walked_round"] == 0

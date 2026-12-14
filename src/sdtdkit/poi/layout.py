@@ -445,7 +445,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
             (px, pz), (dx, dz) = {0: ((x0 - 1, z1), (1, -1)), 1: ((x0 - 1, z0), (1, 1)),
                                   2: ((x1 + 1, z0), (-1, 1)), 3: ((x1 + 1, z1), (-1, -1))}[r]
             chain = [(px + k * dx, c[1], pz + k * dz) for k in range(5)]
-            near = {(o[0] + i, c[1], o[2] + j) for o in chain for i, j in DIRS} - set(chain)
+            near = {(o[0] + i, c[1], o[2] + j) for o in chain[1:4] for i, j in DIRS} - set(chain)   # beside it
             side = {o: dx * (o[2] - pz) - dz * (o[0] - px) for o in near}
             diagonal[c] = ([o for o in near if side[o] < 0], [o for o in near if side[o] > 0], chain)
             ends[c] = ((chain[0], chain[1]), (chain[4], chain[3]))
@@ -525,7 +525,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
             def meets(e, n):                       # a wall in the end cell; a fence there with its rail on an edge
                 if not g.inb(*e):                  # the panel's end reaches
                     return False
-                if e in thin:
+                if e in thin or _fence(g.name(*e)):
                     return any(frozenset({e, o}) in edges for o in ((e[0], y, n[2]), (n[0], y, e[2])))
                 return _closes_side(e)
             if not any(meets(e, n) for e, n in ends[par]):
