@@ -9,6 +9,7 @@ The checks combine measurements of vanilla POIs with problems players spotted du
   - false floors (trap doors): a trap group that splits a floor with no way round it, so a careful player can't
     avoid it
   - dressing: matching appliances, picture density, floor debris and wall decor per room and overall
+  - layout: rooms all cut to one size (a plan stamped from a grid of identical cells)
   - fences: visible gaps between a straight panel and a post
   - ground: unblended paving edges and raised parking stripes on asphalt
   - exterior wear: share of the outside surface made of destroyed/broken shapes, broken windows, lot debris
@@ -271,9 +272,16 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
                                      "at rotation r has its open side at +z turned by r.",
                              cells=beside[:20]))
     # wall furniture with nothing behind it
-    free, total = [], 0
+    free, total, pianos = [], 0, []
     for z, y, x in np.argwhere(g.type != 0):
         n = g.name_id(int(g.type[z, y, x]))
+        if n == "piano" and (r := int(g.rot[z, y, x])) < 4 and (int(x), int(y), int(z)) not in g.parent:
+            dx, dz = BACK[r]
+            cells = [(int(x), int(y), int(z))] + [c for c, par in g.parent.items() if par == (int(x), int(y), int(z))]
+            if any(c[1] == y and (c[0] + dx, c[1], c[2] + dz) not in cells
+                   and (g.traits(m := g.name(c[0] + dx, c[1], c[2] + dz))["kind"] not in ("solid", "terrain")
+                        or m.startswith("cnt")) for c in cells):
+                pianos.append((int(x), int(y), int(z)))
         if not AGAINST_WALL.match(n):
             continue
         r = int(g.rot[z, y, x])
@@ -284,6 +292,10 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
         behind = g.name(int(x) + dx, int(y), int(z) + dz)
         if g.traits(behind)["kind"] == "air":
             free.append((int(x), int(y), int(z), n))
+    if pianos:
+        findings.append(dict(check="piano-off-wall", severity="info", cells=pianos[:20],
+                             message="Check the gap behind each upright piano. Place its back against the wall "
+                                     "and leave space for a seat in front. A stage can be an exception."))
     stats["wall_furniture"] = total
     stats["wall_furniture_against_something_pct"] = round(100 * (total - len(free)) / max(1, total), 1)
     if total and len(free) > 0.15 * total:
@@ -295,7 +307,7 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
     return stats, findings
 
 
-KNOCKED = re.compile(r"(?i)fallen|leaning|folded|broken")
+KNOCKED = re.compile(r"(?i)fallen|leaning|(?<!un)folded|broken")
 
 
 def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
@@ -413,6 +425,7 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     import furnish
     from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
     toilets, stall_doors, low_medicine, blocked_fridges = {}, {}, [], []
+    soil, beds, chairs, theater = [], [], {}, {}
     np = g.np
     backwards, away, wall_props, seats, on_floor, closets, in_open = [], [], 0, 0, [], 0, []
 
@@ -422,7 +435,11 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         x, y, z = int(x), int(y), int(z)
         n = g.name_id(int(g.type[z, y, x]))
         r = int(g.rot[z, y, x])
-        if g.traits(n)["kind"] != "model":
+        if (n == "terrDirt" and g.inside[z, y, x] and g.traits(g.name(x, y - 1, z))["kind"] == "solid"
+                and g.name(x, y + 1, z).startswith(("planted", "tree", "grass"))
+                and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())):
+            soil.append((x, y, z))
+        if g.traits(n)["kind"] != "model" and not CHAIR.match(n):     # woodChair1 and co. are block shapes
             continue
         if n.startswith("cntModularCloset"):               # the inside of a reach-in closet: walls or more of it round it
             closets += 1
@@ -446,6 +463,12 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         f = fronts.facing_at(n, r) if v else None
         if not f:
             continue
+        if n.startswith(furnish.BEDS):
+            cells = [(x, y, z), *view.children_of.get((x, y, z), ())]
+            if not furnish.bed_backed(view, cells, f):
+                beds.append((x, y, z))
+        if n.startswith("theaterSeat"):
+            theater[x, y, z] = f
         if n.startswith("cntToilet"):
             toilets[x, y, z] = f
         if n.startswith(furnish.FRIDGES) and furnish.fridge_blocked(view, x, y, z, f):
@@ -453,6 +476,8 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         if SEAT.search(n) and not NOT_SEAT.search(n):
             if KNOCKED.search(n):
                 continue              # fallen / folded chairs lie any way
+            if CHAIR.match(n) or n.startswith(("chairFolding", "chairCamping")):
+                chairs[x, y, z] = f
             tables = [s for s in SIDES if TABLE.search(g.name(x + STEP[s][0], y, z + STEP[s][1]) or "")]
             if len(tables) == 1:
                 seats += 1
@@ -472,6 +497,43 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
              "modular_closets_in_the_open": len(in_open)}
     bathroom_stats, findings = _bathrooms(g, toilets, stall_doors)
     stats.update(bathroom_stats, medicine_on_floor=len(low_medicine), blocked_fridges=len(blocked_fridges))
+    tandem = []
+    for (x, y, z), front in chairs.items():
+        dx, dz = STEP[front]
+        if chairs.get((x + dx, y, z + dz)) == front:
+            tandem.append((x, y, z))
+    # Fixed audience seating stands in rows: a run of four or more across, or a shorter run with another row a
+    # few cells ahead or behind (raked and balcony rows sit a step or two higher, wider spaced).
+    stray = []
+    for (x, y, z), front in theater.items():
+        dx, dz = STEP[front]
+        run = 1
+        for k in (-1, 1):
+            i = 1
+            while theater.get((x + k * i * dz, y, z - k * i * dx)) == front:
+                run, i = run + 1, i + 1
+        rows = any(theater.get((x + i * dx, y + k, z + i * dz)) == front for i in (-5, -4, -3, -2, 2, 3, 4, 5)
+                   for k in (-2, -1, 0, 1, 2))
+        if not (run >= 4 or run >= 2 and rows):
+            stray.append((x, y, z))
+    stats.update(beds_off_wall=len(beds), chairs_in_tandem=len(tandem), theater_seats=len(theater),
+                 theater_seats_outside_rows=len(stray), indoor_dirt_piles=len(soil))
+    if soil:
+        findings.append(dict(check="indoor-crop-on-dirt", severity="warn", cells=soil[:20],
+                             message=f"Exposed dirt under plants on an indoor floor ({len(soil)}). "
+                                     "Use farmPlotBlockRaised for crops or a potted plant for decoration."))
+    if beds:
+        findings.append(dict(check="bed-off-wall", severity="warn", cells=beds[:20],
+                             message=f"Beds with a gap behind the headboard ({len(beds)}). "
+                                     "Use furnish.back_to and check both halves against the wall."))
+    if tandem:
+        findings.append(dict(check="chair-behind-chair", severity="warn", cells=tandem[:20],
+                             message=f"Chairs facing straight into the next chair ({len(tandem)}). "
+                                     "Leave legroom, face a table or remove an extra seat."))
+    if stray:
+        findings.append(dict(check="theater-seat-outside-rows", severity="info", cells=stray[:20],
+                             message=f"Fixed seats outside closely spaced audience rows ({len(stray)}). "
+                                     "Check for a stage or screen. Use movable seating elsewhere."))
     if blocked_fridges:
         findings.append(dict(check="fridge-blocked", severity="warn", cells=blocked_fridges[:20],
                              message=f"Blocked fridge fronts ({len(blocked_fridges)}). Leave a clear aisle "
@@ -527,7 +589,7 @@ def _full_block(g: _Grid, x, y, z) -> bool:
 def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     import furnish
     np = g.np
-    blocked, gaps = [], []
+    blocked, gaps, walls = [], [], []
     out = g.outside()
     jump, hanging, notch = [], [], []
     flights = 0
@@ -546,9 +608,25 @@ def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             continue
         dx, dz = CLIMB[r]
         ahead, ahead_up = g.name(x + dx, y, z + dz), g.name(x + dx, y + 1, z + dz)
+        if thin and not g.traits(ahead)["stair"] and not g.traits(ahead_up)["stair"]:
+            # top of a fire-escape flight: the catwalk cell ahead and one up is where the player steps off
+            up = g.name(x + dx, y + 1, z + dz).split(":")[-1]
+            if "atwalk" not in up and not furnish.standable(view, x + dx, y + 1, z + dz):
+                walls.append((x, y, z))
         if not thin and not g.traits(ahead)["stair"] and not g.traits(ahead_up)["stair"]:
             # top step: the cell ahead at the same height should be the landing
-            if g.passable(x + dx, y, z + dz) and _full_block(g, x + dx, y + 1, z + dz):
+            up = g.name(x + dx, y + 1, z + dz).split(":")[-1]
+            if (g.solid(x + dx, y, z + dz) and not furnish.standable(view, x + dx, y + 1, z + dz)
+                    and not up.startswith(("wedge", "ramp", "halfRamp")) and "atwalk" not in up):
+                # A wall ahead is fine if a player can turn onto a landing or another flight.
+                def side_exit(a, c):
+                    if g.traits(g.name(a, y + 1, c))["stair"]:
+                        return g.passable(a, y + 2, c) and g.passable(a, y + 3, c)
+                    return (g.solid(a, y, c) and not g.traits(g.name(a, y, c))["stair"]
+                            and furnish.standable(view, a, y + 1, c))
+                if not any(side_exit(x + k * dz, z - k * dx) for k in (-1, 1)):
+                    walls.append((x, y, z))
+            elif g.passable(x + dx, y, z + dz) and _full_block(g, x + dx, y + 1, z + dz):
                 jump.append((x, y, z))
             elif (g.passable(x + dx, y, z + dz) and g.passable(x + dx, y - 1, z + dz)
                   and _full_block(g, x + 2 * dx, y, z + 2 * dz)
@@ -578,6 +656,14 @@ def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     if blocked:
         findings.append(dict(check="stair-bottom-blocked", severity="error", cells=blocked[:20],
                              message="Leave one clear cell with headroom before the first step across the full width of the stairs."))
+    tops = set(walls)
+    walls = [(x, y, z) for x, y, z in walls
+             if not any(g.traits(g.name(x + a, y, z + c))["stair"] and int(g.rot[z + c, y, x + a]) == int(g.rot[z, y, x])
+                        and (x + a, y, z + c) not in tops for a, c in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                        if g.inb(x + a, y, z + c) and CLIMB.get(int(g.rot[z, y, x])) not in ((a, c), (-a, -c)))]
+    if walls:
+        findings.append(dict(check="stair-top-blocked", severity="warn", cells=walls[:20],
+                             message="The stairs end at a wall. Leave a landing ahead or to the side with two cells of headroom."))
     if gaps:
         findings.append(dict(check="stair-landing-gap", severity="warn", cells=gaps[:20],
                              message="A one-cell gap separates the top step from the deck. Extend the landing at the step's height."))
@@ -909,6 +995,7 @@ class _WalkView:
     def __init__(self, g: _Grid):
         self.g, self.game = g, g.gd
         self.sx, self.sy, self.sz = g.sx, g.sy, g.sz
+        self.reserved = g.parent
         self.children_of = {}
         for c, par in g.parent.items():
             self.children_of.setdefault(par, []).append(c)
@@ -917,6 +1004,9 @@ class _WalkView:
         return self.g.inb(x, y, z)
 
     def name(self, x, y, z):
+        # furnish.kind treats the upper half of a stair railing as headroom.
+        if (x, y, z) in self.reserved:
+            return "child"
         return self.g.name(x, y, z) or "air"
 
     def rot(self, x, y, z):
@@ -965,13 +1055,11 @@ def _gates(g: _Grid, recs: dict) -> tuple[dict, list, dict]:
                  if not furnish._reaches(view, furnish.walk(view, rally, closed=doors), src)]
         if stuck:
             findings.append(dict(check="gate-key-behind-its-door", severity="info",
-                                 message=f"{len(stuck)} key racks / switches can only be reached through the door they open "
-                                         "(walking; breaking in isn't modelled). Right for an exit door (the key at the end of "
-                                         "the route opens a door back by the entrance; vanilla does this in about a third of "
-                                         "its gated POIs). Wrong if the door is on the way in: the player has to break it and "
-                                         "the key does nothing. Prove the intent in the build with furnish.walk(gates=...).",
+                                 message=f"The walker cannot reach {len(stuck)} door controls with their doors closed. "
+                                         "Check that the player can reach the control by another route before opening "
+                                         "the shortcut. Try furnish.walk(gates=...) in the build.",
                                  cells=stuck[:20]))
-    return {"gated_doors": len(gates)}, findings, gates
+    return {"gated_doors": len(gates), "door_controls": len(by_source)}, findings, gates
 
 
 def _loot_room(g: _Grid, gates: dict) -> dict | None:
@@ -1144,7 +1232,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     np = g.np
     rails, wrecks, away, on_stairs, over_door = [], 0, [], [], []
     overlap, beside, blocked, unrailed, hangings, doors, edges_open, off_wall, crowded = [], [], [], [], 0, 0, 0, [], []
-    stair_hangings = []
+    stair_hangings, approaches, roof_at_window = [], [], []
     fence_gaps, duplicates = set(), set()
     holes = {}                                             # stairwell hole cell -> [(floor cell beside it, unrailed?)]
 
@@ -1158,7 +1246,8 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         t, pr = g.traits(m), g.gd.props(m)
         collide = pr.get("Collide")
         armoire = m.startswith("cnt") and pr.get("BlockTag") == "Door"
-        return ((t["kind"] == "model" or m.startswith("cnt")) and (not t["door"] or armoire) and pr.get("Class") not in ("Sleeper", "Light")
+        return ((t["kind"] == "model" or m.startswith("cnt") or CHAIR.match(m)) and (not t["door"] or armoire)
+                and pr.get("Class") not in ("Sleeper", "Light")
                 and not DEBRIS.match(m) and not WALL_DECOR.match(m) and not m.startswith("rubble") and "Rail" not in m
                 and (collide is None or "movement" in collide))
 
@@ -1199,6 +1288,10 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         r = int(g.rot[z, y, x])
         key = n.split(":")[-1]
         tr = g.traits(n)
+        if (g.inside[z, y, x] and key.startswith(("wedge", "ramp", "gable")) and y + 1 < g.sy
+                and not (g.solid(x, y - 1, z) and g.inside[z, y + 1, x] and g.passable(x, y + 1, z))  # a ramp on a floor
+                and any("window" in g.name(x + dx, y, z + dz).lower() for dx, dz in STEP.values())):
+            roof_at_window.append((x, y, z))
         if r < 4 and key in ("bars", "barsCentered", "fence", "fenceCentered", "fencePicketFull"):
             fence_gaps.update(_fence_gaps(g, x, y, z, n, r))
         if other := furnish.matching_appliance(view, x, y, z, n, r):
@@ -1214,9 +1307,12 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             wide_x, wide_z = len({c[0] for c in floor}) > 1, len({c[2] for c in floor}) > 1
             along_x = wide_x or not wide_z and ((shut(1, 0) and shut(-1, 0)) or not (shut(0, 1) and shut(0, -1)) and r % 2 == 0)
             sides = ((0, 1), (0, -1)) if along_x else ((1, 0), (-1, 0))
-            if any(furniture(g.name(cx + dx, cy, cz + dz)) and roomy(cx + dx, cy, cz + dz)
+            if any(any(furniture(g.name(cx + dx, cy + h, cz + dz)) for h in (0, 1)) and roomy(cx + dx, cy, cz + dz)
                    for dx, dz in sides for cx, cy, cz in floor):
                 blocked.append((x, y, z))
+            elif any(all(g.passable(cx + dx, cy, cz + dz) and any(furniture(g.name(cx + 2 * dx, cy + h, cz + 2 * dz)) for h in (0, 1))
+                         and roomy(cx + dx, cy, cz + dz) for cx, cy, cz in floor) for dx, dz in sides):
+                approaches.append((x, y, z))
         if tr["stair"] and (g.passable(x, y + 1, z) or g.parent.get((x, y + 1, z)) == (x, y, z)):
             # the hole in a floor above this step: every side of it that has floor is somewhere to fall from
             for fy in (y + 2, y + 3, y + 4):
@@ -1323,8 +1419,18 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                              message=f"{len(blocked)} of {doors} doors have furniture in the cell right in front of or "
                                      "behind them, on a side that opens into a room. Vanilla does this to 4% of its doors "
                                      "(a barricade); check each of these is meant, because a row of cabinets run along a "
-                                     "wall straight across a door is not. furnish.blocked_doors(b) lists them in a build "
-                                     "script and furnish.tidy clears them unless told to keep them.", cells=blocked[:20]))
+                                     "wall straight across a door is not. furnish.blocked_doors(b) lists the ones at floor level "
+                                     "in a build script and furnish.tidy clears those; move a cupboard hung at head height "
+                                     "in front of a door by hand.", cells=blocked[:20]))
+    if roof_at_window:
+        findings.append(dict(check="roof-through-window", severity="info", cells=roof_at_window[:20],
+                             message="Sloped pieces sit indoors beside a window. Check whether a lower roof crosses "
+                                     "the wall. Mark the upper rooms with mark_inside and build the roof with "
+                                     "details.gable_roof(..., skip_inside=True)."))
+    if approaches:
+        findings.append(dict(check="door-approach-crowded", severity="info", cells=approaches[:20],
+                             message=f"Furniture two cells in front of or behind {len(approaches)} doors forces an "
+                                     "immediate turn. Check the approach on both sides after furnishing."))
     part, seen = [], set()                                 # per stairwell: hole cells that touch, on one level
     for start in holes:
         if start in seen:
@@ -1462,6 +1568,23 @@ def _window_margins(g: _Grid) -> dict:
     return out
 
 
+# Measured on the 354 v3.5 vanilla quest POIs with 4 or more rooms of 16+ floor cells: the most common room size
+# (bounding box, either way round) covers a median 20% of rooms and at most 60% (school_02), with 3 sizes or more.
+SAME_ROOM_MAX_PCT = 60
+SAME_ROOM_MIN_ROOMS = 4
+
+
+def _room_sizes(rooms: list) -> dict:
+    """The most common room footprint and the share of rooms (16+ floor cells) cut to it; share 0 under 4 rooms."""
+    big = [r for r in rooms if r["floor"] >= 16]
+    dims = Counter(tuple(sorted((r["x"][1] - r["x"][0] + 1, r["z"][1] - r["z"][0] + 1))) for r in big)
+    if len(big) < SAME_ROOM_MIN_ROOMS:
+        return dict(rooms=len(big), distinct=len(dims), size=None, share=0)
+    size, n = dims.most_common(1)[0]
+    share = 100 * n / len(big)
+    return dict(rooms=len(big), distinct=len(dims), size=size, share=round(share, 1), over=share > SAME_ROOM_MAX_PCT)
+
+
 def measure(cfg: Config, base: Path) -> dict:
     g = _Grid(cfg, base)
     f_stats, f_find = _furniture(g)
@@ -1495,9 +1618,18 @@ def measure(cfg: Config, base: Path) -> dict:
         w_find.append(dict(check="indoor-park-benches", severity="info", cells=[c for group in benches for c in group][:20],
                            message=f"Review indoor rooms with three or more park benches ({len(benches)} found). "
                                    "For a waiting area, use indoor chairs facing reception, a side table and a clear aisle."))
+    sizes = _room_sizes(d["rooms"])
+    if sizes.get("over"):
+        w_find.append(dict(check="repeated-room-size", severity="warn", size=sizes["size"],
+                           message=f"{sizes['share']}% of the {sizes['rooms']} rooms are {sizes['size'][0]}x{sizes['size'][1]} "
+                                   f"({sizes['distinct']} room sizes in all). Vanilla quest POIs with 4 or more rooms never "
+                                   f"have more than {SAME_ROOM_MAX_PCT}% of their rooms one size and always have at least 3 sizes; "
+                                   "a plan stamped from one grid cell reads the same on every floor and in every POI of a pack. "
+                                   "Size each room for what it holds: a long hall, a big open floor, small closets, a corridor."))
     fl = max(1, d["floor_cells"])
     loose = d["loose_loot"]
-    stats = dict(picture_heavy_rooms=len(art), rooms_with_park_benches=len(benches), floor_cells=d["floor_cells"], debris=d["debris"],
+    stats = dict(room_sizes=sizes["distinct"], same_size_room_pct=sizes["share"],
+                 picture_heavy_rooms=len(art), rooms_with_park_benches=len(benches), floor_cells=d["floor_cells"], debris=d["debris"],
                  debris_per_100_floor=round(100 * d["debris"] / fl, 1),
                  wall_decor=d["wall_decor"], wall_decor_per_100_floor=round(100 * d["wall_decor"] / fl, 1),
                  loose_loot=loose, loose_loot_inside=d["loose_loot_inside"], quest_containers_inside=d["quest_containers_inside"], loose_loot_per_100_floor=round(100 * loose / fl, 1),
@@ -1754,12 +1886,13 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                      "trigger=\"attack\" (they go for whoever steps in; 45% of vanilla loot rooms) or fire it "
                                      "from a trigger_volume just inside the door (13%).",
                              cells=[tuple(loot["at"])]))
-    if not gates and t >= 2:
-        findings.append(dict(check="no-gated-door", severity="info",
-                             message="No door is opened by a key rack or switch. Vanilla gates one in about half of its "
-                                     "tier 2-4 POIs (49 of 106 at tier 3): a locked door on the route, and its key rack "
-                                     "(houses keyRackWood01, shops/offices keyRackBoxMetal01) or power switch (industrial) "
-                                     "~10 blocks away in a side room. furnish.gated_door does the wiring."))
+    # 90th percentile of distinct unlock sources in V3.5 Clear POIs. One switch can open several doors.
+    usual_max = {1: 1, 2: 1, 3: 2, 4: 2, 5: 5}.get(t)
+    if usual_max is not None and s["door_controls"] > usual_max:
+        findings.append(dict(check="many-door-controls", severity="info",
+                             message=f"{s['door_controls']} key racks or switches unlock doors. At least 90% of vanilla "
+                                     f"tier {t} Clear POIs use {usual_max} or fewer. Keep useful exit shortcuts and "
+                                     "replace repeated stops along the route with open passages or ordinary doors."))
     for k, label, hint in (
         ("debris_per_100_floor", "floor debris", "scatter garbage_decor1-3, newspaperDecor01-04, rubbishDecor, bloodDecor, "
                                                  "glassBroken_* under windows, cntTrashPile*, rubblePile* under damage"),

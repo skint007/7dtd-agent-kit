@@ -9,6 +9,17 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.9.0 (2026-12-13)
+
+- `poi design` compares door controls with 475 vanilla Clear POIs by tier. It flags dense switch routes,
+  crowded door approaches, blocked top landings, indoor roof slopes beside windows and upright pianos away from walls.
+- `poi design` flags indoor crops on dirt piles, beds away from walls, chairs directly behind each
+  other and theater seats outside audience rows. `furnish.face` and `back_to` check the whole headboard.
+- `poi design` flags `repeated-room-size` when a plan has 4 or more rooms of 16+ floor cells and more than
+  60% of them share one footprint, which no vanilla quest POI does, and reports `room_sizes` and `same_size_room_pct`.
+- `dress_room` accepts `keep_clear` for aisles. `gable_roof(skip_inside=True)` keeps overhangs out of marked rooms. Route checks on saved
+  prefabs can walk narrow stairs with rails. The skill covers layout variety across a pack.
+
 ## 0.8.0 (2026-12-13)
 
 - Rooms in scripted POIs no longer all wake the same way. `prefab_builder.sleeper_wakes` picks "active",

@@ -106,6 +106,17 @@ def closes(b, x, y, z, side):
     return shapes.covers(name, rot, side) >= 0.9
 
 
+BEDS = ("bed02", "bedMadeNoFrame", "bedMessyNoFrame", "bedNoFrame")
+
+
+def bed_backed(b, cells, front):
+    """Check the whole headboard, including the second half of a double bed in any rotation."""
+    dx, dz = STEP[front]
+    return all((x - dx, y, z - dz) in cells or closes(b, x - dx, y, z - dz, front)
+               and not b.name(*b.reserved.get((x - dx, y, z - dz), (x - dx, y, z - dz))).startswith("cnt")
+               for x, y, z in cells)
+
+
 def stair_backing(b, x, y, z):
     """A step or the solid fill under a flight that descends to the hanging's level.
     Stop at the foot of the flight so an upstairs stair cannot disqualify a wall downstairs."""
@@ -320,7 +331,23 @@ def put_if_free(b, x, y, z, name, rot=0):
 
 
 def by_door(b, x, y, z):
-    return any("oor" in b.name(x + dx, y, z + dz) for dx, dz in STEP.values())
+    """Reserve the threshold and a second walking cell on either face of a door, including double doors."""
+    for dx, dz in STEP.values():
+        for distance in (1, 2):
+            cell = x + dx * distance, y, z + dz * distance
+            parent = b.reserved.get(cell, cell)
+            n = b.name(*parent)
+            if n == "air":
+                continue
+            tagged = b.game.props(n).get("BlockTag") == "Door"
+            if distance == 1:
+                if "oor" in n or tagged:
+                    return True
+                if solid(b, *cell) and kind(b, *cell) not in ("catwalk", "ladder", "door") and "RailOnly" not in n:
+                    break                                  # a wall in between: a door beyond it is not this cell's
+            if tagged and not n.startswith("cnt") and (b.rot(*parent) % 2 == 0) == bool(dz):
+                return True
+    return False
 
 
 # ---- furniture -----------------------------------------------------------------------------------
@@ -397,6 +424,11 @@ def matching_appliance(b, x, y, z, name, rot):
 
 
 def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
+    if name.startswith(BEDS) and not bed_backed(b, covered_cells(b, x, y, z, name, rot), fronts.facing_at(name, rot)):
+        raise ValueError(f"{name} at {(x, y, z)} needs a wall across the whole headboard")
+    if name == "piano" and not bed_backed(b, [c for c in covered_cells(b, x, y, z, name, rot) if c[1] == y],
+                                          fronts.facing_at(name, rot)):
+        raise ValueError(f"{name} at {(x, y, z)} needs a wall behind both halves")
     _not_on_floor(b, x, y, z, name)
     _in_a_closet(b, x, y, z, name)
     if not allow_pair and matching_appliance(b, x, y, z, name, rot):
@@ -409,7 +441,7 @@ def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
 def face(b, x, y, z, name, toward, tex=0, *, allow_pair=False):
     """Put a prop so it faces `toward` (a seat toward its table, a TV or vending machine toward the room). Looks up
     the prop's own front (fronts.json); raises UnknownFront for props vanilla can't vouch for, and ValueError for
-    a blocked fridge, a wall prop set on the floor or a modular closet piece out in the open.
+    a bed off the wall, a blocked fridge, a wall prop set on the floor or a modular closet piece out in the open.
     Use allow_pair=True to put matching kitchen appliances together."""
     _place_prop(b, x, y, z, name, fronts.rot_facing(name, toward), tex, allow_pair)
 
@@ -539,7 +571,8 @@ def blocked_approach(b, x, y, z, climb):
 def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill="concreteShapes:cube", tex=0, headroom=3,
                  guard=True):
     """Solid stairs: the first step at (x, y, z), `width` columns to the right of the climbing direction, filled under
-    with `fill`. Requires a clear approach one cell deep. Clears headroom (through the slab it ends in). rail: "left"/"right" railed stairs (1x2x1) on that
+    with `fill`. A long side can touch a wall. Leave a clear cell at each end across the full width.
+    Clears headroom through the slab it ends in. rail: "left"/"right" railed stairs (1x2x1) on that
     outer column; the top step stays plain so its rail doesn't poke through the floor. guard: rail off the hole it
     cut in the floor above on every side but the top step's (rail_opening); build the upper floor first. Returns
     the landing cell: the floor block there must be at the top step's height (a stair at y leads onto a block at y)."""
@@ -835,14 +868,15 @@ def board_window(b, x, z, ys, rot, window_name):
 
 # ---- dressing ------------------------------------------------------------------------------------
 
-def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_share=0.12, loot_rate=0.03, loot=LOOSE_LOOT):
+def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_share=0.12, loot_rate=0.03, loot=LOOSE_LOOT, *, keep_clear=()):
     """Junk on the floor (garbage, papers, rubbish decals, blood, small rubble), a few things to search lying
     about (`loot`: trash piles, bags, clothes, coolers; HOUSE_LOOT adds laundry baskets, shoes and luggage) and
     hangings at eye height. Try one hanging per wall_every candidate spots, with no minimum. Limit
-    pictures to one per 80 floor cells, rounded up. Aim for vanilla's 1.6-2.9 loose containers per 100
+    pictures to one per 80 floor cells, rounded up. Pass (x, z) pairs in keep_clear to reserve aisles and
+    open thresholds for this floor. Aim for vanilla's 1.6-2.9 loose containers per 100
     floor cells (at least one a room; loot_rate=0 for none); check with `7dtd-kit poi design`."""
     cells = [(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)
-             if free_floor(b, x, y, z) and not by_door(b, x, y, z) and clear_of_steps(b, x, y, z)]
+             if (x, z) not in keep_clear and free_floor(b, x, y, z) and not by_door(b, x, y, z) and clear_of_steps(b, x, y, z)]
     rng.shuffle(cells)
     junk = max(2, round(len(cells) * floor_rate))
     for x, z in cells[:junk]:
@@ -851,7 +885,7 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_s
     hy = y + 1
     for x in range(x0, x1 + 1):
         for z in range(z0, z1 + 1):
-            if not (b.is_air(x, hy, z) and b.is_air(x, hy + 1, z)) or by_door(b, x, y, z):
+            if (x, z) in keep_clear or not (b.is_air(x, hy, z) and b.is_air(x, hy + 1, z)) or by_door(b, x, y, z):
                 continue
             for side, (dx, dz) in STEP.items():
                 if solid(b, x + dx, hy, z + dz) and solid(b, x + dx, hy + 1, z + dz) and "window" not in b.name(x + dx, hy, z + dz):
@@ -864,6 +898,8 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_s
         n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
         if n in PICTURES and not pictures:
             continue
+        if any((cx, cz) in keep_clear or by_door(b, cx, y, cz) for cx, _, cz in covered_cells(b, x, hy, z, n, fronts.rot_back_to(n, side))):
+            continue
         if hang(b, x, hy, z, n, side):                    # False: a two-wide one that would cross a door or window
             used.add((x, z))
             if n in PICTURES:
@@ -872,7 +908,11 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_s
     for x, z in cells[junk:]:
         if left and out_of_the_way(b, x, y, z):           # some of it can't be walked through; judged as each lands
             try:
-                b.put(x, y, z, rng.choice(loot), rng.randrange(4))
+                name, rot = rng.choice(loot), rng.randrange(4)
+                if any((a, c) in keep_clear or by_door(b, a, y, c) or not clear_of_steps(b, a, y, c)
+                       for a, _, c in b.other_cells(x, y, z, name, rot)):
+                    continue
+                b.put(x, y, z, name, rot)
                 left -= 1
             except ValueError:                             # a two-cell container with no room for its other half
                 pass

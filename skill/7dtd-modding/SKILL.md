@@ -38,7 +38,12 @@ If `configured` is false or `problems` names a path:
   Read the method before patching it; check what calls it.
 - POIs: `7dtd-kit poi tier-spec <tier>` before designing a POI for a tier; `poi info`/`poi compare` for one prefab.
   Before building or changing one, read `references/poi-design.md` (flow, loot rooms, gated doors, which way props
-  face, furniture, stairs, paint, dressing, wear). Props don't share a front: get a prop's rotation from
+  face, furniture, stairs, paint, dressing, wear). For a pack, compare the floor plans together before
+  dressing. Give each place a different route and sightlines. Vary how floors connect. Avoid repeating
+  the same room grid, fork or stair location. Most vanilla tier 1 to 4 Clear POIs have no door controls.
+  Save switches for a useful exit or an occasional route change. Run stairs along walls with both ends
+  clear. Reserve approaches on both sides of doors, put upright pianos against walls and check roof
+  overhangs against upper windows. Props don't share a front: get a prop's rotation from
   `furnish.face` / `furnish.back_to` or `7dtd-kit poi facing <block>`, never from one table. Vanilla structure is
   under half plain cubes: pick blocks from `poi palette <theme>`, look a shape up with `poi shape <name>`, build
   trim, mouldings and roofs with `details.py`, take ready-made pieces from `poi parts`, and get shape rotations
@@ -54,7 +59,8 @@ If `configured` is false or `problems` names a path:
   cabinets one cell above foot level and keep art off stair supports. Choose indoor seating for waiting
   rooms. Check these again after dressing, including the `indoor-park-benches` advisory. Run
   `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
-  chairs facing away from their table, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
+  chairs facing away from their table, a chair against another chair's back, stray theater seats, beds off
+  the wall, indoor crops on exposed dirt, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
   where the theme has none, bare rooms, a spotless outside, walls, ceilings and roofs left as plain cubes, windows
   without trim, pictures hung off the wall or under a cupboard, a closet sunk into the floor or out in a room, windows hard
   against a door, nothing to search until the loot room and too much in it)

@@ -412,6 +412,114 @@ def test_tier1_house_walk(kit, tmp_path):
     assert (8, 1, 1) in f.walk(e, (8, 1, 14))                                     # and the door can still be reached
 
 
+def test_rooms_all_one_size_are_flagged():
+    from sdtdkit.poi.design import SAME_ROOM_MAX_PCT, _room_sizes
+
+    def room(w, d, floor=None):
+        return dict(x=(0, w - 1), z=(0, d - 1), floor=floor or w * d)
+
+    grid = _room_sizes([room(8, 8) for _ in range(6)] + [room(8, 8, 40)])
+    assert grid["share"] == 100 and grid["size"] == (8, 8) and grid["distinct"] == 1
+    varied = _room_sizes([room(8, 8), room(8, 8), room(12, 30), room(4, 5), room(5, 4), room(3, 20)])
+    assert varied["share"] <= SAME_ROOM_MAX_PCT and varied["distinct"] == 4
+    assert _room_sizes([room(8, 8)] * 3)["share"] == 0            # too few rooms to judge
+    assert _room_sizes([room(8, 8)] * 4 + [room(2, 3)])["rooms"] == 4   # closets under 16 cells don't count
+
+
+def test_review_round_one_cases(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import fronts
+    # chairs in tandem: block-shaped wooden chairs and unfolded folding chairs count
+    for chair in ("woodChair1", "chairFoldingMetalUnfoldedBlack"):
+        b = _room(Builder, paint)
+        r = fronts.rot_facing(chair, "north")
+        b.put(5, 1, 5, chair, r)
+        b.put(5, 1, 6, chair, r)
+        assert "chair-behind-chair" in _findings(cfg, b, tmp_path, chair), chair
+    # a piano with wall behind one half only is refused
+    b = _room(Builder, paint)
+    b.put(4, 1, 13, "concreteShapes:cube")             # backing for one cell of a piano standing at z = 12
+    with pytest.raises(ValueError):
+        for x in range(2, 13):
+            for side in ("north",):
+                cells = f.covered_cells(b, x, 1, 12, "piano", fronts.rot_back_to("piano", side))
+                if any(c[0] == 4 for c in cells) and len(cells) > 1:
+                    f.back_to(b, x, 1, 12, "piano", side)
+                    raise AssertionError("accepted")
+    # stepped audience rows are rows
+    b = _room(Builder, paint, sx=20, sz=20, sy=12)
+    r = fronts.rot_facing("theaterSeatDownFullRed", "south")
+    for row, (z, y) in enumerate(((6, 1), (8, 2), (10, 3))):
+        if y > 1:
+            b.fill(3, 1, z, 9, y - 1, z + 1, "concreteShapes:cube")
+        for x in range(4, 9):
+            b.put(x, y, z, "theaterSeatDownFullRed", r)
+    assert "theater-seat-outside-rows" not in _findings(cfg, b, tmp_path, "stepped")
+
+
+def test_review_round_two_cases(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    import fronts
+    b = _room(Builder, paint)
+    r = fronts.rot_facing("chairCampingRandomHelper", "north")
+    b.put(5, 1, 5, "chairCampingRandomHelper", r)
+    b.put(5, 1, 6, "chairCampingRandomHelper", r)
+    assert "chair-behind-chair" in _findings(cfg, b, tmp_path, "camping")
+    b = _room(Builder, paint)
+    with pytest.raises(ValueError):                    # a frameless bed in the open needs a wall behind it
+        f.face(b, 8, 1, 8, "bedNoFrameRandomHelperWhite", "north")
+    b = _room(Builder, paint)                          # a floor ramp beside a window is no roof
+    b.put(1, 1, 8, "concreteShapes:ramp", 1)
+    b.put(0, 1, 8, "woodShapes:window01", 1)
+    assert "roof-through-window" not in _findings(cfg, b, tmp_path, "ramp")
+
+
+def test_review_round_three_cases(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    for x in range(2, 10):                             # a run of cabinets is no wall behind a bed
+        b.put(x, 1, 5, "cntCabinetBottomBrokenDoor", 0)
+    for x in (4, 5, 6, 7):
+        with pytest.raises(ValueError, match="headboard"):
+            f.back_to(b, x, 1, 6, "bed02RandomHelper", "south")
+    b = _room(Builder, paint)
+    b.put(8, 1, 8, "cntArmoireDoorsBrown", 0)
+    assert f.by_door(b, 9, 1, 8) or f.by_door(b, 8, 1, 7) or f.by_door(b, 7, 1, 8) or f.by_door(b, 8, 1, 9)
+
+
+def test_review_round_four_cases(kit):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    b.clear(7, 1, 0, 9, 3, 0)
+    b.put(8, 1, 0, "rollUpGate3x3White", 0)
+    assert f.by_door(b, 8, 1, 1)                       # a tagged gate keeps its threshold
+    b = _room(Builder, paint)
+    b.put(8, 1, 0, "concreteShapes:doorTrim1mDouble", 0)
+    assert not f.by_door(b, 8, 1, 2)                   # trim two cells away is no door
+
+
+def test_review_round_five_cases(kit):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    b.clear(8, 1, 0, 8, 2, 0)
+    b.put(8, 1, 0, "commercialDoorV2Grey", 0)
+    assert f.by_door(b, 8, 1, 2)                       # two cells straight through a door
+    b.fill(7, 1, 1, 9, 3, 1, "concreteShapes:cube")
+    assert not f.by_door(b, 8, 1, 2)                   # not past a wall that stands in between
+
+
+def test_review_round_seven_catwalk_threshold(kit):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    b.clear(8, 1, 0, 8, 2, 0)
+    b.put(8, 1, 0, "commercialDoorV2Grey", 0)
+    b.put(8, 1, 1, f.WALK, 0)
+    assert f.by_door(b, 8, 1, 2)                       # a catwalk is walked through, not a wall
+    b.put(8, 1, 1, "air")
+    b.put(8, 1, 1, f.RAIL_ONLY, 1)
+    assert f.by_door(b, 8, 1, 2)                       # nor is a rail standing on one edge of the cell
+
+
 def test_sleeper_wakes_follow_the_tier_mix(kit):
     from prefab_builder import SLEEPER_WAKE_MIX, sleeper_wakes
     counts = [2, 0, 1, 3, 1, 2, 0, 1, 2, 1, 3, 2, 1, 1, 2, 1, 2, 1, 1, 2, 0, 7]
