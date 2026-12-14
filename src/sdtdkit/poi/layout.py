@@ -811,11 +811,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     if not starts:
         return {}, []
     # the loot room as the cells a few steps from the stash: its flood runs through open arches, so a gallery an
-    # arch joins to it would make the way in past the front door look like a shortcut
+    # arch joins to it would make the way in look like a shortcut one step past the front door
     room = set(loot.get("_cells", set()))
     target = {c for x, y, z in loot["stash"] for c in ((x + i, y, z + j) for i, j in DIRS) if c in room}
     edge = list(target)
-    for _ in range(STASH_REACH):
+    for _ in range(STASH_REACH - 1):                # one step from the stash already, STASH_REACH at most
         edge = [o for x, y, z in edge for o in ((x + i, y, z + j) for i, j in DIRS) if o in room and o not in target]
         target |= set(edge)
     if not target:
@@ -858,11 +858,6 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     indoor = sum(1 for x, y, z in path if g.inside[z, y, x])
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
-    # the loot room's floor away from the stash (a gallery an arch joins to it) is a room on the way, like any other
-    far = {(x, rooms[i]["y"], z) for i in loot_rooms for x, z in rooms[i].get("_cells", ())} - target
-    if len(far) >= 16:
-        room_cells["far"] = far
-        big.append("far")
     every = set().union(*room_cells.values()) if room_cells else set()
     def short(off):
         """The loot-room cell a walk with `off` off limits reaches within BYPASS_INDOOR steps indoors, or None:

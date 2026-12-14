@@ -13,7 +13,7 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
 - `loot-room-from-outside` finds the way in with the fewest steps indoors (a courtyard reached through a short
   passage is a way round however far across it is), and measures the loot room as the floor a few steps from the
-  stash, so a gallery an arch joins to it counts as a room on the way, not a shortcut past the front door.
+  stash, so a gallery an arch joins to it is part of the way in, not a shortcut one step past the front door.
 - `furnish.walk` takes `cost=` (0 or 1 per cell) and then takes the cheapest way to each cell.
 
 ## 0.11.2 (2026-12-14)

@@ -1162,3 +1162,25 @@ def test_gallery_through_an_arch_is_not_the_loot_room(kit, tmp_path):
     loot = design._loot_room(g, {})
     stats, findings = layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
     assert not findings, stats
+
+
+def test_big_loot_room_with_an_outside_door(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    b = Builder(40, 6, 30)
+    b.props = [("PrefabSize", "40, 6, 30"), ("YOffset", "0")]
+    b.fill(0, 0, 0, 39, 0, 29, "terrDirt")
+    b.fill(2, 1, 2, 37, 4, 27, "concreteShapes:cube", 0, paint(2))
+    for x0, z0, x1, z1 in ((3, 3, 24, 12), (3, 15, 12, 25)):            # a 22x10 loot room, an office
+        b.clear(x0, 1, z0, x1, 3, z1)
+        b.mark_inside(x0, 1, z0, x1, 3, z1)
+    b.clear(10, 1, 2, 10, 2, 2)
+    b.put(10, 1, 2, "commercialDoorV2Grey", 0)             # unlocked, straight onto the lot
+    b.mark_inside(10, 1, 2, 10, 2, 2)
+    b.put(14, 1, 6, "cntLootChestHeroInsecureT1", 0)
+    b.put(15, 1, 6, "cntAmmoPileSmall", 0)
+    g = _grid(cfg, b, tmp_path, "bigloot")
+    loot = design._loot_room(g, {})
+    stats, findings = layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
+    assert findings and stats["loot_room_reached_past_rooms"] == 0
