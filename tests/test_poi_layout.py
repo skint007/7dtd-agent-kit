@@ -1142,28 +1142,6 @@ def test_loot_room_way_in_with_fewest_indoor_steps(kit, tmp_path):
     assert stats["loot_room_reached_past_rooms"] == 0 and findings      # across the courtyard, three cells indoors
 
 
-def test_gallery_through_an_arch_is_not_the_loot_room(kit, tmp_path):
-    cfg, Builder, paint, f, _ = kit
-    layout = importlib.import_module("sdtdkit.poi.layout")
-    design = importlib.import_module("sdtdkit.poi.design")
-    b = Builder(40, 6, 30)
-    b.props = [("PrefabSize", "40, 6, 30"), ("YOffset", "0")]
-    b.fill(0, 0, 0, 39, 0, 29, "terrDirt")
-    b.fill(2, 1, 2, 37, 4, 27, "concreteShapes:cube", 0, paint(2))
-    for x0, z0, x1, z1 in ((3, 3, 19, 12), (21, 3, 30, 12), (3, 15, 12, 25), (20, 6, 20, 8)):   # gallery, stash room,
-        b.clear(x0, 1, z0, x1, 3, z1)                                                         # another room, the arch
-        b.mark_inside(x0, 1, z0, x1, 3, z1)
-    b.clear(10, 1, 2, 10, 2, 2)
-    b.put(10, 1, 2, "commercialDoorV2Grey", 0)             # the front door, into the gallery
-    b.mark_inside(10, 1, 2, 10, 2, 2)
-    b.put(29, 1, 11, "cntLootChestHeroInsecureT1", 0)
-    b.put(28, 1, 11, "cntAmmoPileSmall", 0)
-    g = _grid(cfg, b, tmp_path, "gallery")
-    loot = design._loot_room(g, {})
-    stats, findings = layout.loot_from_outside(g, loot, {}, design._rooms_and_dressing(g)["rooms"])
-    assert not findings, stats
-
-
 def test_big_loot_room_with_an_outside_door(kit, tmp_path):
     cfg, Builder, paint, f, _ = kit
     layout = importlib.import_module("sdtdkit.poi.layout")

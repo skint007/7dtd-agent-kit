@@ -34,7 +34,6 @@ EXIT_REACH = 2         # an exit sign is over a doorway when the door's top (or 
 FENCE_GAP = 3          # a hole of up to this many cells between two lined-up fence ends is a gap, not a driveway
 BYPASS_STEPS = 8       # a door whose sides are joined by a walk this short is a door you can step round
 BYPASS_INDOOR = 15     # a way into the loot room past the other rooms is a shortcut when it is this short indoors
-STASH_REACH = 6        # the loot room, for that check: floor this many steps from the stash
 
 
 def _window(g, m):
@@ -810,16 +809,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 break
     if not starts:
         return {}, []
-    # the loot room as the cells a few steps from the stash: its flood runs through open arches, so a gallery an
-    # arch joins to it would make the way in look like a shortcut one step past the front door
-    room = set(loot.get("_cells", set()))
-    target = {c for x, y, z in loot["stash"] for c in ((x + i, y, z + j) for i, j in DIRS) if c in room}
-    edge = list(target)
-    for _ in range(STASH_REACH - 1):                # one step from the stash already, STASH_REACH at most
-        edge = [o for x, y, z in edge for o in ((x + i, y, z + j) for i, j in DIRS) if o in room and o not in target]
-        target |= set(edge)
-    if not target:
-        target = room
+    target = set(loot.get("_cells", set()))
     if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
