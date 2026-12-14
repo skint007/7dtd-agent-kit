@@ -95,7 +95,7 @@ def windows_and_doors(g) -> tuple[dict, list]:
         elif n.startswith("wallClock"):
             clocks += 1
             f = y - 1                              # down to the room's floor, past a cabinet or counter under it
-            while f > 0 and (not g.solid(x, f, z) and g.passable(x, f, z, doors=False) or g.name(x, f, z).startswith("cnt")):
+            while f > 0 and (not g.solid(x, f, z) or g.name(x, f, z).startswith("cnt")):     # desks are models
                 f -= 1
             if y - f - 1 < CLOCK_MIN:
                 low_clocks.append((x, y, z))
@@ -661,7 +661,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             # fence top, a car roof or a pilaster), not behind a fence panel on the lot line, not a shut door
             for y in range(max(1, -g.yoffset), g.sy - 1):       # not under the world's ground (YOffset)
                 c = (x, y, z)
-                if g.inside[z, y, x] or not stand(c) or kind((x, y - 1, z)) != "floor" or c in shut_cells:
+                if g.inside[z, y, x] or not stand(c) or kind((x, y - 1, z)) not in ("floor", "block") or c in shut_cells:
                     continue
                 if y > max(1, -g.yoffset) + 1 and not g.name(x, y - 1, z).startswith("terr"):
                     break                          # a roof or a wall top reaching the lot line, not the ground

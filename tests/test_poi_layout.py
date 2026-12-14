@@ -447,3 +447,10 @@ def test_review_round_eight_cases(kit, tmp_path):
     cfg, Builder, paint, f, ex = kit
     with pytest.raises(ValueError, match="inside corner"):
         ex.fence(_ground(Builder), [(2, 2), (12, 2), (12, 12), (6, 12), (6, 8), (2, 8), (2, 2)], 1, openings=[(6, 8)])
+
+
+def test_review_round_nine_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    b = _room(Builder, paint)
+    b.put(5, 1, 14, "officeDesk", 0)
+    assert f.height_above_floor(b, 5, 3, 14) == 2          # a desk isn't the floor
