@@ -9,6 +9,14 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.1 (2026-12-14)
+
+- `loot-room-from-outside` ends the loot room at an open arch (one with a lintel, between wider spaces) and at
+  walls the old flood climbed over: a hall or barn joined to the stash room is a room on the way, so a door into
+  it is no longer reported as a shortcut. A building the old flood ran right through is now checked (a diner's
+  back door into the kitchen with the stash), and traders are skipped. Vanilla: 40 POIs reported before, 35 now:
+  seven false reports gone (a pocket or hall the old flood reached over a wall or through an arch), two new.
+
 ## 0.12.0 (2026-12-14)
 
 - POI scripts and checks know blocks that mods add. `Builder`, `fronts` and the other scripts read the mods named

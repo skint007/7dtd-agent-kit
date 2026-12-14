@@ -801,6 +801,109 @@ def cramped_rooms(g, rooms: list, levels=None) -> tuple[dict, list]:
 
 # ---- loot room from outside ---------------------------------------------------------------------------------------
 
+ARCH_WIDE = 3          # an opening this wide or narrower in a wall, between two wider spaces, is an arch
+ARCH_DEEP = 2          # through a wall this thick
+
+
+def _arches(g, cells: set, y: int) -> set:
+    """The floor cells (x, z) at height `y` in open arches: a run of floor across an opening at most ARCH_WIDE
+    wide, through at most ARCH_DEEP of wall (two cells of wall, two high, at each end), with a run of floor at
+    least two cells wider on both sides of it."""
+    floor = {(x, z) for x, yy, z in cells if yy == y}
+
+    def wall(x, z):
+        return all(g.inb(x, y + h, z) and g.solid(x, y + h, z) for h in (0, 1))
+
+    def run(x, z, a):                              # the run of floor through (x, z) along axis a: its two ends
+        i, j = (1, 0) if a == "x" else (0, 1)
+        lo, hi = (x, z), (x, z)
+        while (lo[0] - i, lo[1] - j) in floor:
+            lo = (lo[0] - i, lo[1] - j)
+        while (hi[0] + i, hi[1] + j) in floor:
+            hi = (hi[0] + i, hi[1] + j)
+        return lo, hi
+    out = set()
+    for a in ("x", "z"):
+        i, j = (1, 0) if a == "x" else (0, 1)
+        pinched = {}                               # cell -> the wall cells closing the run at each end
+        for c in floor:
+            lo, hi = run(*c, a)
+            w = hi[0] - lo[0] + hi[1] - lo[1] + 1
+            if (w <= ARCH_WIDE and all(wall(lo[0] - k * i, lo[1] - k * j) for k in (1, 2))
+                    and all(wall(hi[0] + k * i, hi[1] + k * j) for k in (1, 2))):
+                pinched[c] = ((lo[0] - i, lo[1] - j), (hi[0] + i, hi[1] + j))
+        seen = set()
+        for c in pinched:                          # each opening: pinched cells joined across the wall
+            if c in seen:
+                continue
+            grp, todo = set(), [c]
+            seen.add(c)
+            while todo:
+                o = todo.pop()
+                grp.add(o)
+                for d in DIRS:
+                    nb = (o[0] + d[0], o[1] + d[1])
+                    if nb in pinched and nb not in seen:
+                        seen.add(nb)
+                        todo.append(nb)
+            k = 1 if a == "x" else 0               # the axis through the wall
+            depth = max(o[k] for o in grp) - min(o[k] for o in grp) + 1
+            w = max(o[1 - k] for o in grp) - min(o[1 - k] for o in grp) + 1
+            sides = []
+            for o in grp:                          # floor beyond either face of the wall, and how wide it is there
+                for s in (-1, 1):
+                    nb = (o[0] + s * j, o[1] + s * i)
+                    if nb in floor and nb not in grp:
+                        lo, hi = run(*nb, a)
+                        sides.append((s, hi[0] - lo[0] + hi[1] - lo[1] + 1))
+            def lintel(o):                         # the wall rises to a lintel over it: not a gap in a run of shelving
+                h = next((h for h in (2, 3, 4) if g.inb(o[0], y + h, o[1]) and g.solid(o[0], y + h, o[1])), None)
+                return h is not None and all(g.inb(e[0], y + k, e[1]) and g.solid(e[0], y + k, e[1])
+                                             for e in pinched[o] for k in range(h + 1))
+            if depth <= ARCH_DEEP and all(map(lintel, grp)) and {s for s, wide in sides if wide >= w + 2} == {-1, 1}:
+                out |= grp
+    return out
+
+
+def _loot_core(g, loot: dict, thin=frozenset()) -> tuple[set, set]:
+    """The loot room's cells short of any arch out of it, and the standing room past its arches: the room's flood
+    runs through open arches (and over walls by the air above them), so a gallery an arch joins to the stash room
+    would count as loot room, and a way in through the gallery as a shortcut."""
+    cells = set(loot.get("_cells", set()))
+    y = min((c[1] for c in cells), default=0)       # the floor the room's flood started on
+    cut = _arches(g, cells, y)
+    cells |= {c for c in thin if y <= c[1] <= y + 3}    # a chain-link cage stands in the loot room, not round it
+
+    def stand(c):                                   # head room over it and something under foot
+        up = (c[0], c[1] + 1, c[2])
+        return (c in cells and (c[0], c[1] - 1, c[2]) not in cells and (c[0], c[2]) not in cut
+                and (up in cells or c[1] + 1 > y + 3 and g.passable(*up, doors=False)))
+    standing = {c for c in cells if stand(c)}
+    seeds = [o for x, sy, z in loot["stash"] if abs(sy - y) <= 1 for i, j in DIRS for dy in (-1, 0, 1)
+             if (o := (x + i, sy + dy, z + j)) in standing]
+    core, todo = set(seeds), list(seeds)
+    while todo:                                     # walk it: a step up or down at a time
+        o = todo.pop()
+        for i, j in DIRS:
+            for dy in (0, 1, -1):
+                nb = (o[0] + i, o[1] + dy, o[2] + j)
+                if nb in standing and nb not in core:
+                    core.add(nb)
+                    todo.append(nb)
+    if not core:
+        return cells, set()
+    cols = {(x, z) for x, _, z in core}
+    free = {(x, z) for x, _, z in standing} - cols  # the floor through the arches (not shelf tops out of reach)
+    rest, todo = set(), [(a[0] + i, a[1] + j) for a in cut for i, j in DIRS if (a[0] + i, a[1] + j) in free]
+    while todo:
+        o = todo.pop()
+        if o in rest:
+            continue
+        rest.add(o)
+        todo += [(o[0] + i, o[1] + j) for i, j in DIRS if (o[0] + i, o[1] + j) in free]
+    cols |= {(x + i, z + j) for x, z in cols for i, j in DIRS} - rest   # and its edge: switches, furniture, walls
+    return {c for c in cells if (c[0], c[2]) in cols}, {c for c in cells if (c[0], c[2]) in rest}
+
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
     """Can a player walk to the loot room from outside the lot without going through the building? Walks from every
     cell on the lot's edge that can be stepped into from beyond it, with locked doors shut, a switch- or key-opened
@@ -849,7 +952,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 break
     if not starts:
         return {}, []
-    target = set(loot.get("_cells", set()))
+    target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
@@ -888,6 +991,20 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     indoor = sum(1 for x, y, z in path if g.inside[z, y, x])
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
+    if beyond and not loot.get("open"):            # each space past an arch that's no other room is one on the way
+        left = {(x, z) for x, _, z in beyond} - {(x, z) for x, _, z in set().union(*room_cells.values())}
+        while left:
+            part, todo = set(), [left.pop()]
+            while todo:
+                o = todo.pop()
+                part.add(o)
+                for i, j in DIRS:
+                    if (o[0] + i, o[1] + j) in left:
+                        left.discard((o[0] + i, o[1] + j))
+                        todo.append((o[0] + i, o[1] + j))
+            key = ("beyond", min(part))
+            room_cells[key] = {c for c in beyond if (c[0], c[2]) in part}
+            big += [key] if len(part) >= 16 else []
     every = set().union(*room_cells.values()) if room_cells else set()
     def short(off):
         """The loot-room cell a walk with `off` off limits reaches within BYPASS_INDOOR steps indoors, or None:
