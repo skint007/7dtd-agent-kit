@@ -295,6 +295,60 @@ def at_door(b, cells):
     return None
 
 
+def door_way(b, cells):
+    """A door whose way through any of the cells is in: the cell straight in front of or behind a door leaf, at the
+    door's foot or head height. Returns the door's cell or None."""
+    for cx, cy, cz in cells:
+        for dx, dz in STEP.values():
+            for dy in (0, -1):
+                c = (cx + dx, cy + dy, cz + dz)
+                if c in cells or not b.inb(*c) or kind(b, *c) != "door":
+                    continue
+                par = b.reserved.get(c, c)
+                n = b.name(*par)
+                if n.startswith("cnt") or "Trim" in n or "atch" in n:
+                    continue
+                leaf = [o for o in [par] + list(getattr(b, "children_of", {}).get(par, [])) if o[1] == par[1]]
+                xs, zs = {o[0] for o in leaf}, {o[2] for o in leaf}
+                along_x = len(xs) > 1 or len(zs) == 1 and b.rot(*par) % 2 == 0
+                if (dz != 0) == along_x and 0 <= cy - par[1] <= 1:   # across the doorway, not along its wall
+                    return c
+    return None
+
+
+def double_of(b, single):
+    """The game's double door of the make `single` is (commercialDoorV2Grey -> commercialDoorDoubleV2Grey,
+    interiorDoorOldOak -> interiorDoorOldDoubleOak, oldWoodDoor -> oldWoodDoorDouble), or None."""
+    if "Double" in single:
+        return single
+    for i in sorted(range(len(single) + 1), key=lambda i: (single[:i].endswith("Door") is False, -i)):
+        cand = single[:i] + "Double" + single[i:]
+        if b.game.exists(cand) and (b.game.multidim(cand) or (1, 1, 1))[0] == 2:
+            return cand
+    return None
+
+
+def double_door(b, a, c, y, single, locked=False):
+    """One double door across the two side-by-side cells a and c ((x, z) pairs) of a doorway at foot height y,
+    the double of `single`'s make (double_of). Clears the 2x2 opening first. Returns the parent cell."""
+    name = double_of(b, single) or single
+    if (b.game.multidim(name) or (1, 1, 1))[0] != 2:
+        raise ValueError(f"{single} has no double door in the game: set two doorways apart instead")
+    (ax, az), (cx, cz) = sorted([tuple(a), tuple(c)])
+    if abs(ax - cx) + abs(az - cz) != 1:
+        raise ValueError(f"{a} and {c} are not side by side")
+    want = {(ax, az), (cx, cz)}
+    b.clear(ax, y, az, cx, y + 1, cz)
+    for rot in ((0, 2) if az == cz else (1, 3)):
+        for px, pz in sorted(want):
+            if {(o[0], o[2]) for o in b.other_cells(px, y, pz, name, rot) if o[1] == y} | {(px, pz)} == want:
+                b.put(px, y, pz, name, rot)
+                if locked:
+                    b.lock(px, y, pz)
+                return (px, y, pz)
+    raise ValueError(f"no turn of {name} fits {sorted(want)}")
+
+
 def _roomy(b, x, y, z, limit=12):
     """At least `limit` floor cells can be walked from here without passing a door: a room, not a closet."""
     seen, todo = {(x, z)}, [(x, z)]
@@ -533,6 +587,9 @@ def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
     if name.startswith(MOUNTED) and (d := at_door(b, cells)):
         raise ValueError(f"{name} at {(x, y, z)} would hang in front of or over the door at {d}: the wall over a door "
                          "is the exit sign's (exit_sign)")
+    if not name.startswith(FLOOR_DECOR + ("signExit", "rubble", "sleeper")) and (d := door_way(b, cells)):
+        raise ValueError(f"{name} at {(x, y, z)} would stand or hang in the way through the door at {d}: keep the cell "
+                         "either side of a door clear to head height")
     if not allow_pair and matching_appliance(b, x, y, z, name, rot):
         raise ValueError(f"{name} at {(x, y, z)} duplicates its neighbour. Use allow_pair=True for a deliberate pair")
     if name.startswith(FRIDGES) and (front := fronts.facing_at(name, rot)) and fridge_blocked(b, x, y, z, front):
@@ -1052,10 +1109,28 @@ def kind(b, x, y, z):
         return "ladder"
     if n.startswith("terr") or n.endswith((":cube", ":cubeHalf")) or "stairs" in n.lower():
         return "floor"
+    if flat_on_floor(b, x, y, z, n):
+        return "catwalk"                                  # a mat, a roof's surface plate: you walk on it, not over it
     collide = p.get("Collide")
     if p.get("Shape") == "ModelEntity" and collide is not None and "movement" not in collide:
         return "free"                                     # the game lets a player through it: trash piles, bags
     return "block"
+
+
+FLAT = 0.25            # a shape no taller than this, lying on the bottom of its cell, is walked on like a floor
+
+
+def flat_on_floor(b, x, y, z, name=None):
+    """A shape lying flat on the bottom of its cell (a plate laid as a mat or a roof's surface, a floor strip): a
+    player steps onto it and stands in its cell, with the rest of the cell's height above."""
+    n = name or b.name(x, y, z)
+    if ":" not in n or not shapes.known(n) or not hasattr(b, "rot"):
+        return False
+    rot = b.rot(x, y, z)
+    if rot >= 24:
+        return False
+    lo, hi = shapes.box(n, rot)
+    return lo[1] < 0.05 and hi[1] <= FLAT
 
 
 def walk(b, start, traps="fall", off_limits=None, gates=None, closed=(), thin=(), edges=()):

@@ -58,7 +58,9 @@ def _checks(cfg, b, tmp_path, name):
     layout = importlib.import_module("sdtdkit.poi.layout")
     g = _grid(cfg, b, tmp_path, name)
     found = {}
-    for _stats, findings in (layout.windows_and_doors(g), layout.fences(g), layout.doors_walked_round(g)):
+    for _stats, findings in (layout.windows_and_doors(g), layout.fences(g), layout.doors_walked_round(g),
+                             layout.doors_and_their_ways(g), layout.on_flat_plates(g), layout.bathrooms_without_floor(g),
+                             layout.window_glazing(g)):
         found.update({f["check"]: f for f in findings})
     return found
 
@@ -454,3 +456,141 @@ def test_review_round_nine_cases(kit, tmp_path):
     b = _room(Builder, paint)
     b.put(5, 1, 14, "officeDesk", 0)
     assert f.height_above_floor(b, 5, 3, 14) == 2          # a desk isn't the floor
+
+
+# ---- second in-game walk (Off the Map 2.1.0) ------------------------------------------------------------------------
+
+def test_single_doors_side_by_side_and_double_doors(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _room(Builder, paint)
+    b.clear(6, 1, 0, 7, 2, 0)
+    for x in (6, 7):
+        b.put(x, 1, 0, "commercialDoorV2Grey", 0)          # two singles in one doorway
+    assert "doors-side-by-side" in _checks(cfg, b, tmp_path, "pair")
+    assert f.double_of(b, "commercialDoorV2Grey") == "commercialDoorDoubleV2Grey"
+    assert f.double_of(b, "interiorDoorOldOak") == "interiorDoorOldDoubleOak"
+    assert f.double_of(b, "oldWoodDoor") == "oldWoodDoorDouble"
+    assert f.double_of(b, "exteriorScreenDoor") is None
+    par = f.double_door(b, (6, 0), (7, 0), 1, "commercialDoorV2Grey", locked=True)
+    assert b.name(*par) == "commercialDoorDoubleV2Grey"
+    assert {(c[0], c[2]) for c in b.other_cells(*par, b.name(*par), b.rot(*par)) if c[1] == 1} | {(par[0], par[2])} == {(6, 0), (7, 0)}
+    assert "doors-side-by-side" not in _checks(cfg, b, tmp_path, "double")
+    with pytest.raises(ValueError):
+        f.double_door(b, (2, 0), (4, 0), 1, "commercialDoorV2Grey")      # not side by side
+
+
+def test_props_hung_on_doors_and_furniture_in_the_way(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))   # a wall across the room with two doors
+    for x in (4, 10):
+        b.clear(x, 1, 8, x, 2, 8)
+        b.put(x, 1, 8, "commercialDoorV2Grey", 0)
+    b.put(4, 2, 9, "candleWallLight", fronts_rot(f, "candleWallLight", "south"))   # hung on the door
+    b.put(10, 1, 7, "cntFileCabinetTallRandomLootHelper", 0)                     # standing in the way
+    found = _checks(cfg, b, tmp_path, "atdoor")
+    assert [tuple(c) for c in found["prop-hung-on-door"]["cells"]] == [(4, 2, 9)]
+    assert [tuple(c) for c in found["furniture-at-door"]["cells"]] == [(10, 1, 7)]
+    b.lock(10, 1, 8)                                       # a locked door: shut off on purpose
+    assert "furniture-at-door" not in _checks(cfg, b, tmp_path, "locked")
+
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(4, 1, 8, 4, 2, 8)
+    b.put(4, 1, 8, "commercialDoorV2Grey", 0)
+    with pytest.raises(ValueError, match="door"):
+        f.back_to(b, 4, 2, 9, "tvSmallWall1x1", "south")
+    with pytest.raises(ValueError, match="in the way through the door"):
+        f.back_to(b, 4, 2, 9, "candleWallLight", "south")
+    with pytest.raises(ValueError, match="in the way through the door"):
+        f.back_to(b, 4, 1, 7, "cntFileCabinetTallRandomLootHelper", "north")
+    f.back_to(b, 6, 1, 9, "cntFileCabinetTallRandomLootHelper", "south")   # beside the door's way is fine
+
+
+def test_rails_over_a_flat_plate_float(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    import shapes
+    b = _room(Builder, paint)
+    for x in range(3, 7):
+        d.put_toward(b, x, 1, 5, "woodShapes:plate", "bottom")                      # a mat
+        b.put(x, 2, 5, f.RAIL_ONLY, shapes.rot_edges(f.RAIL_ONLY, {"south"}))      # ropes a block over it
+    assert f.flat_on_floor(b, 3, 1, 5) and f.kind(b, 3, 1, 5) == "catwalk"
+    assert "on-flat-plate" in _checks(cfg, b, tmp_path, "mat")
+
+    b = _room(Builder, paint)
+    for x in range(3, 7):
+        b.put(x, 1, 5, "woodShapes:cube", 0)                                        # a platform a block high
+        b.put(x, 2, 5, f.RAIL_ONLY, shapes.rot_edges(f.RAIL_ONLY, {"south"}))
+    assert "on-flat-plate" not in _checks(cfg, b, tmp_path, "platform")
+
+
+def test_walker_steps_onto_a_flat_plate(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    b = _room(Builder, paint, sx=10, sz=6)
+    b.fill(5, 1, 1, 5, 4, 4, "concreteShapes:cube", 0, paint(2))      # a wall with a door in it
+    b.clear(5, 1, 2, 5, 2, 2)
+    b.put(5, 1, 2, "commercialDoorV2Grey", 1)
+    for x in range(6, 9):                                              # the far side's floor is a roof's surface plates
+        for z in range(1, 5):
+            d.put_toward(b, x, 1, z, "concreteShapes:plate", "bottom")
+    seen = f.walk(b, (2, 1, 2))
+    assert (7, 1, 2) in seen                                           # through the door and on along the plates
+
+
+def _bathroom(Builder, paint, depth, fixtures):
+    b = _room(Builder, paint, sx=10, sz=10)
+    z1 = 1 + depth
+    b.fill(1, 1, z1, 3, 4, z1, "concreteShapes:cube", 0, paint(2))   # the bathroom's wall, x 1..2 inside, door at x 3
+    b.fill(3, 1, 1, 3, 4, z1, "concreteShapes:cube", 0, paint(2))
+    b.clear(3, 1, 1, 3, 2, 1)
+    b.put(3, 1, 1, "interiorHouseDoorWhite", 1)
+    for (x, z), name in fixtures.items():
+        b.put(x, 1, z, name, 0)
+    return b
+
+
+def test_bathroom_with_no_floor(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _bathroom(Builder, paint, 2, {(1, 1): "utilitySink", (2, 1): "cntToilet03", (1, 2): "cntToilet03",
+                                      (2, 2): "utilitySink"})
+    assert "bathroom-no-floor" in _checks(cfg, b, tmp_path, "tiny")
+    b = _bathroom(Builder, paint, 3, {(1, 1): "utilitySink", (1, 3): "cntToilet03", (2, 3): "utilitySink"})
+    assert "bathroom-no-floor" not in _checks(cfg, b, tmp_path, "roomy")
+    b = _bathroom(Builder, paint, 1, {(2, 1): "cntToilet03"})          # a toilet closet: vanilla's own
+    b.fill(1, 1, 1, 1, 4, 1, "concreteShapes:cube", 0, paint(2))
+    assert "bathroom-no-floor" not in _checks(cfg, b, tmp_path, "closet")
+
+
+def test_window_glazing(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _room(Builder, paint)
+    for x in range(3, 9):
+        for y in (1, 2):
+            b.put(x, y, 0, "glassBusinessBlock" if x < 6 else "woodShapes:window01", 0)
+    found = _checks(cfg, b, tmp_path, "mixed")
+    assert "window-mixed-glazing" in found and "glass-cube-windows" in found
+    b = _room(Builder, paint)
+    for x in range(3, 9):
+        for y in (1, 2):
+            b.put(x, y, 0, "woodShapes:window01", 0)
+        b.put(x, 1, 5, "woodShapes:cube", 0)
+        b.put(x, 2, 5, "glassBusinessBlock", 0)                       # a display case on a counter
+    found = _checks(cfg, b, tmp_path, "panes")
+    assert "window-mixed-glazing" not in found and "glass-cube-windows" not in found
+
+
+def test_cramped_room_of_solid_shelving(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    b = _room(Builder, paint, sx=12, sz=8)
+    for x in range(2, 10):                                 # shelf blocks two high, wall to wall, one-cell lanes
+        for z in (2, 3, 5):
+            for y in (1, 2):
+                d.put_toward(b, x, y, z, "woodShapes:cubeHalfBookshelfTriple", "north")
+    g = _grid(cfg, b, tmp_path, "shelves")
+    stats, findings = layout.cramped_rooms(g, design._rooms_and_dressing(g)["rooms"])
+    assert stats["cramped_rooms"] == 1

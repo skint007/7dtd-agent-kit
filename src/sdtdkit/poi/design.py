@@ -31,7 +31,9 @@ The checks combine measurements of vanilla POIs with problems players spotted du
     has, and an infested quest with no cache
   - walked in game (layout.py): props in front of windows, hangings over doors, low clocks, stray exit signs,
     chain-link fences doubled or not joining at corners or gapped, doors with no wall or a way round, rooms
-    filled wall to wall, a loot room reached from outside without going through the building
+    filled wall to wall (solid shelving counted as furniture), a loot room reached from outside without going
+    through the building; single doors set side by side, props in front of or hung on a door, blocks floating
+    over a mat laid as a flat plate, bathrooms with no floor left, window openings mixing glass cubes and panes
   - detail: how much of the structure is plain cubes, overall and per part of the building (outside walls and
     their top and bottom courses, inside walls where they meet floor and ceiling, ceilings, roofs), how many
     shapes are in use, and whether windows are framed; each finding names what vanilla puts in that part
@@ -1612,7 +1614,8 @@ def measure(cfg: Config, base: Path) -> dict:
     d = _rooms_and_dressing(g)
     from . import layout
     for check in (layout.windows_and_doors(g), layout.fences(g), layout.doors_walked_round(g),
-                  layout.cramped_rooms(g, d["rooms"])):
+                  layout.cramped_rooms(g, d["rooms"]), layout.doors_and_their_ways(g), layout.on_flat_plates(g),
+                  layout.bathrooms_without_floor(g), layout.window_glazing(g)):
         k_stats.update(check[0])
         k_find += check[1]
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
