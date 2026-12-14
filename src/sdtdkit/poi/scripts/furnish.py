@@ -168,8 +168,9 @@ def fills_cell(b, x, y, z):
 
 def height_above_floor(b, x, y, z):
     """Cells between the floor cell someone stands in and (x, y, z): 0 at foot level, 1 at eye level."""
-    f = y - 1
-    while f > 0 and not solid(b, x, f, z) and kind(b, x, f, z) in ("free", "door"):
+    f = y - 1                                              # past a cabinet or a counter to the room's floor
+    while f > 0 and (not solid(b, x, f, z) and kind(b, x, f, z) in ("free", "door")
+                     or b.name(*b.reserved.get((x, f, z), (x, f, z))).startswith("cnt")):
         f -= 1
     return y - f - 1
 

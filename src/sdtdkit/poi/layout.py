@@ -89,8 +89,8 @@ def windows_and_doors(g) -> tuple[dict, list]:
                     in_front.setdefault(g.parent.get(c, c), (m, (x, y, z)))
         elif n.startswith("wallClock"):
             clocks += 1
-            f = y - 1
-            while f > 0 and not g.solid(x, f, z) and g.passable(x, f, z, doors=False):
+            f = y - 1                              # down to the room's floor, past a cabinet or counter under it
+            while f > 0 and (not g.solid(x, f, z) and g.passable(x, f, z, doors=False) or g.name(x, f, z).startswith("cnt")):
                 f -= 1
             if y - f - 1 < CLOCK_MIN:
                 low_clocks.append((x, y, z))
@@ -105,13 +105,24 @@ def windows_and_doors(g) -> tuple[dict, list]:
                 if not (g.inb(*below) and g.passable(*c, doors=False) and g.passable(*below, doors=False)
                         and not g.solid(*below)):
                     return False
-                for a, e in ((1, 0), (0, 1)):      # walls either side across the opening, and beyond it along the
-                    if g.solid(c[0] + a, c[1], c[2] + e) and g.solid(c[0] - a, c[1], c[2] - e):   # way through a
-                        for k in (1, -1):          # wider space: a doorway, not a cell of a corridor
-                            n = (c[0] + k * e, c[1], c[2] + k * a)
-                            if g.passable(*n, doors=False) and not (g.solid(n[0] + a, n[1], n[2] + e)
-                                                                   and g.solid(n[0] - a, n[1], n[2] - e)):
-                                return True
+                def width(c, a, e):                # clear cells across the way through, wall to wall (cap 12)
+                    n = 1
+                    for k in (1, -1):
+                        for t in range(1, 12):
+                            o = (c[0] + k * t * a, c[1], c[2] + k * t * e)
+                            if g.solid(*o):
+                                break
+                            if not g.passable(*o, doors=False):
+                                return 99
+                            n += 1
+                        else:
+                            return 99
+                    return n
+                for a, e in ((1, 0), (0, 1)):      # an opening between jambs into a wider space on one side
+                    w = width(c, a, e)
+                    if w <= 4 and any(g.passable(c[0] + k * e, c[1], c[2] + k * a, doors=False)
+                                      and width((c[0] + k * e, c[1], c[2] + k * a), a, e) > w for k in (1, -1)):
+                        return True
                 return False
             if not any(doorway((x + i, y - dy, z + j)) for i in (-1, 0, 1) for j in (-1, 0, 1)
                        for dy in range(1, EXIT_REACH + 2)):
@@ -321,6 +332,8 @@ def fences(g) -> tuple[dict, list]:
                 continue                                              # an opening between posts is meant (a drive)
             for k in range(1, FENCE_GAP + 1):
                 w = (v[0] + k * d[0], v[1] + k * d[1])
+                if w in deg and any("Pole" in g.name(*owner[t]) for t in seg if w in t):
+                    break                                             # it ends at a post: an opening meant so
                 if w in deg or wall_at(w):
                     # the cells either side of the missing panels are open ground: a way through
                     sides = [c_ for j in range(k) for c_ in _sides((v[0] + j * d[0], v[1] + j * d[1]),
@@ -656,13 +669,17 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     # A switch- or key-opened door opens once its control is reached without setting foot in the loot room (a
     # control in there opens the way back out, which is fine); the walker's own gates would open it for every
     # start cell as soon as any walk reached it.
-    opened = True
-    while opened:
-        reach = walk(shut, target)
-        opened = {d for d in shut & set(gates) if furnish._reaches(view, reach, gates[d])}
-        shut -= opened
-    seen = walk(shut)
-    hit = next((c for c in seen if c in target), None)
+    def reach(off=frozenset()):
+        """The walk with `off` off limits, after opening every gated door whose control that walk reaches outside
+        the loot room; and the first loot-room cell it gets to."""
+        closed, opened = set(shut), True
+        while opened:
+            got = walk(closed, set(off) | target)
+            opened = {d for d in closed & set(gates) if furnish._reaches(view, got, gates[d])}
+            closed -= opened
+        got = walk(closed, off)
+        return got, next((c for c in got if c in target), None)
+    seen, hit = reach()
     if hit is None:
         return {"loot_room_walkable_from_outside": False}, []
     index = {}
@@ -681,13 +698,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     every = set().union(*room_cells.values()) if room_cells else set()
     least, way = None, None
     if len(big) >= 1:                              # a way in past no other room at all
-        s0 = walk(shut, every)
-        way = next((c for c in s0 if c in target), None)
+        _, way = reach(every)
         least = 0 if way else None
     if least is None and len(big) >= 3:            # or past just one of them
         for i in big[:60]:
-            s1 = walk(shut, every - room_cells[i])
-            way = next((c for c in s1 if c in target), None)
+            _, way = reach(every - room_cells[i])
             if way:
                 least = 1
                 break

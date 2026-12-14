@@ -390,3 +390,23 @@ def test_review_round_four_cases(kit, tmp_path):
     for fenced, plinth in ((True, False), (False, True)):
         stats, findings = lot(fenced, plinth)
         assert findings and stats["loot_room_reached_past_rooms"] == 0, (fenced, plinth)
+
+
+def test_review_round_five_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    # a two-cell drive beside a corner
+    b = _ground(Builder)
+    ex.fence(b, [(2, 2), (12, 2), (12, 12), (2, 12), (2, 2)], 1, openings=[(10, 2), (11, 2)])
+    assert "fence-gap" not in _checks(cfg, b, tmp_path, "drive2")
+    # an exit light over a two-wide doorway
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(7, 1, 8, 8, 2, 8)
+    b.put(7, 3, 9, "signExitLight", 0)
+    assert "exit-sign-off-doorway" not in _checks(cfg, b, tmp_path, "wide")
+    # a clock over a base cabinet is counted from the room's floor
+    b = _room(Builder, paint)
+    b.put(5, 1, 14, "cntCabinetBottomRandomLootHelper", fronts_rot(f, "cntCabinetBottomRandomLootHelper", "north"))
+    assert f.height_above_floor(b, 5, 3, 14) == 2
+    b.put(5, 3, 14, "wallClock", fronts_rot(f, "wallClock", "north"))
+    assert "clock-too-low" not in _checks(cfg, b, tmp_path, "cabinet")
