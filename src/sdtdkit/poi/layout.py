@@ -22,7 +22,7 @@ DIRS = tuple(STEP.values())
 # Things that stand in a window's way. Not curtains, blinds, trim, cobwebs, window traps, doors or plants.
 VIEW_OK = re.compile(r"(?i)curtain|blind|trim|shutter|cobweb|spiderWeb|^trapWindow|oor|^rollUp|sill|^plant|vine|^tree|"
                      r"mushroom|^sleeper|^infestedSleeper|^light|^recessedLight|^cntQuest|^sink|^shower|^tarp|^sign|"
-                     r"^chainlink|^bandit|^questGenerator")
+                     r"^chainlink|^bandit|^questGenerator|^projector")    # a projector looks out through its port
 # Things hung on a wall that don't belong over or in front of a door (an exit sign does).
 HANGS = re.compile(r"^(picture(?!Desk)|painting|poster|signPoster|signBulletin|bulletin|wallClock|wallMirror|mirror|tv|"
                    r"calendar|breakerBox)")       # (shop and restroom signs go over doors)
@@ -30,6 +30,7 @@ CLOCK_MIN = 2          # cells between the standing cell and the clock: the thir
 EXIT_REACH = 2         # an exit sign is over a doorway when the door's top (or an opening) is this many cells below
 FENCE_GAP = 3          # a hole of up to this many cells between two lined-up fence ends is a gap, not a driveway
 BYPASS_STEPS = 8       # a door whose sides are joined by a walk this short is a door you can step round
+BYPASS_INDOOR = 15     # a way into the loot room past the other rooms is a shortcut when it is this short indoors
 
 
 def _window(g, m):
@@ -59,7 +60,7 @@ def _blocks_view(g, m):
         return False
     from .design import DEBRIS
     t, p = g.traits(m), g.gd.props(m)
-    return t["kind"] == "model" and not DEBRIS.match(m) and p.get("Class") not in ("Sleeper", "Light")
+    return t["kind"] == "model" and not DEBRIS.match(m) and p.get("Class") != "Sleeper"    # (TVs are class Light)
 
 
 def _cells_of(g, par):
@@ -86,7 +87,11 @@ def windows_and_doors(g) -> tuple[dict, list]:
             for dx, dz in dirs:
                 c = (x + dx, y, z + dz)
                 if g.inb(*c) and _blocks_view(g, m := g.name(*c)):
-                    in_front.setdefault(g.parent.get(c, c), (m, (x, y, z)))
+                    par = g.parent.get(c, c)
+                    under = g.name(par[0], par[1] - 1, par[2])
+                    if g.traits(under)["kind"] == "model" or under.startswith("cnt"):
+                        continue                   # a monitor or a lamp on the desk under the sill
+                    in_front.setdefault(par, (m, (x, y, z)))
         elif n.startswith("wallClock"):
             clocks += 1
             f = y - 1                              # down to the room's floor, past a cabinet or counter under it
@@ -648,7 +653,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 continue
             # the lowest place to stand at the lot's edge that someone beyond it can step into: the ground (not a
             # fence top, a car roof or a pilaster), not behind a fence panel on the lot line, not a shut door
-            for y in range(1, g.sy - 1):
+            for y in range(max(1, -g.yoffset), g.sy - 1):       # not under the world's ground (YOffset)
                 c = (x, y, z)
                 if g.inside[z, y, x] or not stand(c) or kind((x, y - 1, z)) != "floor" or c in shut_cells:
                     continue
@@ -672,7 +677,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     def reach(off=frozenset()):
         """The walk with `off` off limits, after opening every gated door whose control that walk reaches outside
         the loot room; and the first loot-room cell it gets to."""
-        closed, opened = set(shut), True
+        closed, opened = set(shut), bool(gates)
         while opened:
             got = walk(closed, set(off) | target)
             opened = {d for d in closed & set(gates) if furnish._reaches(view, got, gates[d])}
@@ -696,13 +701,24 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
     every = set().union(*room_cells.values()) if room_cells else set()
+    def short(off):
+        """The loot-room cell a walk with `off` off limits reaches within BYPASS_INDOOR steps indoors, or None:
+        rooms joined by open arches count as one, so a long way through them is the route, not a way round."""
+        got, cell = reach(off)
+        if cell is None:
+            return None
+        steps, c = 0, cell
+        while c is not None:
+            steps += bool(g.inside[c[2], c[1], c[0]])
+            c = got[c]
+        return cell if steps <= BYPASS_INDOOR else None
     least, way = None, None
     if len(big) >= 1:                              # a way in past no other room at all
-        _, way = reach(every)
+        way = short(every)
         least = 0 if way else None
     if least is None and len(big) >= 3:            # or past just one of them
         for i in big[:60]:
-            _, way = reach(every - room_cells[i])
+            way = short(every - room_cells[i])
             if way:
                 least = 1
                 break

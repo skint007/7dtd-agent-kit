@@ -197,6 +197,9 @@ def fence(b, path, y, *, gates=(), openings=(), hand=None, post_every=4, kit=CHA
         raise ValueError(f"Unknown fence blocks: {missing}")
     gates = {tuple(c) for c in gates}
     openings = {tuple(c) for c in openings}
+    off_path = sorted((gates | openings) - set(seen_cells))
+    if off_path:
+        raise ValueError(f"Gates or openings not on the fence path: {off_path}")
     turns = {(x, z) for x, z, d_in, d_out in cells if d_in != d_out}
     if gates & turns:
         raise ValueError(f"A gate can't go where the fence turns: {sorted(gates & turns)}")

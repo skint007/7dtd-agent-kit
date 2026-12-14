@@ -410,3 +410,20 @@ def test_review_round_five_cases(kit, tmp_path):
     assert f.height_above_floor(b, 5, 3, 14) == 2
     b.put(5, 3, 14, "wallClock", fronts_rot(f, "wallClock", "north"))
     assert "clock-too-low" not in _checks(cfg, b, tmp_path, "cabinet")
+
+
+def test_review_round_six_cases(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    b = _room(Builder, paint)
+    for y in (1, 2):
+        b.put(5, y, 0, "woodShapes:window01", 0)
+    b.put(5, 1, 1, "tvSmallStand1x1", 0)                   # class Light, but a TV
+    assert "prop-in-front-of-window" in _checks(cfg, b, tmp_path, "tv")
+    with pytest.raises(ValueError, match="not on the fence path"):
+        ex.fence(_ground(Builder), [(2, 2), (12, 2)], 1, gates=[(6, 5)])
+    assert f.walk(b, []) == {}
+    b = _room(Builder, paint)
+    b.put(5, 2, 0, "woodShapes:window01", 0)               # a window over the desk
+    b.put(5, 1, 1, "cntDeskMetalGreyRandomLootHelper", 0)
+    b.put(5, 2, 1, "decoComputerMonitorKeyboardMouse", 0)  # on the desk under the window: fine
+    assert "prop-in-front-of-window" not in _checks(cfg, b, tmp_path, "desk")

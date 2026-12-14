@@ -261,7 +261,7 @@ def exit_sign(b, door, side, name=EXIT_SIGN):
 
 # what may stand at a window (as design's layout check lets it): curtains and blinds, plants, a sink under it, signs
 VIEW_OK = ("curtain", "blind", "plant", "vine", "tree", "mushroom", "cobweb", "spiderWeb", "light", "recessedLight", "sign",
-           "sink", "shower", "tarp", "rollUp", "chainlink", "bandit", "questGenerator", "trapWindow", "sleeper",
+           "sink", "shower", "tarp", "rollUp", "projector", "chainlink", "bandit", "questGenerator", "trapWindow", "sleeper",
            "infestedSleeper", "cntQuest")
 
 
@@ -1127,7 +1127,9 @@ def _walk(b, start, traps, off_limits, shut, thin=frozenset(), edges=frozenset()
     def can_stand(x, y, z):
         return passable(x, y, z) and passable(x, y + 1, z) and (k(x, y - 1, z) in ("floor", "trap", "block", "ladder")
                                                                or k(x, y, z) in ("ladder", "catwalk"))
-    starts = [tuple(s) for s in start] if start and isinstance(start[0], (tuple, list)) else [tuple(start)]
+    if start is not None and len(start) == 0:
+        return {}
+    starts = [tuple(s) for s in start] if isinstance(start[0], (tuple, list)) else [tuple(start)]
     seen = dict.fromkeys(starts)
     q = deque(starts)
     while q:
