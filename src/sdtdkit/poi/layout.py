@@ -855,11 +855,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         got, cell = reach(off)
         if cell is None:
             return None
-        # walk again from every outdoor cell it reached: the way in with the fewest steps indoors, not the shortest
-        out = list(furnish.walk(view, starts, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
-                                off_limits=lambda c: g.inside[c[2], c[1], c[0]] or c in off))   # outdoors only: no courtyard
-        got = furnish.walk(view, out, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
-                           off_limits=(lambda c: c in off) if off else None)
+        # walk again counting only steps indoors: the way in with the fewest of them, not the shortest (a courtyard
+        # reached through two indoor cells is a way round, however far across it is)
+        got = furnish.walk(view, starts, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
+                           off_limits=(lambda c: c in off) if off else None,
+                           cost=lambda c: int(g.inside[c[2], c[1], c[0]]))
         cell = next((c for c in got if c in target), None)
         steps, c = 0, cell
         while c is not None:
