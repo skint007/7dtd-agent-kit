@@ -1200,7 +1200,45 @@ def test_loot_room_stops_at_an_arch(kit, tmp_path):
     b.put(6, 1, 2, "cntLootChestHeroInsecureT1", 0)
     g = _grid(cfg, b, tmp_path, "vault")
     loot = design._loot_room(g, {})
-    assert layout._loot_core(g, loot) == set(loot["_cells"])
+    assert not layout._arches(g, set(loot["_cells"]), 1)
+    assert {(x, z) for x, _, z in layout._loot_core(g, loot)[0]} >= {(x, z) for x, y, z in loot["_cells"] if y == 1}
+
+def test_arch_review_round_one(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    def check(b, name):
+        g = _grid(cfg, b, tmp_path, name)
+        return layout.loot_from_outside(g, design._loot_room(g, {}), {}, design._rooms_and_dressing(g)["rooms"])[1]
+    # a gap in a line of two-high block shelving across a warehouse loot room is no arch: the door's still a shortcut
+    b = Builder(40, 6, 30)
+    b.props = [("PrefabSize", "40, 6, 30"), ("YOffset", "0")]
+    b.fill(0, 0, 0, 39, 0, 29, "terrDirt")
+    b.fill(2, 1, 2, 37, 4, 27, "concreteShapes:cube", 0, paint(2))
+    for x0, z0, x1, z1 in ((3, 3, 24, 12), (3, 15, 12, 25)):
+        b.clear(x0, 1, z0, x1, 3, z1)
+        b.mark_inside(x0, 1, z0, x1, 3, z1)
+    for x in [*range(3, 13), *range(16, 25)]:
+        b.fill(x, 1, 5, x, 2, 5, "woodShapes:cube", 0)
+    b.clear(10, 1, 2, 10, 2, 2)
+    b.put(10, 1, 2, "commercialDoorV2Grey", 0)
+    b.mark_inside(10, 1, 2, 10, 2, 2)
+    b.put(14, 1, 8, "cntLootChestHeroInsecureT1", 0)
+    b.put(15, 1, 8, "cntAmmoPileSmall", 0)
+    assert check(b, "shelfgap")
+    # a transom over the gallery's wall beside the arch doesn't join the gallery to the stash room
+    b = _gallery_lot(Builder, paint, 10)
+    b.clear(20, 3, 10, 20, 3, 10)
+    assert not check(b, "transom")
+    # two vestibules off the stash room are two rooms: through one of them from the front door is a short way in
+    b = _gallery_lot(Builder, paint, 17)
+    b.clear(21, 1, 15, 30, 3, 25)
+    b.mark_inside(21, 1, 15, 30, 3, 25)
+    b.clear(24, 1, 13, 26, 3, 14)
+    b.mark_inside(24, 1, 13, 26, 3, 14)
+    assert check(b, "vestibules")
+
 
 def test_issue_33_fences_and_doors(kit, tmp_path):
     cfg, Builder, paint, f, ex = kit
