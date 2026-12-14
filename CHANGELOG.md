@@ -9,6 +9,19 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.11.0 (2026-12-14)
+
+- `poi design` checks more of what a player walking a POI notices (calibrated on 487 vanilla quest POIs):
+  single doors set side by side where a double door belongs, a candle, lamp or TV hung on a door, furniture
+  standing in a door's way, rails floating over a mat laid as a flat plate, bathrooms with no floor left, glass
+  cubes used as windows and openings that mix them with framed panes. `cramped-room` counts shelving built from
+  solid blocks as furniture.
+- The route walker steps onto plates laid flat (a roof's surface, a mat) as floor; before, it read them as a step
+  up, so a door onto a flat roof looked out of reach and `loot-room-from-outside` missed a ladder up to the loot
+  room's roof door.
+- `furnish.double_of` names the game's double door for a single door's make and `furnish.double_door` puts one
+  across two cells. `face`, `back_to` and `hang` refuse the cell in front of or behind a door (`furnish.door_way`).
+
 ## 0.10.0 (2026-12-13)
 
 - `poi lint` errors on a town POI whose footprint isn't exactly 25x25, 42x42, 60x60 or 100x100: world

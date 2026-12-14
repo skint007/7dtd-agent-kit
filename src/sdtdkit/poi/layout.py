@@ -7,6 +7,9 @@
   - doors you can walk round (a door with no wall beside it, a gate with a gap in the fence next to it)
   - rooms filled wall to wall, so every path through them is one cell wide
   - a loot room you can walk to from outside without going through the building
+  - single doors set side by side where a double door belongs, props in front of or hung on a door, blocks
+    floating over a plate laid flat as a mat, bathrooms with no floor left, window openings mixing glass cubes
+    and framed panes
 
 Each `_check(g, ...)` takes design._Grid and returns (stats, findings).
 """
@@ -374,7 +377,7 @@ def fences(g) -> tuple[dict, list]:
 
 # ---- doors you can walk round ---------------------------------------------------------------------------------------
 
-NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal")   # hatches, toilets' and cupboards' doors
+NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal|[sS]hutter")   # hatches, toilets' and cupboards' doors
 
 
 def _door_groups(g):
@@ -446,6 +449,7 @@ def doors_walked_round(g) -> tuple[dict, list]:
     def stand(x, y, z, closed):
         return (g.inb(x, y, z) and (x, y, z) not in closed and (x, y + 1, z) not in closed
                 and free((x, y, z)) and free((x, y + 1, z)) and (x, y - 1, z) not in thin
+                and ((x, y + 1, z) in thin or not furnish.flat_on_floor(view, x, y + 1, z))
                 and kind((x, y - 1, z)) not in ("free", "door"))
 
     panels = fence_panels(g)
@@ -532,7 +536,8 @@ def doors_walked_round(g) -> tuple[dict, list]:
                     o = (c[0] + dx, c[1] + dy, c[2] + dz)
                     if o in dist or not stand(*o, closed):
                         continue
-                    if dy == 1 and not free((c[0], c[1] + 2, c[2])):
+                    up = (c[0], c[1] + 2, c[2])
+                    if dy == 1 and not (free(up) and (up in thin or not furnish.flat_on_floor(view, *up))):
                         continue
                     if frozenset({c, (o[0], c[1], o[2])}) in edges or frozenset({(c[0], o[1], c[2]), o}) in edges:
                         continue                   # through a fence panel
@@ -566,11 +571,41 @@ def doors_walked_round(g) -> tuple[dict, list]:
 
 # ---- crowded rooms ------------------------------------------------------------------------------------------------
 
-# Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these.
+# Measured on 487 v3.5 vanilla quest POIs (2,239 rooms): one POI in nine has a room past all four of these, one in
+# five or six once solid shelving short of the ceiling counts as furniture (_solid_furniture).
 CRAMPED_ROOM = 30        # rooms with at least this many floor cells
 CRAMPED_FILL = (25, 75)  # ... furniture on this share of the floor (above 75 the walker misreads the floor)
 CRAMPED_NARROW = 60      # ... this share of the open floor not part of any 2x2 clear square
 CRAMPED_LANES = 50       # ... and this share a one-cell lane with furniture on at least one side
+
+
+def _solid_furniture(g, r) -> set:
+    """Floor cells of room `r` taken by solid blocks that stop short of the ceiling (shelving built from half
+    cubes, a counter, a run of crates): room design splits floor areas at solid blocks, so these read as walls.
+    Found by flooding the air two and three cells over the floor (over two- and three-high shelving) from the
+    room's floor, inside its outline plus a cell."""
+    y = r["y"]
+    x0, x1 = r["x"][0] - 1, r["x"][1] + 1
+    z0, z1 = r["z"][0] - 1, r["z"][1] + 1
+    floor = set(r["_cells"])
+    out = set()
+    for head in (y + 2, y + 3):
+        if head >= g.sy:
+            break
+        seen = {(x, z) for x, z in floor if g.passable(x, head, z, doors=False)}
+        todo = list(seen)
+        while todo:
+            x, z = todo.pop()
+            for dx, dz in DIRS:
+                o = (x + dx, z + dz)
+                if (o not in seen and x0 <= o[0] <= x1 and z0 <= o[1] <= z1 and g.inb(o[0], head, o[1])
+                        and g.inside[o[1], head, o[0]] and g.passable(o[0], head, o[1], doors=False)):
+                    seen.add(o)
+                    todo.append(o)
+        out |= {(x, z) for x, z in seen - floor
+                if all(g.solid(x, h, z) and not g.traits(g.name(x, h, z))["door"] for h in range(y, head - 1))
+                and g.solid(x, y - 1, z)}
+    return out
 
 
 def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
@@ -581,7 +616,10 @@ def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
     out = []
     for r in rooms:
         cells, y = r.get("_cells"), r["y"]
-        if not cells or r["floor"] < CRAMPED_ROOM or min(r["x"][1] - r["x"][0], r["z"][1] - r["z"][0]) < 3:
+        if not cells:
+            continue
+        cells = set(cells) | _solid_furniture(g, r)
+        if len(cells) < CRAMPED_ROOM or min(r["x"][1] - r["x"][0], r["z"][1] - r["z"][0]) < 3:
             continue
         # as the route walker sees it (design's passable lets a player through props the game doesn't, server racks)
         open_ = {(x, z) for x, z in cells if furnish.standable(view, x, y, z)}
@@ -615,7 +653,8 @@ def cramped_rooms(g, rooms: list) -> tuple[dict, list]:
                                      f"more of the floor, {CRAMPED_NARROW}% or more of what's left is one cell wide and "
                                      f"{CRAMPED_LANES}% or more runs single file between furniture, or between furniture and "
                                      "the wall, so every way through is a squeeze past the next zombie (one vanilla POI in "
-                                     "nine has a room like this; players call them claustrophobic). Leave a main aisle "
+                                     "five or six has a room like this, counting shelving built from blocks; players call them "
+                                     "claustrophobic). Leave a main aisle "
                                      "two cells wide and a clear cell or two along the walls (a real data hall's cold "
                                      "aisle is 1.2 m and its main aisle wider; store aisles are two carts wide).",
                              rooms=[{k: r[k] for k in ("y", "x", "z", "floor", "fill_pct", "narrow_pct", "lane_pct")}
@@ -644,7 +683,9 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
 
     def stand(c):
         x, y, z = c
-        return kind(c) in walkable and kind((x, y + 1, z)) in walkable and kind((x, y - 1, z)) not in ("free", "door")
+        up = (x, y + 1, z)
+        return (kind(c) in walkable and kind(up) in walkable and (up in thin or not furnish.flat_on_floor(view, *up))
+                and kind((x, y - 1, z)) not in ("free", "door"))
     locked = []
     for z, y, x in g.np.argwhere(g.type != 0):
         c = (int(x), int(y), int(z))
@@ -750,3 +791,293 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                                      "back out), or move the loot room's way in so the route goes through the building. "
                                      "`cells` holds the loot-room cell that walk reaches."))
     return stats, findings
+
+
+# ---- second walk (Off the Map 2.1.0): doors, mats, bathrooms, glazing ----------------------------------------------
+
+GLASS_CUBE = re.compile(r"(?i)^glass.*block$")     # shop-front glass cubes: one flat sheet per cell, no frame
+FIXTURE = re.compile(r"(?i)^(cnt|deco)?(toilet(?!Paper)|bathTub|clawFoot|shower(?!Head|Handle)|urinal)|^(utility|pedestal|wallMount|"
+                     r"counterMounted|bathroom)\w*Sink|^sinkBathroom")
+BATH_SEED = re.compile(r"(?i)^(cnt|deco)?(toilet(?!Paper)|bathTub|clawFoot)")
+GLASS_CUBES = 6        # glass-cube window cells before it's a glazing choice, not a pane or two
+BATH_FIXTURES = 3      # fixture cells (a tub takes two) in a bathroom with no floor: vanilla 19 of 487 POIs
+BATH_REACH = 30        # a space round a toilet or tub this big (floor cells, fixtures counted) is a room, not a bathroom
+
+
+def _leaf_width(g, m):
+    return (g.gd.multidim(m) or (1, 1, 1))[0]
+
+
+def _door_normal(g, grp):
+    """(dx, dz) across the doorway: the wall a door group hangs in runs along x for doors turned 0 or 2."""
+    xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
+    if len(xs) > 1:
+        return (0, 1)
+    if len(zs) > 1:
+        return (1, 0)
+    c = min(grp)
+    par = g.parent.get(c, c)
+    return (0, 1) if int(g.rot[par[2], par[1], par[0]]) % 2 == 0 else (1, 0)
+
+
+ON_WALL = re.compile(r"(?i)^(tv\w*Wall|picture(?!Desk)|painting|poster|sign|wallClock|wallMirror|mirror|calendar|breakerBox|"
+                     r"candleWall|lightSconce|lightPorch|light\w*Wall|wall\w*Light|wallTorch|torchWall|keyRack|powerSwitch|pushButton|fireExtinguisher|bulletin|"
+                     r"miniblind|curtain|vent|pipe|conduit|cobweb|spiderWeb|elevatorInside|cntMedicineCabinet)")
+CURTAIN = re.compile(r"(?i)^(curtain|drapes|miniblind|blind)")   # hung across a door or a French window on purpose
+# things a player walks over or that vanilla itself leaves in doorways all the time (measured on 487 v3.5 quest POIs)
+DOORWAY_OK = re.compile(r"^(cntQuest|cntClothesPile|laundryLoose|questGenerator|bathroomStall|cntMedicLootPile|"
+                        r"cntBirdnest|cntBagsRandom|decoHandTruck|pallet)")
+
+
+def _hung_on(g, c, m):
+    """The side a wall-mounted prop at c hangs on (its back), or None for a prop standing on the floor."""
+    import fronts
+    if not ON_WALL.match(m) or CURTAIN.match(m):
+        return None
+    r = int(g.rot[c[2], c[1], c[0]])
+    try:
+        return fronts.back_at(m, r) if r < 4 else None
+    except Exception:
+        return None
+
+
+def _furniture_in_way(g, m):
+    """Furniture standing in a doorway's way: not walls (other checks), doors, sleepers, floor junk, rubble (a
+    choked doorway is a set piece), rugs, things hung on a wall, or what vanilla leaves there itself."""
+    import furnish
+    from .design import DEBRIS
+    if not m or m == "air":
+        return False
+    t, p = g.traits(m), g.gd.props(m)
+    if t["door"] or _fence(m) or t["kind"] != "model" and not m.startswith("cnt"):
+        return False
+    if (p.get("Class") == "Sleeper" or DEBRIS.match(m) or ON_WALL.match(m) or DOORWAY_OK.match(m)
+            or m.startswith(furnish.FLOOR_DECOR + ("sleeper", "rubble"))):
+        return False
+    collide = p.get("Collide")
+    return collide is None or "movement" in collide
+
+
+def doors_and_their_ways(g) -> tuple[dict, list]:
+    """Single doors set side by side (a double door belongs there); props hung on a door (in the cell in front of
+    or behind it with their back to the door leaf); furniture standing in that cell at foot or head height."""
+    from .design import _trigger_records
+    groups, _ = _door_groups(g)
+    gated = {c for c, r in _trigger_records(g).items() if r["by"]}    # opened by a key rack, switch or button
+    pairs, hung, in_way = [], {}, {}
+    for grp in groups:
+        leaves = {g.parent.get(c, c) for c in grp}
+        names = {g.name(*par) for par in leaves}
+        stall = any(m.startswith("bathroomStall") for m in names)    # stall rows stand side by side in vanilla
+        singles = [par for par in leaves if _leaf_width(g, g.name(*par)) == 1 and not _fence(g.name(*par))
+                   and not re.search(r"Gate|rollUp|garage", g.name(*par), re.I)]
+        if not stall and any(abs(a[0] - b_[0]) + abs(a[2] - b_[2]) == 1 and a[1] == b_[1]
+                             for i, a in enumerate(singles) for b_ in singles[i + 1:]):
+            pairs.append(min(grp))
+        nx, nz = _door_normal(g, grp)
+        door_cells = {o for par in leaves for o in _cells_of(g, par)}
+        def shut_off(c):                           # this leaf is locked and nothing opens it: closed on purpose (a
+            par = g.parent.get(c, c)               # leaf a key rack or switch opens is still the route)
+            return bool((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4) and par not in gated
+        def freight(c):                            # goods and belts stand by roll-up and garage doors
+            return bool(re.search(r"rollUp|garage", g.name(*g.parent.get(c, c)), re.I))
+        for c in grp:
+            locked = shut_off(c)
+            for k in (1, -1):
+                for dy in (0, 1):
+                    o = (c[0] + k * nx, c[1] + dy, c[2] + k * nz)
+                    if not g.inb(*o):
+                        continue
+                    par = g.parent.get(o, o)
+                    m = g.name(*par)
+                    if par in leaves or not m or m == "air":
+                        continue
+                    back = _hung_on(g, par, m)
+                    if back is not None and (o[0] + STEP[back][0], o[1], o[2] + STEP[back][1]) in door_cells:
+                        hung.setdefault(par, m)
+                    elif not stall and not locked and not freight(c) and _furniture_in_way(g, m):
+                        in_way.setdefault(par, m)
+    stats = dict(single_doors_side_by_side=len(pairs), props_hung_on_doors=len(hung), furniture_at_doors=len(in_way))
+    findings = []
+    if pairs:
+        findings.append(dict(check="doors-side-by-side", severity="warn", cells=sorted(pairs)[:20],
+                             message=f"{len(pairs)} doorways are two or more single doors set side by side (vanilla: only "
+                                     "rows of bathroom stalls). In game that reads as a row of separate doors with no "
+                                     "frame between them; the game has a double door for each make "
+                                     "(commercialDoorDoubleV2Grey, interiorHouseDoorDoubleWhite, commercialGlassDoorDouble, "
+                                     "ironDoorDoubleGrey, oldWoodDoorDouble, ...). Put one double door in a two-wide doorway "
+                                     "(furnish.double_door), and split a wider one into doubles with a jamb between them."))
+    if hung:
+        names = sorted(set(hung.values()))
+        findings.append(dict(check="prop-hung-on-door", severity="warn", cells=sorted(hung)[:20],
+                             message=f"{len(hung)} wall props hang with their back to a door, so they hang on the door "
+                                     f"itself, in the way through it ({', '.join(names[:8])}{', ...' if len(names) > 8 else ''}): "
+                                     "a candle or a TV floating in the doorway. Hang them on a plain stretch of wall; "
+                                     "furnish.back_to, face and hang refuse the cell either side of a door."))
+    if in_way:
+        names = sorted(set(in_way.values()))
+        findings.append(dict(check="furniture-at-door", severity="warn", cells=sorted(in_way)[:20],
+                             message=f"{len(in_way)} pieces of furniture stand in the cell right in front of or behind a "
+                                     f"door, where a player coming through walks into them ({', '.join(names[:8])}"
+                                     f"{', ...' if len(names) > 8 else ''}). Keep that cell clear to head height, unless it's "
+                                     "a deliberate barricade (then use wreckage, rubble or a pallet pile, which this "
+                                     "check passes); furnish.back_to and face refuse it, furnish.tidy clears it."))
+    return stats, findings
+
+
+def on_flat_plates(g) -> tuple[dict, list]:
+    """Rails in the cell above a plate laid flat on a floor (a mat, a ring's canvas, a roof's
+    surface): the plate fills the bottom tenth of its cell, so they float most of a block over it. (Vanilla leaves
+    loot bags and dishes over plates in a quarter of its POIs, so loose props aren't counted.)"""
+    import shapes
+    np = g.np
+    floating = []
+    for i, m in g.nim.items():
+        if ":" not in m or not shapes.known(m):
+            continue
+        for z, y, x in np.argwhere(g.type == i):
+            x, y, z = int(x), int(y), int(z)
+            r = int(g.rot[z, y, x])
+            if r >= 24 or y + 1 >= g.sy or y < 1 or not g.solid(x, y - 1, z):
+                continue                           # a mat lies on a floor; a plate over air is a shelf or a ledge
+            lo, hi = shapes.box(m, r)
+            if not (lo[1] < 0.05 and hi[1] <= 0.25 and hi[0] - lo[0] > 0.5 and hi[2] - lo[2] > 0.5):
+                continue
+            above = (x, y + 1, z)
+            par = g.parent.get(above, above)
+            n = g.name(*par)
+            if not n or n == "air" or par[1] <= y or g.traits(n)["door"]:
+                continue
+            key = n.split(":")[-1].lower()
+            if "rail" in key or "baluster" in key:
+                floating.append(par)
+    floating = sorted(set(floating))
+    findings = []
+    if floating:
+        names = sorted({g.name(*c) for c in floating})
+        findings.append(dict(check="on-flat-plate", severity="warn", cells=floating[:20],
+                             message=f"{len(floating)} rails stand in the cell above a plate laid flat on "
+                                     f"a floor ({', '.join(names[:6])}{', ...' if len(names) > 6 else ''}). The plate is the "
+                                     "bottom tenth of its cell, so these float most of a block over it: ring ropes in the "
+                                     "air over a mat (vanilla: 13 of 487 POIs). Raise the floor with full blocks "
+                                     "instead (a ring is a platform a block high, its posts and ropes standing on it), or "
+                                     "leave the plate out under them."))
+    return {"rails_on_flat_plates": len(floating)}, findings
+
+
+def bathrooms_without_floor(g) -> tuple[dict, list]:
+    """A bathroom (a space round a toilet or a tub, closed off by walls and doors) whose fixtures take three or more
+    cells and leave no cell to stand in. (A toilet closet whose door opens onto the toilet, or a toilet and a sink,
+    is vanilla's own; vanilla's bathrooms are tight, so one clear cell passes.)"""
+    import furnish
+    from .design import _WalkView
+    view = _WalkView(g)
+    np = g.np
+    fixtures = set()
+    for i, m in g.nim.items():
+        if FIXTURE.match(m):
+            fixtures.update((int(x), int(y), int(z)) for z, y, x in np.argwhere(g.type == i))
+    fixtures = {g.parent.get(c, c) for c in fixtures}
+    fixture_cells = {o for par in fixtures for o in _cells_of(g, par)}
+
+    def room_cell(c):                                  # floor space or a prop on it; not a wall, a door or a stair
+        m = g.name(*c)
+        if g.traits(m)["door"]:
+            return False
+        return (g.passable(*c, doors=False) or c in fixture_cells or g.traits(m)["kind"] == "model"
+                or furnish.flat_on_floor(view, *c))          # a bath mat
+    seen, small = set(), []
+    for par in sorted(fixtures):
+        if par in seen or not BATH_SEED.match(g.name(*par)):
+            continue
+        y = par[1]
+        region, todo = {par}, [par]
+        while todo and len(region) < BATH_REACH:
+            c = todo.pop()
+            for dx, dz in DIRS:
+                o = (c[0] + dx, y, c[2] + dz)
+                if o not in region and g.inb(*o) and g.inside[o[2], y, o[0]] and room_cell(o):
+                    region.add(o)
+                    todo.append(o)
+        seen |= region
+        if len(region) >= BATH_REACH:
+            continue
+        fix = {c for c in region if c in fixture_cells}
+        stand = [c for c in region if c not in fixture_cells and furnish.standable(view, *c)]
+        if len(fix) >= BATH_FIXTURES and not stand:   # a toilet closet, or a toilet and a sink, is vanilla's own
+            small.append(dict(at=par, cells=len(region), fixtures=len(fix), standing=len(stand)))
+    findings = []
+    if small:
+        findings.append(dict(check="bathroom-no-floor", severity="warn", cells=[r["at"] for r in small[:20]],
+                             message=f"{len(small)} bathrooms fill three or more cells with fixtures and leave no floor to stand on "
+                                     "(vanilla: 19 of 487 POIs): "
+                                     "the tub, toilet and sink fill the space wall to wall and the door opens onto a fixture. A real small bathroom is about 1.5 x 2.4 m with a "
+                                     "clear strip in front of the fixtures: give it at least two clear cells, one of them "
+                                     "right inside the door (a 2x3 room takes a tub, a toilet and a sink).",
+                             rooms=small[:20]))
+    return {"bathrooms_without_floor": len(small)}, findings
+
+
+def window_glazing(g) -> tuple[dict, list]:
+    """Window openings that mix flat glass cubes (glassBusinessBlock and the like) with framed panes: in game each
+    reads as a patchwork of dark flat glass and window frames."""
+    np = g.np
+    cells = {}
+    for i, m in g.nim.items():
+        if _window(g, m):
+            for z, y, x in np.argwhere(g.type == i):
+                cells[(int(x), int(y), int(z))] = bool(GLASS_CUBE.match(m))
+
+    def in_wall(c):                                # along the wall through the opening's glass to a jamb at each end;
+        x, y, z = c                                # a display case on a counter has open air beside it; a roof or a
+        def closed(o):                             # skylight is a sheet, glass or beam on all four sides, sky above
+            return o in cells or not g.inb(*o) or g.solid(*o)
+        if ((not g.inb(x, y + 1, z) or g.passable(x, y + 1, z, doors=False))
+                and all(closed((x + dx, y, z + dz)) for dx, dz in DIRS)):
+            return False
+        for ax, az in ((1, 0), (0, 1)):
+            ends = []
+            for k in (1, -1):
+                x, z = c[0] + k * ax, c[2] + k * az
+                while (x, c[1], z) in cells:
+                    x, z = x + k * ax, z + k * az
+                ends.append(not g.inb(x, c[1], z) or (g.solid(x, c[1], z) or g.traits(g.name(x, c[1], z))["door"])
+                            and (x, c[1], z) not in cells)
+            if all(ends):
+                return True
+        return False
+    cells = {c: v for c, v in cells.items() if not v or in_wall(c)}
+    seen, mixed, cubes = set(), [], 0
+    for c in sorted(cells):
+        if c in seen:
+            continue
+        grp, todo = {c}, [c]
+        seen.add(c)
+        while todo:
+            o = todo.pop()
+            for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                n = (o[0] + d[0], o[1] + d[1], o[2] + d[2])
+                if n in cells and n not in seen:
+                    seen.add(n)
+                    grp.add(n)
+                    todo.append(n)
+        kinds = {cells[o] for o in grp}
+        cubes += sum(cells[o] for o in grp)
+        if len(kinds) == 2:
+            mixed.append(min(grp))
+    findings = []
+    if mixed:
+        findings.append(dict(check="window-mixed-glazing", severity="warn", cells=mixed[:20],
+                             message=f"{len(mixed)} window openings mix flat glass cubes (glass...Block) with framed "
+                                     "panes (window01 and its broken and boarded forms). In game the cubes read as dark "
+                                     "flat sheets beside window frames, a patchwork. Glaze each opening one way: framed "
+                                     "panes for shop fronts and houses (break some of them), glass cubes only for a "
+                                     "curtain wall or a block-glass strip."))
+    walled = sorted(c for c, v in cells.items() if v)
+    if len(walled) >= GLASS_CUBES:
+        findings.append(dict(check="glass-cube-windows", severity="warn", cells=walled[:20],
+                             message=f"{len(walled)} window cells in walls are flat glass cubes (glass...Block). Vanilla glazes with them "
+                                     "almost nowhere (one of 487 quest POIs, 18 cells): in game a wall of them reads as dark "
+                                     "flat sheets with no frame or mullion, not a shop window. Use framed panes (window01 "
+                                     "and its broken and boarded forms) and trim the openings (details.trim_windows)."))
+    return {"glass_cube_window_cells": len(walled), "windows_mixed_glazing": len(mixed)}, findings
