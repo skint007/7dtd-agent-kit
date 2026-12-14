@@ -579,6 +579,10 @@ CRAMPED_NARROW = 60      # ... this share of the open floor not part of any 2x2 
 CRAMPED_LANES = 50       # ... and this share a one-cell lane with furniture on at least one side
 
 
+SHELVING = re.compile(r"(?i)shelf|crate|pallet|cabinet|counter|drawer|box")   # never a floor to stand on
+SEAT = re.compile(r"(?i)^(theaterSeat|chair|\w*Chair|bench|\w*Bench|couch|sofa|stool|pew)")
+
+
 def _spaces(g, y) -> list:
     """The rooms at floor level y as a player sees them: the air over head height joins floor cells that solid
     furniture short of the ceiling (block shelving, counters, crates) splits apart, so a room packed with block
@@ -675,17 +679,17 @@ def _spaces(g, y) -> list:
                             at.discard((x + dx, z + dz))
                             grp.add((x + dx, z + dz))
                             todo.append((x + dx, z + dz))
-                if any({(x + 1, z), (x, z + 1), (x + 1, z + 1)} <= grp for x, z in grp):
+                if (any({(x + 1, z), (x, z + 1), (x + 1, z + 1)} <= grp for x, z in grp)
+                        and not any(SHELVING.search(g.name(x, lvl - 1, z)) for x, z in grp)):
                     raised |= grp
-                    # and the blocks beside it with their tops at the same height, seats or props on them or not
-                    # (a tier's front row of seats)
+                    # and the blocks beside it at the same height with seats on them (a tier's front row)
                     todo = list(grp)
                     while todo:
                         x, z = todo.pop()
                         for dx, dz in DIRS:
                             o = (x + dx, z + dz)
                             if (o in region and o not in raised and g.solid(o[0], lvl - 1, o[1])
-                                    and not g.solid(o[0], lvl, o[1]) and g.inside[o[1], lvl, o[0]]):
+                                    and SEAT.match(g.name(*g.parent.get((o[0], lvl, o[1]), (o[0], lvl, o[1]))))):
                                 raised.add(o)
                                 todo.append(o)
         cells = {c for c in region if c in floor or g.solid(c[0], y, c[1]) and g.solid(c[0], y - 1, c[1])
@@ -1152,19 +1156,23 @@ def window_glazing(g) -> tuple[dict, list]:
             for ex, ez, k in stops:
                 lx, lz = ex - k * ax, ez - k * az  # the run's last glass: glazing turning a corner closes it too
                 def follow(px, pz, dx, dz, turns):  # glazing carrying on round the turn (and round a bay's second
-                    for j in (1, -1):               # turn) to a jamb
+                    for j in (1, -1):               # turn) to a jamb: the jamb it reaches, or None
                         tx, tz = px + j * dz, pz + j * dx
                         if (tx, y, tz) not in cells:
                             continue
                         while (tx + j * dz, y, tz + j * dx) in cells:
                             tx, tz = tx + j * dz, tz + j * dx
                         ex2, ez2 = tx + j * dz, tz + j * dx
-                        if not g.inb(ex2, y, ez2) or jamb(ex2, ez2) or turns > 1 and follow(tx, tz, j * dz, j * dx, turns - 1):
-                            return True
-                    return False
-                corner = run >= 2 and follow(lx, lz, k * ax, k * az, 3)
-                ends.append(not g.inb(ex, y, ez) or jamb(ex, ez) or corner)
-            if all(ends):
+                        if not g.inb(ex2, y, ez2) or jamb(ex2, ez2):
+                            return (ex2, ez2)
+                        if turns > 1 and (found := follow(tx, tz, j * dz, j * dx, turns - 1)):
+                            return found
+                    return None
+                if not g.inb(ex, y, ez) or jamb(ex, ez):
+                    ends.append((ex, ez))
+                else:
+                    ends.append(follow(lx, lz, k * ax, k * az, 3) if run >= 2 else None)
+            if all(ends) and ends[0] != ends[1]:   # two ends on two jambs: a loop back to one column is a case
                 return True
         return False
     cells = {c: v for c, v in cells.items() if not v or in_wall(c)}

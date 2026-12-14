@@ -1050,3 +1050,40 @@ def test_three_sided_glazed_bay(kit, tmp_path):
             b.put(x, y, 3, "woodShapes:window01", 0)
     found = _checks(cfg, b, tmp_path, "bay")
     assert "window-mixed-glazing" in found and len(found["glass-cube-windows"]["cells"]) == 12
+
+
+def test_issue_40_review_round_one(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    # back-to-back one-high bookshelves, three double rows with one-cell aisles
+    b = _room(Builder, paint, sx=12, sz=12)
+    for z0 in (2, 5, 8):
+        for x in range(1, 11):
+            d.put_toward(b, x, 1, z0, "woodShapes:cubeHalfBookshelfTriple", "south")
+            d.put_toward(b, x, 1, z0 + 1, "woodShapes:cubeHalfBookshelfTriple", "north")
+    assert _cramped(cfg, b, tmp_path, "backtoback") == 1
+    # racks on one-high plinths with a two-wide landing touching the ends of the rows
+    b = _room(Builder, paint, sx=14, sz=8)
+    for x in range(10, 12):
+        for z in range(1, 7):
+            b.put(x, 1, z, "concreteShapes:cube", 0, paint(2))     # the landing
+    for x in range(2, 10):
+        for z in (2, 3, 5):
+            b.put(x, 1, z, "concreteShapes:cube", 0, paint(2))
+            b.put(x, 2, z, "decoServerRackGrey", 0)
+    assert _cramped(cfg, b, tmp_path, "landing") == 1
+    # a freestanding display case looping round to one column: no window
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.fill(3, 1, 9, 3, 4, 9, "concreteShapes:cube", 0, paint(2))     # a column
+    for y in (2, 3):
+        for x in range(4, 10):
+            for z in (6, 9):
+                b.put(x, y, z, "glassBusinessBlock", 0)
+        for z in (7, 8):
+            b.put(9, y, z, "glassBusinessBlock", 0)
+            b.put(4, y, z, "glassBusinessBlock", 0)
+    for x in range(4, 10):
+        for z in range(6, 10):
+            b.put(x, 1, z, "woodShapes:cube", 0)
+    found = _checks(cfg, b, tmp_path, "caseloop")
+    assert "glass-cube-windows" not in found and "window-mixed-glazing" not in found
