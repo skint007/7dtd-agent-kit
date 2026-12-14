@@ -812,3 +812,104 @@ def test_walk2_review_round_three(kit, tmp_path):
         for z in range(3, 5):
             b.put(x, 5, z, "glassBusinessBlock", 0)
     assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "toplight")
+
+
+def test_cramped_rooms_found_over_their_shelving(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    # an 8x7 room with three wall-to-wall rows of two-high block shelves: every aisle is under 16 cells (#36)
+    b = _room(Builder, paint, sx=10, sz=9)
+    for z in (2, 4, 6):
+        for x in range(1, 9):
+            for y in (1, 2):
+                d.put_toward(b, x, y, z, "woodShapes:cubeHalfBookshelfTriple", "north")
+    b.put(1, 1, 1, "cntFileCabinetTallRandomLootHelper", 0)            # so the floor level is a room at all
+    g = _grid(cfg, b, tmp_path, "aisles")
+    assert layout.cramped_rooms(g, [{"y": 1}])[0]["cramped_rooms"] == 1
+    # a room two cells high with one-high block shelving in rows (#37)
+    b = _room(Builder, paint, sx=12, sz=9)
+    b.fill(1, 3, 1, 10, 3, 7, "concreteShapes:cube", 0, paint(2))     # the ceiling over y 1..2
+    for z in (2, 3, 5, 6):
+        for x in range(2, 10):
+            b.put(x, 1, z, "woodShapes:cube", 0)
+    g = _grid(cfg, b, tmp_path, "lowroom")
+    assert layout.cramped_rooms(g, [{"y": 1}])[0]["cramped_rooms"] == 1
+    # an open room with a few shelves is fine
+    b = _room(Builder, paint, sx=12, sz=10)
+    for x in (3, 4, 7, 8):
+        for y in (1, 2):
+            d.put_toward(b, x, y, 5, "woodShapes:cubeHalfBookshelfTriple", "north")
+    g = _grid(cfg, b, tmp_path, "open")
+    assert layout.cramped_rooms(g, [{"y": 1}])[0]["cramped_rooms"] == 0
+
+
+def test_glazing_corners_uprights_and_tall_door_hangings(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    # a two-high bay of glass cubes turning a corner into framed panes (#38)
+    b = _room(Builder, paint, sx=16, sz=16)
+    for y in (1, 2):
+        for x in range(4, 11):
+            b.put(x, y, 0, "glassBusinessBlock", 0)
+        b.put(11, y, 0, "air")
+    b.fill(11, 1, 0, 15, 4, 0, "air")
+    for y in (1, 2):
+        b.put(11, y, 0, "glassBusinessBlock", 0)
+        for z in range(1, 5):
+            b.put(11, y, z, "woodShapes:window01", 1)
+    found = _checks(cfg, b, tmp_path, "corner")
+    assert "glass-cube-windows" in found and "window-mixed-glazing" in found
+    # a two-row display case on a counter with solid uprights at both ends (#37)
+    b = _room(Builder, paint)
+    for x in range(3, 11):
+        b.put(x, 1, 6, "woodShapes:cube", 0)
+    for x in (3, 10):
+        b.fill(x, 2, 6, x, 3, 6, "woodShapes:cube", 0)
+    for x in range(4, 10):
+        for y in (2, 3):
+            b.put(x, y, 6, "glassBusinessBlock", 0)
+    assert "glass-cube-windows" not in _checks(cfg, b, tmp_path, "uprights")
+    # a light hung on the third row of a three-high roll-up door (#37)
+    b = _room(Builder, paint)
+    b.fill(1, 1, 8, 14, 5, 8, "concreteShapes:cube", 0, paint(2))
+    b.clear(5, 1, 8, 7, 3, 8)
+    b.put(6, 1, 8, "rollUpDoor3x3Grey", 0)
+    b.put(6, 3, 9, "lightPorchBlack", fronts_rot(f, "lightPorchBlack", "south"))
+    assert (6, 3, 9) in [tuple(c) for c in _checks(cfg, b, tmp_path, "rollup")["prop-hung-on-door"]["cells"]]
+
+
+def test_one_wide_glass_window_between_jambs(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    b = _room(Builder, paint)
+    for x in (3, 5, 7, 9, 11, 13):                         # six one-wide glass-cube windows in the wall
+        b.put(x, 2, 0, "glassBusinessBlock", 0)
+    assert "glass-cube-windows" in _checks(cfg, b, tmp_path, "slits")
+
+
+def test_plate_catwalk_bypass_and_urinal_rooms(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    import details as d
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    # a catwalk of steel plates over open air, crossing a wall through a door with a gap beside it (#38)
+    b = _room(Builder, paint, sx=12, sz=12, sy=10)
+    for x in range(12):
+        for z in range(12):
+            if x in (0, 11) or z in (0, 11):
+                b.fill(x, 5, z, x, 8, z, "concreteShapes:cube", 0, paint(2))
+    b.mark_inside(1, 1, 1, 10, 8, 10)
+    for x in range(3, 8):
+        for z in range(1, 11):
+            d.put_toward(b, x, 4, z, "steelShapes:plate", "bottom")
+    b.fill(1, 1, 6, 10, 8, 6, "concreteShapes:cube", 0, paint(2))
+    b.clear(4, 4, 6, 4, 5, 6)
+    b.put(4, 4, 6, "commercialDoorV2Grey", 0)
+    b.clear(6, 4, 6, 6, 5, 6)                              # the gap beside it
+    d.put_toward(b, 6, 4, 6, "steelShapes:plate", "bottom")
+    g = _grid(cfg, b, tmp_path, "catwalk")
+    stats, _ = layout.doors_walked_round(g)
+    assert stats["doors_walked_round"] == 1
+    # a restroom filled wall to wall with urinals and sinks (#38)
+    b = _bathroom(Builder, paint, 2, {(1, 1): "urinalCommercialMounted", (2, 1): "urinalCommercialMounted",
+                                      (1, 2): "pedestalSink", (2, 2): "pedestalSink"})
+    assert "bathroom-no-floor" in _checks(cfg, b, tmp_path, "urinals")

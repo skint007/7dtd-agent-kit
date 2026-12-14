@@ -9,6 +9,17 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.11.1 (2026-12-14)
+
+- `cramped-room` finds rooms by the air over head height, so a room packed with block shelving is one room with
+  narrow aisles rather than a scatter of small floor patches it used to skip, and a room two cells high counts its
+  one-high shelving. Raked tiers, steps and platforms reached a step at a time stay floor, and auditorium seating
+  rows are left to the seating checks.
+- `glass-cube-windows` and `window-mixed-glazing` need a jamb that runs up past the glass, so a display case
+  between two short uprights is no window, and a glazed bay that turns a corner still counts.
+- `prop-hung-on-door` looks up a roll-up door's full height; `door-walked-round` and `loot-room-from-outside`
+  walk catwalks built from flat plates over open air; `bathroom-no-floor` checks restrooms of urinals and sinks.
+
 ## 0.11.0 (2026-12-14)
 
 - `poi design` checks more of what a player walking a POI notices (calibrated on 487 vanilla quest POIs):
