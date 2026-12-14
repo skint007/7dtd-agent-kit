@@ -1196,7 +1196,7 @@ def test_loot_room_stops_at_an_arch(kit, tmp_path):
     b.fill(4, 1, 1, 4, 3, 7, "concreteShapes:cube", 0, paint(2))
     b.fill(8, 1, 1, 8, 3, 7, "concreteShapes:cube", 0, paint(2))
     for z in (3, 6):
-        b.fill(1, 1, z, 3, 2, z, "woodShapes:cube", 0)
+        b.fill(1, 1, z, 3, 1, z, "woodShapes:cube", 0)            # one high: stepped over into the bay between
     b.put(6, 1, 2, "cntLootChestHeroInsecureT1", 0)
     g = _grid(cfg, b, tmp_path, "vault")
     loot = design._loot_room(g, {})

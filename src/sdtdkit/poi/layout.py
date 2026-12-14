@@ -866,26 +866,41 @@ def _arches(g, cells: set, y: int) -> set:
 
 
 def _loot_core(g, loot: dict) -> tuple[set, set]:
-    """The loot room's cells short of any arch out of it, and the floor past its arches: the room's flood runs through
-    open arches, so a gallery an arch joins to the stash room would count as loot room, and a way in through the
-    gallery as a shortcut."""
+    """The loot room's cells short of any arch out of it, and the standing room past its arches: the room's flood
+    runs through open arches (and over walls by the air above them), so a gallery an arch joins to the stash room
+    would count as loot room, and a way in through the gallery as a shortcut."""
     cells = set(loot.get("_cells", set()))
     y = min((c[1] for c in cells), default=0)       # the floor the room's flood started on
-    # the columns someone can be in: the floor, or two cells of air over furniture and shelving (not a transom)
-    floor = {(x, z) for x, yy, z in cells if yy == y or (x, yy + 1, z) in cells}
     cut = _arches(g, cells, y)
-    seeds = [(x + i, z + j) for x, _, z in loot["stash"] for i, j in DIRS if (x + i, z + j) in floor - cut]
+
+    def stand(c):                                   # head room over it and something under foot
+        up = (c[0], c[1] + 1, c[2])
+        return (c in cells and (c[0], c[1] - 1, c[2]) not in cells and (c[0], c[2]) not in cut
+                and (up in cells or c[1] + 1 > y + 3 and g.passable(*up, doors=False)))
+    standing = {c for c in cells if stand(c)}
+    seeds = [o for x, sy, z in loot["stash"] if abs(sy - y) <= 1 for i, j in DIRS for dy in (-1, 0, 1)
+             if (o := (x + i, sy + dy, z + j)) in standing]
     core, todo = set(seeds), list(seeds)
-    while todo:
+    while todo:                                     # walk it: a step up or down at a time
         o = todo.pop()
         for i, j in DIRS:
-            nb = (o[0] + i, o[1] + j)
-            if nb in floor and nb not in cut and nb not in core:
-                core.add(nb)
-                todo.append(nb)
+            for dy in (0, 1, -1):
+                nb = (o[0] + i, o[1] + dy, o[2] + j)
+                if nb in standing and nb not in core:
+                    core.add(nb)
+                    todo.append(nb)
     if not core:
         return cells, set()
-    return {c for c in cells if (c[0], c[2]) in core}, {c for c in cells if (c[0], c[2]) in floor - core}
+    cols = {(x, z) for x, _, z in core}
+    free = {(x, z) for x, _, z in standing} - cols  # the floor through the arches (not shelf tops out of reach)
+    rest, todo = set(), [(a[0] + i, a[1] + j) for a in cut for i, j in DIRS if (a[0] + i, a[1] + j) in free]
+    while todo:
+        o = todo.pop()
+        if o in rest:
+            continue
+        rest.add(o)
+        todo += [(o[0] + i, o[1] + j) for i, j in DIRS if (o[0] + i, o[1] + j) in free]
+    return {c for c in cells if (c[0], c[2]) in cols}, {c for c in cells if (c[0], c[2]) in rest}
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
     """Can a player walk to the loot room from outside the lot without going through the building? Walks from every
@@ -975,7 +990,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
     room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
     if beyond and not loot.get("open"):            # each space past an arch that's no other room is one on the way
-        left = {(x, z) for x, _, z in beyond - set().union(*room_cells.values())}
+        left = {(x, z) for x, _, z in beyond} - {(x, z) for x, _, z in set().union(*room_cells.values())}
         while left:
             part, todo = set(), [left.pop()]
             while todo:
