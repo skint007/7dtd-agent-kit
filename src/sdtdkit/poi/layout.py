@@ -865,13 +865,14 @@ def _arches(g, cells: set, y: int) -> set:
     return out
 
 
-def _loot_core(g, loot: dict) -> tuple[set, set]:
+def _loot_core(g, loot: dict, thin=frozenset()) -> tuple[set, set]:
     """The loot room's cells short of any arch out of it, and the standing room past its arches: the room's flood
     runs through open arches (and over walls by the air above them), so a gallery an arch joins to the stash room
     would count as loot room, and a way in through the gallery as a shortcut."""
     cells = set(loot.get("_cells", set()))
     y = min((c[1] for c in cells), default=0)       # the floor the room's flood started on
     cut = _arches(g, cells, y)
+    cells |= {c for c in thin if y <= c[1] <= y + 3}    # a chain-link cage stands in the loot room, not round it
 
     def stand(c):                                   # head room over it and something under foot
         up = (c[0], c[1] + 1, c[2])
@@ -900,6 +901,7 @@ def _loot_core(g, loot: dict) -> tuple[set, set]:
             continue
         rest.add(o)
         todo += [(o[0] + i, o[1] + j) for i, j in DIRS if (o[0] + i, o[1] + j) in free]
+    cols |= {(x + i, z + j) for x, z in cols for i, j in DIRS} - rest   # and its edge: switches, furniture, walls
     return {c for c in cells if (c[0], c[2]) in cols}, {c for c in cells if (c[0], c[2]) in rest}
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
@@ -950,7 +952,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 break
     if not starts:
         return {}, []
-    target, beyond = _loot_core(g, loot)              # past an arch out of the stash room: a room on the way
+    target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     if loot.get("open"):                           # the room's flood ran out of a doorway: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
                   if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
