@@ -17,7 +17,7 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   other and theater seats outside audience rows. `furnish.face` and `back_to` check the whole headboard.
 - `poi design` flags `repeated-room-size` when a plan has 4 or more rooms of 16+ floor cells and more than
   60% of them share one footprint, which no vanilla quest POI does, and reports `room_sizes` and `same_size_room_pct`.
-- `dress_room` accepts `keep_clear` for aisles. Gable roofs skip marked interiors. Route checks on saved
+- `dress_room` accepts `keep_clear` for aisles. `gable_roof(skip_inside=True)` keeps overhangs out of marked rooms. Route checks on saved
   prefabs can walk narrow stairs with rails. The skill covers layout variety across a pack.
 
 ## 0.7.0 (2026-12-12)

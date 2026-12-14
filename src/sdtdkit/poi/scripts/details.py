@@ -282,7 +282,7 @@ PITCH = {
 
 
 def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShapes", tex=0, shell=True, ends=None,
-               ends_tex=0, inset=1):
+               ends_tex=0, inset=1, skip_inside=False):
     """A pitched roof over the box x0..x1, z0..z1 with its eaves at height y, rising to a ridge along `ridge`
     ("x": the ridge runs east-west, the slopes fall north and south). Include the overhang in the box (vanilla
     eaves stick out one cell).
@@ -293,9 +293,10 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
     rampInclineFiller); False fills the roof solid. tex: paint, e.g. paint(66) asphalt shingles or paint(47) clay tiles,
     vanilla's two usual house roofs. ends: a material to close the two gable ends with ("woodShapes"), `inset`
     cells in from the roof's ends (the overhang); the end walls follow the slope with the same wedges, painted
-    ends_tex with the roof's paint on top. None leaves the ends open. Mark adjacent rooms with
-    Builder.mark_inside first. The roof skips their interior even where an overhang extends through a wall.
-    Only fills empty cells. Returns the ridge height."""
+    ends_tex with the roof's paint on top. None leaves the ends open. skip_inside=True leaves out every cell marked
+    inside (Builder.mark_inside): use it when the roof's box reaches over a neighbouring room, so an overhang can't
+    come through that room's wall or window; leave it off over an attic you marked as a room, or its roof goes
+    missing. Only fills empty cells. Returns the ridge height."""
     spec = PITCH[pitch]
     along_x = ridge == "x"
     a0, a1 = (z0, z1) if along_x else (x0, x1)             # across the ridge
@@ -315,7 +316,7 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
 
     def put(a, r, yy, name, rot, paint_):
         c = (r, yy, a) if along_x else (a, yy, r)
-        if b.inb(*c) and b.is_air(*c) and not b.inside[c[2], yy, c[0]]:
+        if b.inb(*c) and b.is_air(*c) and not (skip_inside and b.inside[c[2], yy, c[0]]):
             b.put(*c, name, rot, paint_)
 
     top = y

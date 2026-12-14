@@ -264,3 +264,18 @@ def test_wreckage_fits_what_it_touches(kit):
         lo, hi = s.box(b.name(x, 1, 0), b.rot(x, 1, 0))
         assert lo[2] < 0.01 and hi[2] <= 0.51 and lo[1] < 0.01
     assert f.settle_wreckage(b, toward={(x, 1, 0): "south" for x in (3, 4, 8)}) == 0
+
+
+def test_gable_roof_keeps_an_attic_marked_inside(kit):
+    cfg, Builder, paint, d, shapes = kit
+    b = Builder(16, 14, 14)
+    b.mark_inside(0, 6, 0, 13, 12, 11)                 # a playable attic under the roof
+    d.gable_roof(b, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes")
+    full = int((b.blocks != 0).sum())
+    b2 = Builder(16, 14, 14)
+    d.gable_roof(b2, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes")
+    assert full == int((b2.blocks != 0).sum())          # marking inside alone changes nothing
+    b3 = Builder(16, 14, 14)
+    b3.mark_inside(0, 6, 0, 13, 12, 11)
+    d.gable_roof(b3, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes", skip_inside=True)
+    assert int((b3.blocks != 0).sum()) < full           # opting in leaves the marked cells alone

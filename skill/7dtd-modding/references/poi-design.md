@@ -556,8 +556,9 @@ sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on
 
 ## Outside
 
-Mark occupied rooms with `Builder.mark_inside` before calling `details.gable_roof`. It skips those
-cells. At different roof heights, stop the low roof at the taller wall. Avoid glazing where a slope
+Where a roof's box reaches over a neighbouring room, mark that room with `Builder.mark_inside` and call
+`details.gable_roof(..., skip_inside=True)` so the overhang skips it. Leave `skip_inside` off over an attic
+that is itself marked inside, or the roof over it goes missing. At different roof heights, stop the low roof at the taller wall. Avoid glazing where a slope
 meets the wall. Check `roof-through-window` and inspect both sides of each join in a cutaway at
 window height.
 
