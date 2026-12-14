@@ -380,7 +380,7 @@ def fences(g) -> tuple[dict, list]:
 
 # ---- doors you can walk round ---------------------------------------------------------------------------------------
 
-NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal|[sS]hutter")   # hatches, toilets' and cupboards' doors
+NOT_DOORWAY = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|closetDoor|Diagonal|[sS]hutter")   # hatches, toilets' and cupboards' doors
 
 
 def _door_groups(g):
@@ -510,16 +510,18 @@ def doors_walked_round(g) -> tuple[dict, list]:
         if not _fence(g.name(*par)):
             n = (0, 1) if a == "x" else (1, 0)
 
-            def doorway(o):                        # the wall row o cells off holds the opening the door closes
-                return o == 0 or any(free((c[0] + o * n[0], y, c[2] + o * n[1])) for c in grp)
+            def doorway(o):                        # the wall row o cells off holds the opening the door closes, not a
+                return o == 0 or not all(          # blank run of plain wall (a trim, a window, a cupboard is fine)
+                    re.search(r":cube$|^terr", g.name(c[0] + o * n[0], y, c[2] + o * n[1])) for c in grp)
             o = next((o for o in (0, -1, 1) if walled(grp, a, o) and doorway(o)), None)
             if o is None:
                 if not any(walled(grp, b_, k, any) for b_ in ("x", "z") for k in (0, -1, 1)):
                     open_.append(cell)                 # nothing either side: a door standing in a room
                     continue
                 o = next((o for o in (0, -1, 1) if walled(grp, a, o, any) and doorway(o)), None)
-                if o is None:                      # a door standing in front of a blank wall
-                    open_.append(cell)
+                if o is None:                      # a door standing in front of a blank wall (vanilla sets garage
+                    if "arage" not in g.name(*par):  # doors against walls as fake fronts)
+                        open_.append(cell)
                     continue
             far, near = (1, -1) if o == 0 else (1, -2) if o == -1 else (-1, 2)
             sides = [[(c[0] + k * n[0], y, c[2] + k * n[1]) for c in sorted(grp)] for k in (far, near)]
@@ -568,10 +570,12 @@ def doors_walked_round(g) -> tuple[dict, list]:
                     if found is not None:
                         break
             return found
-        found = search(start, goal, drops=not outside)   # from the yard out to the lot edge, a drop is one way out
+        # drops (off a ledge into a yard) only for a locked or switch-opened gate, where any way round counts; and not
+        # from the yard out to the lot edge, where a drop is a one-way way out
+        found = search(start, goal, drops=limit is None and not outside)
         if found is None and not outside:          # a drop only works one way: try from the other side too
             other = next((c for c in sorted(goal) if stand(*c, shut)), None)
-            found = search(other, back) if other else None
+            found = search(other, back, drops=limit is None) if other else None
         if found is not None:
             round_.append((cell, found))
     stats = dict(door_groups=len(groups), doors_in_the_open=len(open_), doors_walked_round=len(round_))
