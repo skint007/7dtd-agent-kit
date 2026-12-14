@@ -609,11 +609,14 @@ def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         ahead, ahead_up = g.name(x + dx, y, z + dz), g.name(x + dx, y + 1, z + dz)
         if thin and not g.traits(ahead)["stair"] and not g.traits(ahead_up)["stair"]:
             # top of a fire-escape flight: the catwalk cell ahead and one up is where the player steps off
-            if not furnish.standable(view, x + dx, y + 1, z + dz):
+            up = g.name(x + dx, y + 1, z + dz).split(":")[-1]
+            if "atwalk" not in up and not furnish.standable(view, x + dx, y + 1, z + dz):
                 walls.append((x, y, z))
         if not thin and not g.traits(ahead)["stair"] and not g.traits(ahead_up)["stair"]:
             # top step: the cell ahead at the same height should be the landing
-            if g.solid(x + dx, y, z + dz) and not furnish.standable(view, x + dx, y + 1, z + dz):
+            up = g.name(x + dx, y + 1, z + dz).split(":")[-1]
+            if (g.solid(x + dx, y, z + dz) and not furnish.standable(view, x + dx, y + 1, z + dz)
+                    and not up.startswith(("wedge", "ramp", "halfRamp")) and "atwalk" not in up):
                 # A wall ahead is fine if a player can turn onto a landing or another flight.
                 def side_exit(a, c):
                     if g.traits(g.name(a, y + 1, c))["stair"]:
@@ -652,6 +655,11 @@ def _stairs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     if blocked:
         findings.append(dict(check="stair-bottom-blocked", severity="error", cells=blocked[:20],
                              message="Leave one clear cell with headroom before the first step across the full width of the stairs."))
+    tops = set(walls)
+    walls = [(x, y, z) for x, y, z in walls
+             if not any(g.traits(g.name(x + a, y, z + c))["stair"] and int(g.rot[z + c, y, x + a]) == int(g.rot[z, y, x])
+                        and (x + a, y, z + c) not in tops for a, c in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                        if g.inb(x + a, y, z + c) and CLIMB.get(int(g.rot[z, y, x])) not in ((a, c), (-a, -c)))]
     if walls:
         findings.append(dict(check="stair-top-blocked", severity="warn", cells=walls[:20],
                              message="The stairs end at a wall. Leave a landing ahead or to the side with two cells of headroom."))
@@ -1277,7 +1285,7 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         key = n.split(":")[-1]
         tr = g.traits(n)
         if (g.inside[z, y, x] and key.startswith(("wedge", "ramp", "gable")) and y + 1 < g.sy
-                and not (g.inside[z, y + 1, x] and g.passable(x, y + 1, z))      # a ramp on a floor has room above it
+                and not (g.solid(x, y - 1, z) and g.inside[z, y + 1, x] and g.passable(x, y + 1, z))  # a ramp on a floor
                 and any("window" in g.name(x + dx, y, z + dz).lower() for dx, dz in STEP.values())):
             roof_at_window.append((x, y, z))
         if r < 4 and key in ("bars", "barsCentered", "fence", "fenceCentered", "fencePicketFull"):
@@ -1298,8 +1306,8 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             if any(any(furniture(g.name(cx + dx, cy + h, cz + dz)) for h in (0, 1)) and roomy(cx + dx, cy, cz + dz)
                    for dx, dz in sides for cx, cy, cz in floor):
                 blocked.append((x, y, z))
-            elif any(g.passable(cx + dx, cy, cz + dz) and any(furniture(g.name(cx + 2 * dx, cy + h, cz + 2 * dz)) for h in (0, 1))
-                     and roomy(cx + dx, cy, cz + dz) for dx, dz in sides for cx, cy, cz in floor):
+            elif any(all(g.passable(cx + dx, cy, cz + dz) and any(furniture(g.name(cx + 2 * dx, cy + h, cz + 2 * dz)) for h in (0, 1))
+                         and roomy(cx + dx, cy, cz + dz) for cx, cy, cz in floor) for dx, dz in sides):
                 approaches.append((x, y, z))
         if tr["stair"] and (g.passable(x, y + 1, z) or g.parent.get((x, y + 1, z)) == (x, y, z)):
             # the hole in a floor above this step: every side of it that has floor is somewhere to fall from

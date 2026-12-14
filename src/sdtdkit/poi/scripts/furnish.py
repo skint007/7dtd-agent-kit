@@ -113,6 +113,7 @@ def bed_backed(b, cells, front):
     """Check the whole headboard, including the second half of a double bed in any rotation."""
     dx, dz = STEP[front]
     return all((x - dx, y, z - dz) in cells or closes(b, x - dx, y, z - dz, front)
+               and not b.name(*b.reserved.get((x - dx, y, z - dz), (x - dx, y, z - dz))).startswith("cnt")
                for x, y, z in cells)
 
 
@@ -338,8 +339,10 @@ def by_door(b, x, y, z):
             n = b.name(*parent)
             if n == "air":
                 continue
+            if distance == 1 and "oor" in n:
+                return True
             door = not n.startswith("cnt") and (b.game.props(n).get("BlockTag") == "Door" or "oor" in n)
-            if door and (distance == 1 or (b.rot(*parent) % 2 == 0) == bool(dz)):
+            if door and distance == 2 and (b.rot(*parent) % 2 == 0) == bool(dz):
                 return True
     return False
 
@@ -892,7 +895,7 @@ def dress_room(b, rng, x0, x1, z0, z1, y, floor_rate=0.05, wall_every=7, clock_s
         n = rng.choice(CLOCKS) if rng.random() < clock_share else rng.choice(WALL_HANG)
         if n in PICTURES and not pictures:
             continue
-        if keep_clear and any((cx, cz) in keep_clear for cx, _, cz in covered_cells(b, x, hy, z, n, fronts.rot_back_to(n, side))):
+        if any((cx, cz) in keep_clear or by_door(b, cx, y, cz) for cx, _, cz in covered_cells(b, x, hy, z, n, fronts.rot_back_to(n, side))):
             continue
         if hang(b, x, hy, z, n, side):                    # False: a two-wide one that would cross a door or window
             used.add((x, z))

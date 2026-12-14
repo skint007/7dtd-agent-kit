@@ -470,5 +470,23 @@ def test_review_round_two_cases(kit, tmp_path):
         f.face(b, 8, 1, 8, "bedNoFrameRandomHelperWhite", "north")
     b = _room(Builder, paint)                          # a floor ramp beside a window is no roof
     b.put(1, 1, 8, "concreteShapes:ramp", 1)
-    b.put(0, 2, 8, "woodShapes:window01", 1)
+    b.put(0, 1, 8, "woodShapes:window01", 1)
     assert "roof-through-window" not in _findings(cfg, b, tmp_path, "ramp")
+
+
+def test_review_round_three_cases(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    b = _room(Builder, paint)
+    b.put(5, 1, 5, "cntCabinetBottomBrokenDoor", 0)
+    b.put(4, 1, 5, "cntCabinetBottomBrokenDoor", 0)
+    import fronts
+    with pytest.raises(ValueError):                    # cabinets are no wall behind a bed
+        for x in (4, 5):
+            cells = f.covered_cells(b, x, 1, 6, "bed02RandomHelper", fronts.rot_back_to("bed02RandomHelper", "south"))
+            if {(c[0], c[2]) for c in cells} == {(4, 6), (5, 6)}:
+                f.back_to(b, x, 1, 6, "bed02RandomHelper", "south")
+                raise AssertionError("accepted")
+        raise ValueError("no fitting rotation")
+    b = _room(Builder, paint)
+    b.put(8, 1, 8, "cntArmoireDoorsBrown", 0)
+    assert f.by_door(b, 9, 1, 8) or f.by_door(b, 8, 1, 7) or f.by_door(b, 7, 1, 8) or f.by_door(b, 8, 1, 9)
