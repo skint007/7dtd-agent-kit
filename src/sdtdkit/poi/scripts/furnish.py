@@ -3,7 +3,7 @@ that don't need a jump, fire escapes with their rails on the outside, smashed wa
 still stands, knocked-out and boarded windows, doors a key rack or switch opens, room dressing that keeps stairs
 and doors clear, and a route walker that proves the intended path works and the shortcuts don't.
 
-These conventions come from v3.4 and v3.5 vanilla POIs and player feedback (see the skill's references/poi-design.md). Coordinates
+These conventions come from v3.4 and v3.5 vanilla POIs and player feedback (see the skill's references/poi-furnishing.md). Coordinates
 are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "west".
 
     from prefab_builder import Builder
