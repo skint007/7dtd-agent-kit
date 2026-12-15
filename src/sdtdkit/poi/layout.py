@@ -1064,8 +1064,10 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                     if g.inb(x + i, y, z + j) and indoors(x + i, y, z + j)}
     target |= {(x, y - 1, z) for x, y, z in target}   # a floor a step below the flood's (a cave, a chair to stand on)
     target |= {(x, y + dy, z) for x, y, z in by_stash for dy in (-1, 0, 1)    # a stash up on a plinth or a step,
-               if g.inb(x, y + dy, z) and kind((x, y + dy, z)) in walkable     # where someone stands, indoors (a
-               and indoors(x, y + dy, z)}                                     # floor plate; not an eave or a roof)
+               if g.inb(x, y + dy, z) and kind((x, y + dy, z)) in walkable and (   # where someone stands, indoors:
+                   indoors(x, y + dy, z) if kind((x, y + dy, z)) != "catwalk"      # a plate only as a floor on a
+                   else y + dy > 0 and g.solid(x, y + dy - 1, z) and (indoors(x, y + dy, z) or   # solid block, not
+                        g.inb(x, y + dy + 1, z) and g.inside[z, y + dy + 1, x]))}            # an eave or a roof
 
     def walk(closed, off=()):
         return furnish.walk(view, starts, traps="avoid", closed=sorted(closed), thin=thin, edges=edges,

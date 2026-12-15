@@ -847,7 +847,7 @@ def _lies_flat(n: str, r: int) -> bool:
     """A shape lying flat in its cell, a floor laid over a slab: any shape a quarter-block tall or less at its
     rotation (a plate, a quarter block), or a catwalk floor turned flat, railing or not (as the walker sees it)."""
     import shapes
-    if re.match(r"(corrugatedMetal|steel)Shapes:catwalkV2", n) and "RailOnly" not in n:
+    if re.match(r"(corrugatedMetal|steel)Shapes:catwalkV2|metalCatwalk", n) and "RailOnly" not in n:
         return r < 4
     if not n or not shapes.known(n) or r >= 24:     # a shape, or a block with its own (a metal catwalk deck)
         return False
