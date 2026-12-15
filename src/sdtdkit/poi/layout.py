@@ -987,7 +987,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                 return False
             if g.solid(x, y - h, z):
                 return bool(g.inside[z, y - h, x]) and not (y - h > 0 and g.inside[z, y - h - 1, x])
-            if g.inside[z, y - h, x]:              # the room's own air, marked lower down
+            if g.inside[z, y - h, x] and reach > 1:    # the room's own air, marked lower down (not under a plate)
                 return True
         return False
     if not loot or loot.get("open") and not any(indoors(*c) for c in loot["stash"]):
@@ -1105,7 +1105,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             # the rest of a room already found (a split-level gallery's landing), or a room of its own
             touch = [i for i in found if any((x + i_, z + j) in found[i] for x, z in part for i_, j in DIRS)]
             key = touch[0] if len(touch) == 1 else None    # between two rooms: a room of its own
-            if key is None and len(part) < 4:      # a threshold, not a room
+            if key is None and len(part) < 4 and not touch:   # a threshold, not a room
                 continue
             if key is None:
                 key = ("beyond", min(part))
