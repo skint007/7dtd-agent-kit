@@ -9,6 +9,13 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.4 (2026-12-14)
+
+- `door-walked-round` sees a diagonal roll-up gate as its panel, not its whole 4x4 footprint: the triangles either
+  side are open, so a squeeze past a panel end that no wall meets is found. It searches from every cell beside the
+  panel, not just the first, and a fence at the panel's end meets it only with its rail on the edge the panel
+  reaches. The vanilla gates still all pass.
+
 ## 0.12.3 (2026-12-14)
 
 - `loot-room-from-outside` finds more arches: an arcade of up to three openings between one-block piers (each

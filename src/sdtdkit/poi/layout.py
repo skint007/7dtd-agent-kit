@@ -439,14 +439,17 @@ def doors_walked_round(g) -> tuple[dict, list]:
             grp = {o for o in _cells_of(g, c) if o[1] == c[1]}
             x0, x1 = min(o[0] for o in grp), max(o[0] for o in grp)
             z0, z1 = min(o[2] for o in grp), max(o[2] for o in grp)
-            west, east = [(x0 - 1, c[1], k) for k in range(z0, z1 + 1)], [(x1 + 1, c[1], k) for k in range(z0, z1 + 1)]
-            south, north = [(k, c[1], z0 - 1) for k in range(x0, x1 + 1)], [(k, c[1], z1 + 1) for k in range(x0, x1 + 1)]
             r = int(g.rot[z, y, x])
-            diagonal[c] = (west + south, east + north) if r % 2 == 0 else (west + north, east + south)
-            # the panel's ends overhang the footprint by half a cell: vanilla walls take these cells
-            ends[c] = {0: ((x0 - 1, z1), (x1, z0 - 1)), 1: ((x0 - 1, z0), (x1, z1 + 1)),
-                       2: ((x1 + 1, z0), (x0, z1 + 1)), 3: ((x1 + 1, z1), (x0, z0 - 1))}[r]
-            groups.append(grp)
+            # the panel runs cell corner to cell corner through these five, overhanging the footprint by half a cell
+            # at each end (vanilla walls take the two end cells); the triangles either side of it are open
+            (px, pz), (dx, dz) = {0: ((x0 - 1, z1), (1, -1)), 1: ((x0 - 1, z0), (1, 1)),
+                                  2: ((x1 + 1, z0), (-1, 1)), 3: ((x1 + 1, z1), (-1, -1))}[r]
+            chain = [(px + k * dx, c[1], pz + k * dz) for k in range(5)]
+            near = {(o[0] + i, c[1], o[2] + j) for o in chain[1:4] for i, j in DIRS} - set(chain)   # beside it
+            side = {o: dx * (o[2] - pz) - dz * (o[0] - px) for o in near}
+            diagonal[c] = ([o for o in near if side[o] < 0], [o for o in near if side[o] > 0], chain)
+            ends[c] = ((chain[0], chain[1]), (chain[4], chain[3]))
+            groups.append(set(chain[1:4]))
     from .design import _trigger_records
     wired = {c for c, r in _trigger_records(g).items() if r["by"]}   # doors a key rack, switch or button opens
 
@@ -461,6 +464,8 @@ def doors_walked_round(g) -> tuple[dict, list]:
     for grp in groups:
         for c in grp:
             shut.update((c[0], c[1] + h, c[2]) for h in (0, 1))
+    for _, _, chain in diagonal.values():          # the panel, not the footprint's open triangles (nor the end
+        shut.update((c[0], c[1] + h, c[2]) for c in chain[1:4] for h in (0, 1))   # cells: half of each is past it)
 
     import furnish
     from .design import _WalkView
@@ -517,12 +522,25 @@ def doors_walked_round(g) -> tuple[dict, list]:
         xs, zs = {c[0] for c in grp}, {c[2] for c in grp}
         limit, outside = BYPASS_STEPS, False
         if par in diagonal:
-            if not any(g.inb(e[0], y, e[1]) and _closes_side((e[0], y, e[1])) for e in ends[par]):
+            def meets(e, n):                       # a wall in the end cell; a fence there with its rail on an edge
+                if not g.inb(*e):                  # the panel's end reaches
+                    return False
+                if any(frozenset({a_, o}) in edges for a_ in (e, n) for o in ((e[0], y, n[2]), (n[0], y, e[2]))):
+                    return True                    # a rail on an edge meeting the corner it passes, either cell's
+                if g.traits(g.name(*e))["door"]:
+                    return True                    # a gate in the fence that meets it
+                return not (e in thin or _fence(g.name(*e))) and _closes_side(e)
+            if not any(meets(e, n) for e, n in ends[par]):
                 open_.append(cell)                 # no wall meets the panel at either end
                 continue
-            sides = diagonal[par] if all(g.inb(*c) for c in diagonal[par][0]) else diagonal[par][::-1]
-            start = next((c for c in sorted(sides[0]) if stand(*c, shut)), None)
-            goal, back = set(sides[1]), set(sides[0])
+            sides = diagonal[par][:2] if all(g.inb(*c) for c in diagonal[par][0]) else diagonal[par][1::-1]
+            inner = set(diagonal[par][2][1:4])
+            # beside the panel, not behind a rail from it; or a step below that (the gate up on a pad)
+            sides = [{(o[0], o[1] - h, o[2]) for o in side for h in (0, 1) if o[1] - h >= 0
+                      if any(frozenset({o, (o[0] + i, y, o[2] + j)}) not in edges
+                             for i, j in DIRS if (o[0] + i, y, o[2] + j) in inner)} for side in sides]
+            start = [c for c in sorted(sides[0]) if stand(*c, shut)] or None   # from all of them: a walled-off
+            goal, back = set(sides[1]), set(sides[0])                           # cell hides nothing
             outside = not all(g.inb(*c) for c in goal)
             if (int(g.raw[par[2], par[1], par[0]]) >> 22) & 4:
                 limit = None
@@ -577,7 +595,8 @@ def doors_walked_round(g) -> tuple[dict, list]:
         closed = shut                              # every door shut: a way round, not through the next door along
 
         def search(start, goal, drops=True):
-            dist, q = {start: 0}, deque([start])
+            starts = start if isinstance(start, list) else [start]
+            dist, q = {s_: 0 for s_ in starts}, deque(starts)
             found = None
             while q and found is None:
                 c = q.popleft()
@@ -616,7 +635,8 @@ def doors_walked_round(g) -> tuple[dict, list]:
         shut_in = bool((int(g.raw[par[2], par[1], par[0]]) >> 22) & 4) or par in wired   # locked, or a switch's
         found = search(start, goal, drops=(limit is None or shut_in) and not outside)
         if found is None and not outside:          # a drop only works one way: try from the other side too
-            other = next((c for c in sorted(goal) if stand(*c, shut)), None)
+            other = next((c for c in sorted(goal) if stand(*c, shut)), None) if par not in diagonal else \
+                [c for c in sorted(goal) if stand(*c, shut)] or None
             found = search(other, back, drops=limit is None or shut_in) if other else None
         if found is not None:
             round_.append((cell, found))

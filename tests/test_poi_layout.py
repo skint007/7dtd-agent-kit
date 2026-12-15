@@ -1322,7 +1322,7 @@ def test_diagonal_rollup_gate(kit, tmp_path):
     cfg, Builder, paint, f, _ = kit
     layout = importlib.import_module("sdtdkit.poi.layout")
     # a walled yard with its north-east corner cut off by a locked diagonal roll-up gate (vanilla's use of them)
-    def yard(gap, rot=0):
+    def yard(gap, rot=0, pocket=False):
         b = _ground(Builder, 20, 20)
         for x in range(2, 16):
             for z in range(2, 16):
@@ -1333,10 +1333,15 @@ def test_diagonal_rollup_gate(kit, tmp_path):
         b.lock(14, 1, 14)
         if gap:
             b.clear(2, 1, 8, 2, 2, 8)                      # a hole in the far wall: the gate gates nothing
+        if pocket:
+            b.fill(10, 1, 14, 10, 2, 14, "concreteShapes:cube", 0, paint(2))
+            b.fill(11, 1, 13, 11, 2, 13, "concreteShapes:cube", 0, paint(2))
         return layout.doors_walked_round(_grid(cfg, b, tmp_path, f"diag{gap}{rot}"))
     stats, findings = yard(False)
     assert stats["doors_walked_round"] == 0 and stats["doors_in_the_open"] == 0
     stats, findings = yard(True)
+    assert stats["doors_walked_round"] == 1, stats
+    stats, findings = yard(True, pocket=True)              # the first cell beside the panel walled off: from the others
     assert stats["doors_walked_round"] == 1, stats
     stats, findings = yard(False, rot=1)                   # turned the other way, no wall meets either end of its panel
     assert stats["doors_in_the_open"] == 1, stats
@@ -1401,3 +1406,30 @@ def test_issue_47_loot_room_arches(kit, tmp_path):
     b.mark_inside(20, 1, 3, 20, 3, 5)
     b.clear(19, 1, 1, 21, 4, 1)                            # the lot right outside the front wall there
     assert not check(b, "frontwall")[1]
+
+def test_issue_47_diagonal_gates(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+
+    def gate(name, build):
+        b = _ground(Builder, 20, 20)
+        b.put(14, 1, 14, "rollUpGate4x3DiagonalWhite", 0)          # its panel from (11, 15) to (15, 11)
+        b.lock(14, 1, 14)
+        build(b)
+        return layout.doors_walked_round(_grid(cfg, b, tmp_path, name))[0]
+    # walls behind the panel, and a wall at one end only: round the open end, through the footprint's corner
+    def behind(b):
+        b.fill(12, 1, 16, 16, 3, 16, "concreteShapes:cube", 0, paint(2))
+        b.fill(16, 1, 11, 16, 3, 15, "concreteShapes:cube", 0, paint(2))
+        b.fill(15, 1, 11, 15, 3, 11, "concreteShapes:cube", 0, paint(2))
+    assert gate("behind", behind)["doors_walked_round"] == 1
+    # a fence at the panel's end with its rail on the cell's far edge doesn't meet the panel
+    assert gate("farrail", lambda b: ex.fence(b, [(14, 11), (17, 11)], 1))["doors_in_the_open"] == 1
+    assert gate("nearrail", lambda b: ex.fence(b, [(11, 14), (11, 17)], 1))["doors_in_the_open"] == 0
+    # a yard sealed by walls that meet the panel's ends: no way round from outside its walls
+    def sealed(b):
+        b.fill(11, 1, 8, 11, 4, 15, "concreteShapes:cube", 0, paint(2))
+        b.fill(11, 1, 8, 16, 4, 8, "concreteShapes:cube", 0, paint(2))
+        b.fill(16, 1, 8, 16, 4, 11, "concreteShapes:cube", 0, paint(2))
+        b.fill(15, 1, 11, 15, 4, 11, "concreteShapes:cube", 0, paint(2))
+    assert gate("sealed", sealed)["doors_walked_round"] == 0
