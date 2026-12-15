@@ -797,8 +797,9 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     if g.inside.sum() and (g.inside & solid).sum() > 0.8 * g.inside.sum():
         on_marked[:, 1:, :] = g.inside[:, :-1, :] & solid[:, :-1, :]
         on_marked[:, 2:, :] &= ~g.inside[:, :-2, :]
+        plate = np.vectorize(lambda n: ":plate" in n)(n_arr)
         plated = np.zeros_like(solid)              # or plates laid over the marked slab
-        plated[:, 2:, :] = solid[:, 1:-1, :] & ~g.inside[:, 1:-1, :] & g.inside[:, :-2, :] & solid[:, :-2, :]
+        plated[:, 2:, :] = plate[:, 1:-1, :] & ~g.inside[:, 1:-1, :] & g.inside[:, :-2, :] & solid[:, :-2, :]
         plated[:, 3:, :] &= ~g.inside[:, :-3, :]
         on_marked |= plated
     floor = (g.inside | on_marked) & ~solid & below
@@ -833,8 +834,8 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     total_floor = int(floor.sum())
     return dict(floor_cells=total_floor, debris=int((floor & is_debris).sum()),
                 wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
-                loose_loot_inside=int((g.inside & is_loose).sum()),
-                quest_containers_inside=int((g.inside & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
+                loose_loot_inside=int(((g.inside | on_marked) & is_loose).sum()),         # on a marked floor too
+                quest_containers_inside=int(((g.inside | on_marked) & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
                 bench_groups=bench_groups, _n=n_arr, _solid=solid,
                 _levels=[y for y in range(1, g.sy - 1) if floor[:, y, :].sum() >= 12])   # floors cramped_rooms scans
 

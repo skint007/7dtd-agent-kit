@@ -15,8 +15,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   or sheet roof right over a low stash room is not loot room (vanilla: two army-camp tents and a checkpoint hut no
   longer reported from their roofs; a western store's upstairs room reached from an outside stair now is).
 - Rooms are found in a prefab that marks only its floor blocks as inside (most marked cells solid), from the air
-  over those blocks, plates laid over them included. Prefabs that mark the air, as vanilla does, find the same
-  rooms as before (one vanilla checkpoint hut that marks only its slab now has its room, and `bare-rooms`).
+  over those blocks (plates laid over them included), and the containers standing there count as indoors.
+  Prefabs that mark the air, as vanilla does, find the same rooms as before: no vanilla POI's rooms change.
 
 ## 0.12.5 (2026-12-14)
 

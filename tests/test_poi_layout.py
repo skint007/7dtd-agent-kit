@@ -1483,3 +1483,13 @@ def test_issue_53_floor_marks_and_plate_roofs(kit, tmp_path):
     g = _grid(cfg, b, tmp_path, "plateroof")
     stats, findings = layout.loot_from_outside(g, design._loot_room(g, {}), {}, design._rooms_and_dressing(g)["rooms"])
     assert not findings, stats
+    # floor-only marks under plates laid over the slab: still the room; a long counter on the slab is not a second
+    for name, top in (("plates", "woodShapes:plate"), ("counter", "concreteShapes:cube")):
+        b = _room(Builder, paint, sx=20, sz=10)
+        b.inside[:] = False
+        b.inside[1:9, 0, 1:19] = True
+        if top == "woodShapes:plate":
+            b.fill(1, 1, 1, 18, 1, 8, top, 0)
+        else:
+            b.fill(2, 1, 4, 17, 1, 4, top, 0, paint(2))
+        assert len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, name))["rooms"]) == 1, name
