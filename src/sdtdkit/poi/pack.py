@@ -8,9 +8,10 @@ the pack against random packs of vanilla POIs of the same size and themes:
   - how alike two POIs' walls are: the share of wall faces they have in common (catalog.overlap), for every pair
   - how many of the pack's POIs share one finish on a tenth or more of their walls
 
-Measured on v3.5: random packs of vanilla POIs have a median of 10-28% of their walls in common pair by pair,
-depending on size and themes. The first scripted pack of 15 had 41% (random vanilla packs of its size and themes:
-17%, 99 in 100 under 24%), and 13 of the 15 had paint 151 Concrete_white on a tenth or more of their walls.
+Every bare-concrete texture counts as one look: walls in paint 2, 76 and 162 read as the same grey from the street.
+Measured on v3.5: random packs of vanilla POIs have a median of 12-35% of their walls in common pair by pair,
+depending on size and themes. The first scripted pack of 15 had 59% (random vanilla packs of its size and themes:
+20%, 99 in 100 under 30%), and all 15 had bare concrete on a tenth or more of their walls.
 """
 from __future__ import annotations
 
@@ -25,9 +26,9 @@ from .analyze import PrefabError, _gamedata, find, xml_props
 SHARED = 0.10          # a finish counts as one a POI is built in when it covers this share of its walls
 SAMPLES = 1000         # random vanilla packs drawn for the baseline (ten past the 99th percentile)
 # Findings fire past the 99th percentile of the random vanilla packs and, for pack-looks-alike, over 35% in
-# common. Vanilla families built as a set share a look on purpose: house_old_* (22%), apartments_* (28%) and
-# farm_* (32%) are past their p99 but under the floor. At these lines army_* (42%, rust black throughout) is the
-# one vanilla family of nine flagged; the first scripted pack (41%) is flagged on both.
+# common. Vanilla families built as a set share a look on purpose: house_old_* (23%), apartments_* (31%) and
+# farm_* (33%) are past their p99 but under the floor. At these lines army_* (41%, rust black throughout) is the
+# one vanilla family of nine flagged; the first scripted pack (59%) is flagged on both.
 OVER_PCT = 99
 ALIKE_FLOOR = 0.35
 

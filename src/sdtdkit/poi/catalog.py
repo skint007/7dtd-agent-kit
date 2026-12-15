@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 13           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 14           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -639,9 +639,9 @@ def _scheme(sc: Scan, roles: dict, name: str, min_faces: int = 150) -> dict | No
     faces = sum(walls.values())
     if faces < min_faces:                                 # a tower, a ruin or a lot with no building to speak of
         return None
-    shown = Counter()
+    shown, bare = Counter(), bare_textures()
     for (_m, _p, t), n in found.items():
-        shown[str(t)] += n
+        shown["bare concrete" if t in bare else str(t)] += n      # one grey or another reads as the same concrete
 
     def main(part):
         top = by_paint(sc.finishes(part, roles)).most_common(1)
@@ -661,6 +661,8 @@ def look(scheme: dict) -> dict:
 
 def texture_label(texture, paints: dict) -> str:
     """A texture by the paint that shows it (the lowest paint id with that TextureId)."""
+    if not str(texture).isdigit():
+        return str(texture)
     ids = sorted(p for p, t in paint_textures().items() if t == int(texture) and p)
     return f"paint {ids[0]} {paints.get(str(ids[0]), '?')}" if ids else f"texture {texture}"
 

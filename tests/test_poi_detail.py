@@ -346,7 +346,7 @@ def test_pack_flags_outsides_that_look_alike(kit, tmp_path):
     res = pack.compare(cfg, same)
     found = {f["check"]: f for f in res["findings"]}
     assert res["walls_in_common_pct"]["median"] == 100 and set(found) == {"pack-looks-alike", "pack-shared-finish"}
-    assert found["pack-shared-finish"]["finish"] == "paint 76 concrete_wall" and len(found["pack-shared-finish"]["pois"]) == 8
+    assert found["pack-shared-finish"]["finish"] == "bare concrete" and len(found["pack-shared-finish"]["pois"]) == 8
     assert found["pack-looks-alike"]["pairs"] and res["pois"][0]["walls"][0].startswith("concreteShapes paint 76")
     mixed = [build("siding", "woodShapes:cube", paint(21)), build("brick", "brickShapes:cube", paint(65)),
              build("stucco", "concreteShapes:cube", paint(46)), build("metal", "corrugatedMetalShapes:cube", 0)]
@@ -489,3 +489,20 @@ def test_glass_shows_its_own_texture_whatever_its_paint(kit, tmp_path):
         fronts.append(str(tmp_path / name))
     res = pack.compare(cfg, fronts)
     assert res["walls_in_common_pct"]["max"] == 100 and all(p["bare_concrete_pct"] == 0 for p in res["pois"])
+
+
+def test_pack_reads_every_grey_as_the_same_concrete(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import pack
+    greys = []
+    for p in (2, 76, 162):
+        b = _box(Builder, paint, wall="concreteShapes:cube")
+        for y in range(1, 5):
+            for x in range(1, 13):
+                for z in range(1, 11):
+                    if x in (1, 12) or z in (1, 10):
+                        b.put(x, y, z, "concreteShapes:cube", 0, paint(p))
+        b.save(str(tmp_path / f"grey{p}"))
+        greys.append(str(tmp_path / f"grey{p}"))
+    res = pack.compare(cfg, greys)
+    assert res["walls_in_common_pct"]["median"] == 100 and "pack-looks-alike" in {f["check"] for f in res["findings"]}
