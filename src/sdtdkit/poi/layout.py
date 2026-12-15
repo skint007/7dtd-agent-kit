@@ -961,8 +961,14 @@ def _loot_core(g, loot: dict, thin=frozenset()) -> tuple[set, set]:
         rest.add(o)
         todo += [(o[0] + i, o[1] + j) for i, j in DIRS if (o[0] + i, o[1] + j) in free]
     cols |= {(x + i, z + j) for x, z in cols for i, j in DIRS} - rest   # and its edge: switches, furniture, walls
-    lo, hi = min(c[1] for c in core) - 1, max(c[1] for c in core) + 2   # its own floor, not a loft over it
-    return ({c for c in cells if (c[0], c[2]) in cols and lo <= c[1] <= hi},
+    band = {}                                       # each column's own floor (or its neighbour's), not a loft over it
+    for x, yy, z in core:
+        lo, hi = band.get((x, z), (yy, yy))
+        band[x, z] = (min(lo, yy), max(hi, yy))
+    for x, z in cols - set(band):
+        near = [band[o] for o in ((x + i, z + j) for i, j in DIRS) if o in band]
+        band[x, z] = (min(b_[0] for b_ in near), max(b_[1] for b_ in near)) if near else (y, y)
+    return ({c for c in cells if (c[0], c[2]) in cols and band[c[0], c[2]][0] - 1 <= c[1] <= band[c[0], c[2]][1] + 2},
             {c for c in cells if (c[0], c[2]) in rest})
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
@@ -973,7 +979,18 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     walk's figures. Not walkable at all (a locked door on every way in) passes."""
     import furnish
     from .design import _WalkView
-    if not loot or loot.get("open") and not any(g.inside[z, y, x] for x, y, z in loot["stash"]):
+    def indoors(x, y, z, reach=1):                 # marked inside, or over a floor marked inside (some prefabs mark
+        if g.inside[z, y, x]:                      # only the floor): the first solid block below, marked, with
+            return True                            # nothing marked under it (not a roof over a marked room)
+        for h in range(1, reach + 1):
+            if y - h < 0:
+                return False
+            if g.solid(x, y - h, z):
+                return bool(g.inside[z, y - h, x]) and not (y - h > 0 and g.inside[z, y - h - 1, x])
+            if g.inside[z, y - h, x]:              # the room's own air, marked lower down
+                return True
+        return False
+    if not loot or loot.get("open") and not any(indoors(*c) for c in loot["stash"]):
         return {}, []                              # a stash out in the open: there is no building to go through
     view = _WalkView(g)
     thin, edges = thin_fences(g)
@@ -1003,7 +1020,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             # fence top, a car roof or a pilaster), not behind a fence panel on the lot line, not a shut door
             for y in range(max(1, -g.yoffset), g.sy - 1):       # not under the world's ground (YOffset)
                 c = (x, y, z)
-                if (g.inside[z, y, x] or not stand(c) or c in shut_cells
+                if (indoors(x, y, z) or not stand(c) or c in shut_cells
                         or kind(c) != "catwalk" and kind((x, y - 1, z)) not in ("floor", "block")):   # or a plate bridge
                     continue
                 if y > max(1, -g.yoffset) + 1 and not g.name(x, y - 1, z).startswith("terr"):
@@ -1022,7 +1039,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         while todo:
             c = todo.pop()
             if (c not in inner and g.inb(*c) and y0 <= c[1] <= y0 + 4                    # inside, or over a floor
-                    and any(g.inside[c[2], c[1] - h, c[0]] for h in range(4) if c[1] >= h)   # marked inside
+                    and indoors(*c, reach=4)
                     and (g.passable(*c, doors=False) or re.search(r"[dD]oorTrim", g.name(*c)))):
                 inner.add(c)
                 todo += [(c[0] + d[0], c[1] + d[1], c[2] + d[2]) for d in DIRS6]
@@ -1033,10 +1050,10 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     target = target or set(loot.get("_cells", set()))
     if loot.get("open") and not escaped:           # found indoors: every stash and the cells beside it too (not
         target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS + ((0, 0),)   # round a corner)
-                   if g.inb(x + i, sy, z + j) and g.inside[z + j, sy, x + i]}
+                   if g.inb(x + i, sy, z + j) and indoors(x + i, sy, z + j)}
     if escaped:                                    # still nothing indoors to go by: stand by the stash instead
         target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
-                  if g.inb(x + i, y, z + j) and g.inside[z + j, y, x + i]}
+                  if g.inb(x + i, y, z + j) and indoors(x + i, y, z + j)}
     target |= {(x, y + dy, z) for x, y, z in target for dy in (-1, 1)}   # a stash up on a plinth or a step
 
     def walk(closed, off=()):
@@ -1086,7 +1103,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                         left.discard((o[0] + i, o[1] + j))
                         todo.append((o[0] + i, o[1] + j))
             # the rest of a room already found (a split-level gallery's landing), or a room of its own
-            key = next((i for i in found if any((x + i_, z + j) in found[i] for x, z in part for i_, j in DIRS)), None)
+            touch = [i for i in found if any((x + i_, z + j) in found[i] for x, z in part for i_, j in DIRS)]
+            key = touch[0] if len(touch) == 1 else None    # between two rooms: a room of its own
             if key is None and len(part) < 4:      # a threshold, not a room
                 continue
             if key is None:
@@ -1103,7 +1121,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         path.append(c)
         c = seen[c]
     passed = {index[c] for c in path if c in index and index[c] not in loot_rooms}
-    indoor = sum(1 for x, y, z in path if g.inside[z, y, x])
+    indoor = sum(1 for c in path if indoors(*c))
     every = set().union(*room_cells.values()) if room_cells else set()
     def short(off):
         """The loot-room cell a walk with `off` off limits reaches within BYPASS_INDOOR steps indoors, or None:
@@ -1115,11 +1133,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         # reached through two indoor cells is a way round, however far across it is)
         got = furnish.walk(view, starts, traps="avoid", closed=sorted(reach.closed), thin=thin, edges=edges,
                            off_limits=(lambda c: c in off) if off else None,
-                           cost=lambda c: int(g.inside[c[2], c[1], c[0]]))
+                           cost=lambda c: int(indoors(*c)))
         cell = next((c for c in got if c in target), None)
         steps, c = 0, cell
         while c is not None:
-            steps += bool(g.inside[c[2], c[1], c[0]])
+            steps += indoors(*c)
             c = got[c]
         return cell if steps <= BYPASS_INDOOR else None
     least, way = None, None

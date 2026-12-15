@@ -15,10 +15,13 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   - The loot room stops at its own floor's height, so a loft or roof over it is not loot room.
   - A space past an arch that adjoins a room already found (a split-level gallery's landing) is part of that room,
     not a second one.
-  - Inside marks on a floor count for the air over it.
+  - Inside marks on a floor count for the air over it, so a cell under a roof on a marked floor is a step indoors
+    (vanilla leaves entry bays and doorways unmarked).
+  - A landing between two rooms is a room of its own.
   - A room on floor plates is walked a block below where it is recorded.
-  - Vanilla: 39 POIs reported, as before. A roof over a fast-food kitchen is no longer reported; a dock shack's door
-    straight into the stash room is.
+  - Vanilla: 39 POIs reported before, 37 now. A roof over a fast-food kitchen is no longer reported. Two ways in
+    that counted unmarked entry bays as outdoors now run past the 15 indoor steps. A dock shack's door straight
+    into the stash room is reported.
 - `door-walked-round`: a chain-link piece at a diagonal roll-up gate's panel end is judged by the edge its rotation
   puts it on, at any height of the fence. That covers which way a pedestrian gate's leaf faces, and a top rail
   above the bottom two layers.
