@@ -460,3 +460,17 @@ def test_settling_wreckage_keeps_each_sides_paint(kit):
     for x, y in [(x, y) for x in range(12) for y in range(1, 5) if "Destroyed" in b.name(x, y, 3)]:
         side, word = f._slot_facing(b.rot(x, y, 3)), int(b.textures[3, y, x])
         assert (word >> 8 * side["north"]) & 0xFF == 50 and (word >> 8 * side["south"]) & 0xFF == 21
+
+
+def test_unknown_paint_shows_the_blocks_own_texture(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog
+    b = _box(Builder, paint, wall="concreteShapes:cube")
+    for y in range(1, 5):
+        for x in range(1, 13):
+            for z in range(1, 11):
+                if x in (1, 12) or z in (1, 10):
+                    b.put(x, y, z, "concreteShapes:cube", 0, paint(14))   # no paint 14 in painting.xml
+    assert 14 not in catalog.paint_textures()
+    b.save(str(tmp_path / "old_paint"))
+    assert catalog.detail(cfg, tmp_path / "old_paint")["outside_bare_concrete_pct"] == 100

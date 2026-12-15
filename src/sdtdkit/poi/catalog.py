@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 10           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 11           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -355,7 +355,8 @@ class Scan:
                 row = rows[int(g)]
                 for p, k in zip(v, n):
                     p = int(p)
-                    found[(row["base"], p, painted.get(p, 0) if p else row["tex"][slot])] += int(k)
+                    # a paint id painting.xml doesn't have draws the block's own texture, as in game
+                    found[(row["base"], p, painted.get(p) or row["tex"][slot])] += int(k)
         for part in ((parts,) if isinstance(parts, str) else parts):
             mask = roles[part]
             if part == "roof":

@@ -24,10 +24,11 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   the most alike pairs. `pack-shared-finish` names a finish more of them are built in than 99 in 100 vanilla
   packs. Of nine vanilla POI families, only `army_*` (rust black throughout) trips either.
 - `furnish.broken_wall` keeps the paint each side of a wall block showed on the broken piece, and breaks a `woodShapes` wall into
-  `woodHalfDestroyed*` pieces. A hole in a sided or brick wall used to leave a ring of unpainted grey concrete.
+  `woodHalfDestroyed*` pieces. A hole in a painted wall used to leave a ring of unpainted grey concrete (an
+  unpainted brick wall still breaks into concrete pieces unless you pass `wreck=`).
 - `references/poi-design.md` has a new "Outside finish" section. It covers choosing a main and second finish, trim
   and a roof per theme, building in the material the paint shows, and giving each POI in a pack its own main
-  finish. Run `7dtd-kit install-skill` after updating. The vanilla cache is measured again on first use (about 30 s).
+  finish. Run `7dtd-kit install-skill <agent>` after updating. The vanilla cache is measured again on first use (about 30 s).
 
 ## 0.12.7 (2026-12-15)
 
