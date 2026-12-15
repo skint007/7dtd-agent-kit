@@ -9,6 +9,15 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.3 (2026-12-14)
+
+- `loot-room-from-outside` finds more arches: an arcade of up to three openings between one-block piers (each
+  two or three wide, so a row of posts isn't one), and an opening over a step (or with furniture beside it at
+  floor level). A gallery whose way in is an open doorway no longer turns the loot room into the few cells round
+  the stash: the room is found again from the cells marked inside. The `rooms_before_loot_from_outside` figure
+  counts the spaces past an arch. Vanilla: 36 POIs reported before, 39 now (a store's side door into the stash
+  room, a garage's stash side of a colonnade, and a cave mouth into the loot cave, all now checked).
+
 ## 0.12.2 (2026-12-14)
 
 - `door-walked-round` checks diagonal roll-up gates (`rollUpGate4x3DiagonalWhite`): the walls of a yard must meet
