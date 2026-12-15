@@ -10,7 +10,7 @@ the pack against random packs of vanilla POIs of the same size and themes:
 
 Measured on v3.5: random packs of vanilla POIs have a median of 10-28% of their walls in common pair by pair,
 depending on size and themes. The first scripted pack of 15 had 41% (random vanilla packs of its size and themes:
-16%, 99 in 100 under 23%), and 13 of the 15 had paint 151 Concrete_white on a tenth or more of their walls.
+17%, 99 in 100 under 24%), and 13 of the 15 had paint 151 Concrete_white on a tenth or more of their walls.
 """
 from __future__ import annotations
 
@@ -23,14 +23,13 @@ from ..config import Config
 from .analyze import PrefabError, _gamedata, find, xml_props
 
 SHARED = 0.10          # a finish counts as one a POI is built in when it covers this share of its walls
-SAMPLES = 400          # random vanilla packs drawn for the baseline
+SAMPLES = 1000         # random vanilla packs drawn for the baseline (ten past the 99th percentile)
 # Findings fire past the 99th percentile of the random vanilla packs and, for pack-looks-alike, over 35% in
 # common. Vanilla families built as a set share a look on purpose: house_old_* (22%), apartments_* (28%) and
 # farm_* (32%) are past their p99 but under the floor. At these lines army_* (42%, rust black throughout) is the
 # one vanilla family of nine flagged; the first scripted pack (41%) is flagged on both.
 OVER_PCT = 99
 ALIKE_FLOOR = 0.35
-ALIKE_PCT = 99         # a pair is "alike" over this percentile of vanilla pairs of its themes
 
 
 def _bases(cfg: Config, names: list[str]) -> list[Path]:
@@ -80,44 +79,47 @@ def compare(cfg: Config, names: list[str]) -> dict:
     bases = _bases(cfg, names)
     data = catalog.vanilla(cfg)
     paints = data.get("paints", {})
-    names_ = catalog.Names(_gamedata(cfg), catalog.load_shapes())
+    geo, gd, names_ = catalog.load_shapes(), None, None
     pois, skipped = [], []
-    for base in bases:
+    for base in sorted(bases, key=lambda b: (b.name, str(b))):     # the same pack reads the same in any order
+        find(cfg, str(base))                              # this prefab's mod, so its own blocks are known
+        if _gamedata(cfg) is not gd:
+            gd = _gamedata(cfg)
+            names_ = catalog.Names(gd, geo)
         sc = catalog.Scan(base, names_)
         s = catalog._scheme(sc, sc.roles(), base.name, min_faces=catalog.MIN_WALL_FACES)
         if not s:
             skipped.append(base.name)
             continue
         pois.append(dict(s, theme=_theme(base)))
-    if len(pois) < 3:
-        raise PrefabError(f"A pack needs three or more POIs with outside walls to compare; found {len(pois)}"
+    if len(pois) < 2:
+        raise PrefabError(f"A pack needs two or more POIs with outside walls to compare; found {len(pois)}"
                           + (f" (no outside walls to speak of: {', '.join(skipped)})" if skipped else ""))
     looks = [p["look"] for p in pois]
     pairs = _pairs(looks)
 
-    # vanilla: every pair within each theme the pack uses, and random packs drawn theme for theme like this one
+    # vanilla: random packs drawn theme for theme like this one, no vanilla POI twice in a pack
     def pool_of(theme):
-        return [catalog.look(r) for r in data["themes"].get(theme, {}).get("schemes", [])]
+        return [(r["poi"], catalog.look(r)) for r in data["themes"].get(theme, {}).get("schemes", [])]
     every = pool_of("all")
+    if len(pois) > len(every):
+        raise PrefabError(f"A pack of {len(pois)} is larger than vanilla ({len(every)} POIs with outside walls) to draw from")
     pools, need = {}, Counter(p["theme"] for p in pois)
     for t, n in need.items():
         pool = pool_of(t)
-        # a theme with fewer vanilla POIs than the pack has of it (22 oldwest) is drawn from all of vanilla, so
+        # a theme with fewer vanilla POIs than the pack has of it (27 oldwest) is drawn from all of vanilla, so
         # every random pack is a whole one
         pools[t] = pool if len(pool) >= max(n, 3) else every
-    theme_pairs = [x for pool in {id(v): v for v in pools.values()}.values() for x in _pairs(pool)]
-    alike_over = max(0.4, _pct(theme_pairs, ALIKE_PCT) or 0)
-    if len(pois) > len(every):
-        raise PrefabError(f"A pack of {len(pois)} is larger than vanilla ({len(every)} POIs with outside walls) to draw from")
-    rng = random.Random(",".join(sorted(p["poi"] for p in pois)))
+    rng = random.Random(",".join(p["poi"] for p in pois))
     medians, sharing = [], []
+    order = sorted(pois, key=lambda p: len(pools[p["theme"]]))        # the smallest pools first, so none runs dry
     for _ in range(SAMPLES):
         pack, used = [], set()
-        for p in pois:
-            pool = pools[p["theme"]]
-            i = rng.choice([i for i in range(len(pool)) if (id(pool), i) not in used])
-            used.add((id(pool), i))
-            pack.append(pool[i])
+        for p in order:
+            free = [x for x in pools[p["theme"]] if x[0] not in used]
+            poi, lk = rng.choice(free or [x for x in every if x[0] not in used])
+            used.add(poi)
+            pack.append(lk)
         medians.append(statistics.median(_pairs(pack)))
         sharing.append(_shared(pack)[1])
     median_line = _pct(medians, OVER_PCT)
@@ -130,16 +132,15 @@ def compare(cfg: Config, names: list[str]) -> dict:
     median = round(statistics.median(pairs), 3)
     alike = sorted(((catalog.overlap(a["look"], b["look"]), a["poi"], b["poi"])
                     for i, a in enumerate(pois) for b in pois[i + 1:]), reverse=True)
-    most_alike = [{"pois": [a, b], "in_common_pct": round(100 * o)} for o, a, b in alike if o > alike_over][:12]
+    most_alike = [{"pois": [a, b], "in_common_pct": round(100 * o)} for o, a, b in alike[:12]]
     if median_line is not None and median > max(median_line, ALIKE_FLOOR):
         findings.append(dict(check="pack-looks-alike", severity="warn", pairs=most_alike,
                              message=f"Two POIs of this pack have a median of {round(100 * median)}% of their outside walls "
                                      f"in common. Random packs of {len(pois)} vanilla POIs of the same themes: median "
                                      f"{round(100 * statistics.median(medians))}%, 99 in 100 at or under "
                                      f"{round(100 * median_line)}%. From the street they read as one building repeated. "
-                                     "Give each POI its own main and second finish from `7dtd-kit poi schemes <theme>`"
-                                     + (f"; start with the pairs listed, over {round(100 * alike_over)}% in common, more than "
-                                        f"{ALIKE_PCT} in 100 vanilla pairs of their themes." if most_alike else ".")))
+                                     "Give each POI its own main and second finish from `7dtd-kit poi schemes <theme>`, "
+                                     "starting with the most alike pairs listed."))
     key, n = _shared(looks)
     if sharing_line is not None and n > max(sharing_line, 2):
         who = [p["poi"] for p in pois if p["look"].get(key, 0) >= SHARED]

@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 9            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 10           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -66,7 +66,7 @@ VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 
 # Paints that read as bare concrete, and unpainted concrete blocks. Measured on v3.5 vanilla outside walls (the
 # faces of the body and bottom course looking at outdoor air): the median house and farm shows 1-4%, the median shop
 # 11%, downtown 17%, and nine in ten POIs of a theme stay under 23-30% (downtown 41%). The first scripted pack ran
-# 27-96% (median 58%): concrete boxes.
+# 27-96% (median 64%): concrete boxes.
 WALLS = ("wall_out", "wall_out_base")       # the outside walls a player walks past: the body and the bottom course
 MIN_WALL_FACES = 60                         # fewer outside wall faces than this: a kiosk or a ruin, not graded
 BARE_CONCRETE = frozenset((2, 6, 76, 91, 94, 98, 99, 151, 161, 162, 182))
@@ -117,8 +117,16 @@ def paint_textures() -> dict:
     return paint_textures.cache
 
 
-def bare_concrete(material: str, paint: int) -> bool:
-    return paint in BARE_CONCRETE or (paint == 0 and material.startswith("concrete"))
+def bare_textures() -> frozenset:
+    """The textures that read as bare concrete: those the BARE_CONCRETE paints show (unpainted concrete blocks show
+    paint 2's), whatever block carries them."""
+    return frozenset(t for p, t in paint_textures().items() if p in BARE_CONCRETE)
+
+
+def bare_share(found: Counter) -> float:
+    """Share (0-100) of the faces finishes() counted that show bare concrete."""
+    bare, total = bare_textures(), sum(found.values()) or 1
+    return round(100 * sum(n for (_m, _p, t), n in found.items() if t in bare) / total, 1)
 
 
 def load_shapes(path: Path = SHAPES) -> dict:
@@ -151,7 +159,9 @@ class Names:
         g = self.geo.get(key)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
-        row["tex"] = tuple(tex) * 6 if len(tex) == 1 else tuple((tex + [tex[-1]] * 6)[:6])   # per paint slot, unpainted
+        tex = tex * 6 if len(tex) == 1 else (tex + [tex[-1]] * 6)[:6]                     # per paint slot, unpainted
+        alt = str(p.get("ShapeAltTexture") or "").replace(" ", "").split(",")              # a shape's own face textures
+        row["tex"] = tuple(int(a) if i < len(alt) and alt[i].isdigit() else t for i, (t, a) in enumerate(zip(tex, alt + [""] * 6)))
         if p.get("BlockTag") == "Door" and not name.startswith("cnt"):       # armoires are tagged Door too
             row["door"] = self.gd.multidim(name) or (1, 1, 1)
         if name.startswith("terr") or shape == "Terrain":
@@ -378,10 +388,11 @@ class Scan:
         out = dict(structure_cells=n, plain_cube_pct=round(100 * float(self.plain.sum()) / max(1, n), 1),
                    distinct_shapes=len(shapes))
         roles = self.roles()
-        fin = by_paint(self.finishes(WALLS, roles))
+        found = self.finishes(WALLS, roles)
+        fin = by_paint(found)
         faces = sum(fin.values())
         if faces >= MIN_WALL_FACES:
-            out["outside_bare_concrete_pct"] = round(100 * sum(v for k, v in fin.items() if bare_concrete(*k)) / faces, 1)
+            out["outside_bare_concrete_pct"] = bare_share(found)
             out["outside_finish"] = [[m, p, round(100 * v / faces, 1)] for (m, p), v in fin.most_common(4)]
         for role, mask in roles.items():
             cells = int(mask.sum())
@@ -635,7 +646,7 @@ def _scheme(sc: Scan, roles: dict, name: str, min_faces: int = 150) -> dict | No
         return list(top[0][0]) if top else None
     return {"poi": name, "walls": [[m, p, round(100 * n / faces)] for (m, p), n in walls.most_common(6) if n / faces >= 0.03],
             "base": main("wall_out_base"), "roof": main("roof"),
-            "bare_concrete_pct": round(100 * sum(n for k, n in walls.items() if bare_concrete(*k)) / faces, 1),
+            "bare_concrete_pct": bare_share(found),
             "look": {t: round(n / faces, 4) for t, n in shown.most_common()}}
 
 

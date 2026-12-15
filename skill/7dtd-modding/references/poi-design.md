@@ -217,7 +217,7 @@ The outside is the first thing a player sees, and grey concrete with some brick 
 complain about: every POI of a pack reads as the same building. Vanilla v3.5 outside walls (body and bottom
 course) were measured, counting only faces that look at outdoor air. The median house or farm shows 1-4% bare
 concrete, the median shop or factory 9-11%, and downtown 17%. Nine in ten POIs of a theme stay under 23-30%
-(downtown 41%, oldwest 1%). The first scripted pack ran 27-96%, with a median of 58%.
+(downtown 41%, oldwest 1%). The first scripted pack ran 27-96%, with a median of 64%.
 
 **Choose the scheme before the first `fill`.** `7dtd-kit poi schemes <theme>` lists each vanilla POI's outside walls,
 finishes most used first (material, paint, share of the wall faces), with its bottom course and roof.
@@ -225,7 +225,7 @@ finishes most used first (material, paint, share of the wall faces), with its bo
 corrugatedMetal) to filter, and `poi render <poi> x.png` to see one. A scheme is:
 
 - **A main finish** on a third to a half of the wall faces.
-- **A second finish** on a lower storey, a wing, a gable, the side and back walls, or a porch. Two in three vanilla
+- **A second finish** on a lower storey, a wing, a gable, the side and back walls, or a porch. Three in five vanilla
   POIs use two or three materials among their top three finishes, such as brick below wood siding, or stucco with a
   wood trim colour.
 - **Trim and base** in a third paint: sills, plinths, corner boards.
@@ -250,7 +250,7 @@ corrugatedMetal) to filter, and `poi render <poi> x.png` to see one. A scheme is
   beside siding. `poi design` flags `bare-concrete-outside` when the walls show more bare concrete than nine in
   ten vanilla POIs of the theme and over 20%. Before dressing, run `7dtd-kit poi pack <folder or prefabs>`. It
   lists every POI's walls, base and roof side by side and holds the pack against random packs of vanilla POIs of
-  the same size and themes. `pack-looks-alike` means the POIs share more of their walls than 99 in 100 vanilla
+  the same size and themes (all of vanilla for a theme with too few POIs). `pack-looks-alike` means the POIs share more of their walls than 99 in 100 vanilla
   packs and over 35%; it lists the most alike pairs to change first. `pack-shared-finish` names one finish that too many of
   them are built in. Fix both like `poi design` findings.
 - Damage follows the material: `brickShapes:brickDestroyed*` in brick, `woodHalfDestroyed*` and `plateDestroyed*`

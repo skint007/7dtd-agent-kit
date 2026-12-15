@@ -424,3 +424,39 @@ def test_broken_wall_keeps_each_sides_paint(kit):
         side = f._slot_facing(b.rot(x, y, 3))
         word = int(b.textures[3, y, x])
         assert (word >> 8 * side["north"]) & 0xFF == 50 and (word >> 8 * side["south"]) & 0xFF == 21
+
+
+def test_outside_reads_shape_textures_and_any_concrete_block(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog, pack
+
+    def walls(name, wall, tags="commercial"):
+        b = _box(Builder, paint, wall=wall)
+        for y in range(1, 5):
+            for x in range(1, 13):
+                for z in range(1, 11):
+                    if x in (1, 12) or z in (1, 10):
+                        b.put(x, y, z, wall, 0, 0)
+        b.props[-1] = ("Tags", tags)
+        b.save(str(tmp_path / name))
+        return str(tmp_path / name)
+    assert catalog.detail(cfg, Path(walls("trap", "looseConcreteTrapCube")))["outside_bare_concrete_pct"] == 100
+    cube, logs = walls("cube", "woodShapes:cube"), walls("logs", "woodShapes:logsWall02")
+    res = pack.compare(cfg, [cube, logs])                     # two POIs are a pack; a log wall is not a plank wall
+    assert res["walls_in_common_pct"]["max"] < 100
+    trio = [walls(f"g{i}", "concreteShapes:cube", t) for i, t in enumerate(("commercial", "countrytown", "industrial"))]
+    assert pack.compare(cfg, trio) == pack.compare(cfg, trio[::-1])
+
+
+def test_settling_wreckage_keeps_each_sides_paint(kit):
+    cfg, Builder, paint, d, s = kit
+    import random
+    import furnish as f
+    b = Builder(12, 6, 6)
+    b.fill(0, 0, 0, 11, 0, 5, "concreteShapes:cube")
+    b.fill(0, 1, 3, 11, 4, 3, "woodShapes:cube", 0, paint(21, north=50))
+    f.broken_wall(b, random.Random(5), "x", 3, 5, 6, 1, h=2)
+    f.settle_wreckage(b)
+    for x, y in [(x, y) for x in range(12) for y in range(1, 5) if "Destroyed" in b.name(x, y, 3)]:
+        side, word = f._slot_facing(b.rot(x, y, 3)), int(b.textures[3, y, x])
+        assert (word >> 8 * side["north"]) & 0xFF == 50 and (word >> 8 * side["south"]) & 0xFF == 21

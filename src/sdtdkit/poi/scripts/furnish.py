@@ -929,8 +929,10 @@ def settle_wreckage(b, toward=None):
     for _ in range(2):
         for c in order:
             x, y, z = c
-            tex, damage = int(b.textures[z, y, x]), int(b.damage[z, y, x])
-            put_wreck(b, x, y, z, b.name(x, y, z), tex, toward.get(c))
+            tex, damage, was = int(b.textures[z, y, x]), int(b.damage[z, y, x]), b.rot(x, y, z)
+            rot = put_wreck(b, x, y, z, b.name(x, y, z), tex, toward.get(c))
+            tex = turn_paint(tex, was, rot)                # each side keeps the paint it showed
+            b.textures[z, y, x] = tex
             b.damage[z, y, x] = damage
     return sum(1 for c in cells if (b.name(*c), b.rot(*c)) != start[c])
 
