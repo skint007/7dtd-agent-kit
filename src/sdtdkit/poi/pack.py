@@ -113,7 +113,7 @@ def compare(cfg: Config, names: list[str]) -> dict:
         pools[t] = pool if len(pool) >= max(n, 3) else every
     rng = random.Random(len(pois))                        # one baseline per pack size, whatever the files are called
     medians, sharing = [], []
-    order = sorted(pois, key=lambda p: len(pools[p["theme"]]))        # the smallest pools first, so none runs dry
+    order = sorted(pois, key=lambda p: (len(pools[p["theme"]]), p["theme"]))   # smallest pools first; names play no part
     for _ in range(SAMPLES):
         pack, used = [], set()
         for p in order:
