@@ -210,6 +210,12 @@ def cmd_poi(a):
             _out(catalog.shape_list(cfg, a.search, a.category, a.where, a.limit))
     if a.poi_cmd == "palette":
         _out(catalog.palette(cfg, a.theme, a.part))
+    if a.poi_cmd == "schemes":
+        _out(catalog.schemes(cfg, a.theme, a.material, a.limit))
+    if a.poi_cmd == "pack":
+        from .poi import pack
+        res = pack.compare(cfg, a.prefabs)
+        _out(res)
     if a.poi_cmd == "examples":
         _out(catalog.examples(cfg, a.block, a.render, pick=a.pick))
     if a.poi_cmd == "parts":
@@ -477,6 +483,16 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("theme", nargs="?", default="all", help="residential, commercial, industrial, downtown, rural ... (default all)")
     c.add_argument("--part", help="One part only: wall_out, wall_out_top, wall_out_base, wall_in, wall_in_top, "
                                   "wall_in_base, floor, ceiling, roof, lot")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("schemes", help="How vanilla finishes the outside of a theme's buildings: wall materials and "
+                                      "paints per POI, with the bottom course and roof, and how much is bare concrete")
+    c.add_argument("theme", nargs="?", default="all", help="residential, commercial, industrial, downtown, rural ... (default all)")
+    c.add_argument("--material", help="Only POIs whose main or second wall finish is this material (wood, brick, corrugatedMetal...)")
+    c.add_argument("--limit", type=int, default=40)
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("pack", help="A pack of POIs side by side: their outside finishes, and whether they look alike "
+                                   "from the street, against random packs of vanilla POIs of the same themes")
+    c.add_argument("prefabs", nargs="+", help="Prefab names, paths, or folders (every *.tts under them)")
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("shape", help="One block shape: its size and where it sits in its cell, how vanilla uses it (what "
                                     "stands on each side, which part of a building, which POIs), and the rotation for "

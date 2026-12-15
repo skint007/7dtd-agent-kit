@@ -162,6 +162,23 @@ def _register():
         return catalog.palette(_cfg(), theme, part)
 
     @tool
+    def poi_schemes(theme: str = "all", material: str | None = None, limit: int = 40) -> dict:
+        """How the game's own POIs finish their outsides, for a theme: the wall finishes (material and paint) each
+        POI is built in, most used first, with its bottom course and roof, and how much of the walls is bare
+        concrete. Pick a POI's outside from here before building; give each POI in a pack its own main finish.
+        material: only POIs whose main or second wall finish is this material (wood, brick, corrugatedMetal...)."""
+        from . import catalog
+        return catalog.schemes(_cfg(), theme, material, limit)
+
+    @tool
+    def poi_pack(prefabs: list[str]) -> dict:
+        """A pack of POIs side by side: each one's outside finishes (walls, bottom course, roof) and whether the
+        pack looks alike from the street, against random packs of vanilla POIs of the same themes. Findings:
+        pack-looks-alike (with the most alike pairs) and pack-shared-finish. prefabs: names, paths or folders."""
+        from . import pack
+        return pack.compare(_cfg(), prefabs)
+
+    @tool
     def poi_shape(shape: str, render_png: str | None = None) -> dict:
         """One block shape (crown, windowTrim, wedge60Tip, or woodShapes:crown): its size and where it sits in its
         cell, how vanilla uses it (what stands on each side of it, which part of a building, which POIs use it

@@ -9,6 +9,25 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.13.0 (2026-12-15)
+
+- POI outsides are themed instead of grey concrete. `7dtd-kit poi schemes <theme>` (MCP `poi_schemes`) lists how
+  each vanilla POI's outside walls are finished: the material and paint of each finish most used first, the bottom
+  course and the roof, and how much of the walls is bare concrete. `--material wood` keeps POIs built mainly of that
+  material.
+- `poi design` reports `outside_finish` and `outside_bare_concrete_pct`. It flags `bare-concrete-outside` when the
+  walls show more bare concrete than nine in ten vanilla POIs of the theme. Vanilla houses and farms show a median
+  of 0%, shops 10% and downtown 14%. A recent scripted pack ran 21-97%.
+- `7dtd-kit poi pack <folder or prefabs>` (MCP `poi_pack`) shows a pack's outsides side by side and holds them
+  against random packs of vanilla POIs of the same size and themes. `pack-looks-alike` flags POIs that share more of
+  their walls than 99 in 100 vanilla packs and lists the most alike pairs. `pack-shared-finish` names a finish too
+  many of them are built in. Of nine vanilla POI families, only `army_*` (rust black throughout) is flagged.
+- `furnish.broken_wall` keeps each wall block's paint on the broken pieces, and breaks a `woodShapes` wall into
+  `woodHalfDestroyed*` pieces. A hole in a sided or brick wall used to leave a ring of unpainted grey concrete.
+- `references/poi-design.md` has a new "Outside finish" section. It covers choosing a main and second finish, trim
+  and a roof per theme, building in the material the paint shows, and giving each POI in a pack its own main
+  finish. Run `7dtd-kit install-skill` after updating. The vanilla cache is measured again on first use (about 30 s).
+
 ## 0.12.7 (2026-12-15)
 
 - The skill treats `poi design` findings as part of done: fix each, or quote it to the user and ask. Being under
