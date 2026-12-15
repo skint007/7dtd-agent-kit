@@ -9,6 +9,20 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.5 (2026-12-14)
+
+- `loot-room-from-outside`:
+  - The loot room stops at its own floor's height, so a loft or roof over it is not loot room.
+  - A space past an arch that adjoins a room already found (a split-level gallery's landing) is part of that room,
+    not a second one.
+  - Inside marks on a floor count for the air over it.
+  - A room on floor plates is walked a block below where it is recorded.
+  - Vanilla: 39 POIs reported, as before. A roof over a fast-food kitchen is no longer reported; a dock shack's door
+    straight into the stash room is.
+- `door-walked-round`: a chain-link piece at a diagonal roll-up gate's panel end is judged by the edge its rotation
+  puts it on, at any height of the fence. That covers which way a pedestrian gate's leaf faces, and a top rail
+  above the bottom two layers.
+
 ## 0.12.4 (2026-12-14)
 
 - `door-walked-round` sees a diagonal roll-up gate as its panel, not its whole 4x4 footprint: the triangles either

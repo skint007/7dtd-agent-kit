@@ -525,11 +525,13 @@ def doors_walked_round(g) -> tuple[dict, list]:
             def meets(e, n):                       # a wall in the end cell; a fence there with its rail on an edge
                 if not g.inb(*e):                  # the panel's end reaches
                     return False
-                if any(frozenset({a_, o}) in edges for a_ in (e, n) for o in ((e[0], y, n[2]), (n[0], y, e[2]))):
-                    return True                    # a rail on an edge meeting the corner it passes, either cell's
-                if g.traits(g.name(*e))["door"]:
-                    return True                    # a gate in the fence that meets it
-                return not (e in thin or _fence(g.name(*e))) and _closes_side(e)
+                corner = (max(e[0], n[0]), max(e[2], n[2]))       # the lattice point the panel passes
+                for o in (e, (e[0], y, n[2]), (n[0], y, e[2])):  # a rail or gate leaf ending there, by its rotation,
+                    for c_ in ((o[0], y + h, o[2]) for h in (0, 1)):   # at any height of the fence
+                        if g.inb(*c_) and _fence(g.name(*c_)) and any(corner in s_ for s_ in _panels(g, c_, g.name(*c_)) or ()):
+                            return True
+                m = g.name(*e)
+                return not (e in thin or _fence(m)) and (_closes_side(e) or g.traits(m)["door"])
             if not any(meets(e, n) for e, n in ends[par]):
                 open_.append(cell)                 # no wall meets the panel at either end
                 continue
@@ -959,7 +961,9 @@ def _loot_core(g, loot: dict, thin=frozenset()) -> tuple[set, set]:
         rest.add(o)
         todo += [(o[0] + i, o[1] + j) for i, j in DIRS if (o[0] + i, o[1] + j) in free]
     cols |= {(x + i, z + j) for x, z in cols for i, j in DIRS} - rest   # and its edge: switches, furniture, walls
-    return {c for c in cells if (c[0], c[2]) in cols}, {c for c in cells if (c[0], c[2]) in rest}
+    lo, hi = min(c[1] for c in core) - 1, max(c[1] for c in core) + 2   # its own floor, not a loft over it
+    return ({c for c in cells if (c[0], c[2]) in cols and lo <= c[1] <= hi},
+            {c for c in cells if (c[0], c[2]) in rest})
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
     """Can a player walk to the loot room from outside the lot without going through the building? Walks from every
@@ -1017,7 +1021,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         inner = set()
         while todo:
             c = todo.pop()
-            if (c not in inner and g.inb(*c) and y0 <= c[1] <= y0 + 4 and g.inside[c[2], c[1], c[0]]
+            if (c not in inner and g.inb(*c) and y0 <= c[1] <= y0 + 4                    # inside, or over a floor
+                    and any(g.inside[c[2], c[1] - h, c[0]] for h in range(4) if c[1] >= h)   # marked inside
                     and (g.passable(*c, doors=False) or re.search(r"[dD]oorTrim", g.name(*c)))):
                 inner.add(c)
                 todo += [(c[0] + d[0], c[1] + d[1], c[2] + d[2]) for d in DIRS6]
@@ -1058,16 +1063,19 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     for i, r in enumerate(rooms):
         for x, z in r.get("_cells", ()):
             index[(x, r["y"], z)] = i
-    loot_rooms = {index[c] for c in target if c in index}
+            index.setdefault((x, r["y"] - 1, z), i)   # walked a block lower on floor plates
+    loot_rooms = {index[c] for c in target if c in index and c[1] == rooms[index[c]]["y"]}
     big = [i for i, r in enumerate(rooms) if r["floor"] >= 16 and i not in loot_rooms]
-    room_cells = {i: {(x, r["y"], z) for x, z in r.get("_cells", ())} for i, r in enumerate(rooms) if i not in loot_rooms}
+    room_cells = {i: {(x, r["y"] - h, z) for x, z in r.get("_cells", ()) for h in (0, 1)}
+                  for i, r in enumerate(rooms) if i not in loot_rooms}
     if beyond and not escaped:                     # each space past an arch that's no other room is one on the way
         floor_of = {}
         for x, yy, z in beyond:
             floor_of[x, z] = min(yy, floor_of.get((x, z), yy))
         # less the rooms already found on its own floor (not upstairs or on a mezzanine)
-        left = set(floor_of) - {(x, z) for x, yy, z in set().union(*room_cells.values())
-                                if (x, z) in floor_of and floor_of[x, z] - 1 <= yy <= floor_of[x, z] + 1}
+        found = {i: {(x, z) for x, yy, z in cs if (x, z) in floor_of and floor_of[x, z] - 1 <= yy <= floor_of[x, z] + 1}
+                 for i, cs in room_cells.items()}
+        left = set(floor_of) - set().union(*found.values())
         while left:
             part, todo = set(), [left.pop()]
             while todo:
@@ -1077,12 +1085,16 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
                     if (o[0] + i, o[1] + j) in left:
                         left.discard((o[0] + i, o[1] + j))
                         todo.append((o[0] + i, o[1] + j))
-            if len(part) < 4:                      # a threshold, not a room
+            # the rest of a room already found (a split-level gallery's landing), or a room of its own
+            key = next((i for i in found if any((x + i_, z + j) in found[i] for x, z in part for i_, j in DIRS)), None)
+            if key is None and len(part) < 4:      # a threshold, not a room
                 continue
-            key = ("beyond", min(part))
-            room_cells[key] = {c for c in beyond if (c[0], c[2]) in part}
+            if key is None:
+                key = ("beyond", min(part))
+                room_cells[key] = set()
+                big += [key] if len(part) >= 16 else []
+            room_cells[key] |= {c for c in beyond if (c[0], c[2]) in part}
             room_cells[key] |= {(x, yy - 1, z) for x, yy, z in room_cells[key]}   # the floor a walk stands on
-            big += [key] if len(part) >= 16 else []
             for c in room_cells[key]:              # over the loot room it was part of, if any
                 if index.get(c, key) == key or index[c] in loot_rooms:
                     index[c] = key

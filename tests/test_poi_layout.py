@@ -1391,7 +1391,8 @@ def test_issue_47_loot_room_arches(kit, tmp_path):
     b = _gallery_lot(Builder, paint, 10)
     b.clear(10, 1, 2, 10, 2, 2)
     b.inside[:, 2:, :] = False
-    assert not check(b, "flooronly")[1]
+    stats, findings = check(b, "flooronly")
+    assert not findings and stats["rooms_before_loot_from_outside"] == 1, stats     # the air over a marked floor
     # an arcade of three openings between one-block piers
     b = _gallery_lot(Builder, paint, 10)
     b.fill(20, 1, 7, 20, 3, 7, "concreteShapes:cube", 0, paint(2))
@@ -1433,3 +1434,17 @@ def test_issue_47_diagonal_gates(kit, tmp_path):
         b.fill(16, 1, 8, 16, 4, 11, "concreteShapes:cube", 0, paint(2))
         b.fill(15, 1, 11, 15, 4, 11, "concreteShapes:cube", 0, paint(2))
     assert gate("sealed", sealed)["doors_walked_round"] == 0
+
+
+def test_issue_50_diagonal_gate_ends(kit, tmp_path):
+    cfg, Builder, paint, f, ex = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    # a pedestrian gate in the panel's south-east end cell: its leaf on the edge the panel reaches, or the far one
+    for rot, open_ in ((2, 0), (0, 1)):
+        b = _ground(Builder, 20, 20)
+        b.put(14, 1, 14, "rollUpGate4x3DiagonalWhite", 0)          # its panel from (11, 15) to (15, 11)
+        b.lock(14, 1, 14)
+        b.put(15, 1, 11, "chainlinkFenceDoor", rot)
+        found = {x["check"]: x["cells"] for x in layout.doors_walked_round(_grid(cfg, b, tmp_path, f"leaf{rot}"))[1]}
+        assert ((12, 1, 14) in found.get("door-in-the-open", [])) == bool(open_), (rot, found)   # the roll-up gate
+
