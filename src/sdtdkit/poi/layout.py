@@ -978,7 +978,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     room off limits, then (in a POI of 4+ rooms) with one other room allowed at a time. Also reports the shortest
     walk's figures. Not walkable at all (a locked door on every way in) passes."""
     import furnish
-    from .design import _WalkView
+    from .design import _WalkView, _lies_flat
     def indoors(x, y, z, reach=1):                 # marked inside, or over a floor marked inside (some prefabs mark
         if g.inside[z, y, x]:                      # only the floor): the first solid block below, marked, with
             return True                            # nothing marked under it (not a roof over a marked room)
@@ -986,7 +986,7 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
             if y - h < 0:
                 return False
             if g.solid(x, y - h, z):               # (through an unmarked plate laid on the marked slab)
-                if not g.inside[z, y - h, x] and y - h > 0 and re.search(r"(?i):\w*(plate|catwalk)", g.name(x, y - h, z)):
+                if not g.inside[z, y - h, x] and y - h > 0 and _lies_flat(g.name(x, y - h, z), int(g.rot[z, y - h, x])):
                     h += 1
                     if not g.solid(x, y - h, z):   # a slab under the plate, not a room's air
                         return False
@@ -1052,7 +1052,8 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         escaped = not inner
     target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     escaped = escaped or not target and bool(loot.get("open"))
-    target = target or set(loot.get("_cells", set()))
+    sy = [c[1] for c in loot["stash"]]                # no standing room found: the flood at the stash's heights
+    target = target or {c for c in loot.get("_cells", set()) if min(sy) - 1 <= c[1] <= max(sy) + 1}
     by_stash = set()                               # the walk's own floor is in the target; these are by a stash
     if loot.get("open") and not escaped:           # found indoors: every stash and the cells beside it too (not
         by_stash = {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS + ((0, 0),)   # round a corner)

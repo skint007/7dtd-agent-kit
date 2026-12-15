@@ -798,16 +798,9 @@ def _rooms_and_dressing(g: _Grid) -> dict:
         air_marked = g.inside & ~solid             # under a roof slab, a room's marked air; under a floor, nothing
         on_marked[:, 1:, :] = g.inside[:, :-1, :] & solid[:, :-1, :]
         on_marked[:, 2:, :] &= ~air_marked[:, :-2, :]
-        import shapes
-        plate = np.zeros_like(solid)               # or plates laid flat over the marked slab (not cladding a wall)
+        plate = np.zeros_like(solid)               # or a floor laid flat over the marked slab (not cladding a wall)
         for z, y, x in np.argwhere(solid):
-            n = n_arr[z, y, x]
-            r = int(g.rot[z, y, x])
-            if re.match(r"(corrugatedMetal|steel)Shapes:catwalkV2", n) and "RailOnly" not in n:
-                plate[z, y, x] = r < 4             # a catwalk floor turned flat, railing or not (as the walker sees it)
-            elif ":" in n and shapes.known(n) and r < 24:   # any shape lying flat: a plate, a quarter-block floor
-                lo, hi = shapes.box(n, r)
-                plate[z, y, x] = hi[1] - lo[1] <= 0.25
+            plate[z, y, x] = _lies_flat(n_arr[z, y, x], int(g.rot[z, y, x]))
         plated = np.zeros_like(solid)
         plated[:, 2:, :] = plate[:, 1:-1, :] & g.inside[:, :-2, :] & solid[:, :-2, :]
         plated[:, 3:, :] &= ~air_marked[:, :-3, :]
@@ -848,6 +841,18 @@ def _rooms_and_dressing(g: _Grid) -> dict:
                 quest_containers_inside=int(((g.inside | on_marked) & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
                 bench_groups=bench_groups, _n=n_arr, _solid=solid,
                 _levels=[y for y in range(1, g.sy - 1) if floor[:, y, :].sum() >= 12])   # floors cramped_rooms scans
+
+
+def _lies_flat(n: str, r: int) -> bool:
+    """A shape lying flat in its cell, a floor laid over a slab: any shape a quarter-block tall or less at its
+    rotation (a plate, a quarter block), or a catwalk floor turned flat, railing or not (as the walker sees it)."""
+    import shapes
+    if re.match(r"(corrugatedMetal|steel)Shapes:catwalkV2", n) and "RailOnly" not in n:
+        return r < 4
+    if ":" not in n or not shapes.known(n) or r >= 24:
+        return False
+    lo, hi = shapes.box(n, r)
+    return hi[1] - lo[1] <= 0.25
 
 
 def _raised_stripes(g: _Grid, y: int):
