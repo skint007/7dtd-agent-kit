@@ -17,7 +17,7 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   second finish is that material.
 - `poi design` reports `outside_finish` and `outside_bare_concrete_pct`. It flags `bare-concrete-outside` when the
   outside walls show more bare concrete than nine in ten vanilla POIs of the theme and over 20%. Vanilla houses and
-  farms show a median of 1-4%, shops 11% and downtown 17%. A recent scripted pack ran 27-96%.
+  farms show a median of 0-4%, shops 11% and downtown 17%. A recent scripted pack ran 27-96%.
 - `7dtd-kit poi pack <folder or prefabs>` (MCP `poi_pack`) shows a pack's outsides side by side and holds them
   against random packs of vanilla POIs of the same size and themes, by the texture each wall face shows (every
   bare-concrete paint counts as one).

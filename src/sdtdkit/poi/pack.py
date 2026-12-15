@@ -11,7 +11,7 @@ the pack against random packs of vanilla POIs of the same size and themes:
 Every bare-concrete texture counts as one look: walls in paint 2, 76 and 162 read as the same grey from the street.
 Measured on v3.5: random packs of vanilla POIs have a median of 12-35% of their walls in common pair by pair,
 depending on size and themes. The first scripted pack of 15 had 59% (random vanilla packs of its size and themes:
-20%, 99 in 100 under 30%), and all 15 had bare concrete on a tenth or more of their walls.
+20%, 99 in 100 under 29%), and all 15 had bare concrete on a tenth or more of their walls.
 """
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def compare(cfg: Config, names: list[str]) -> dict:
         # a theme with fewer vanilla POIs than the pack has of it (27 oldwest) is drawn from all of vanilla, so
         # every random pack is a whole one
         pools[t] = pool if len(pool) >= max(n, 3) else every
-    rng = random.Random(",".join(p["poi"] for p in pois))
+    rng = random.Random(len(pois))                        # one baseline per pack size, whatever the files are called
     medians, sharing = [], []
     order = sorted(pois, key=lambda p: len(pools[p["theme"]]))        # the smallest pools first, so none runs dry
     for _ in range(SAMPLES):

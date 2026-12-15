@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 14           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 15           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -64,8 +64,8 @@ VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 
 
 
 # Paints that read as bare concrete, and unpainted concrete blocks. Measured on v3.5 vanilla outside walls (the
-# faces of the body and bottom course looking at outdoor air): the median house and farm shows 1-4%, the median shop
-# 11%, downtown 17%, and nine in ten POIs of a theme stay under 23-30% (downtown 41%). The first scripted pack ran
+# faces of the body and bottom course looking at outdoor air): the median house and farm shows 0-4%, the median shop
+# 11%, downtown 17%, and nine in ten POIs of a theme stay under 23-31% (downtown 41%). The first scripted pack ran
 # 27-96% (median 64%): concrete boxes.
 WALLS = ("wall_out", "wall_out_base")       # the outside walls a player walks past: the body and the bottom course
 MIN_WALL_FACES = 60                         # fewer outside wall faces than this: a kiosk or a ruin, not graded
@@ -630,7 +630,7 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
     return dict(use=use, palette=pal, props=props, themed=themed, prefabs=len(bases), paints=paints, schemes=schemes)
 
 
-def _scheme(sc: Scan, roles: dict, name: str, min_faces: int = 150) -> dict | None:
+def _scheme(sc: Scan, roles: dict, name: str, min_faces: int = MIN_WALL_FACES) -> dict | None:
     """What one POI's outside is finished in: the walls' finishes most used first (material, paint, share of the
     wall faces), the bottom course's and the roof's main finish, how much of the walls is bare concrete, and the
     walls' look: the share of their faces showing each texture, every texture counted."""
