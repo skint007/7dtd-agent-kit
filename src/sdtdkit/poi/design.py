@@ -798,8 +798,14 @@ def _rooms_and_dressing(g: _Grid) -> dict:
         air_marked = g.inside & ~solid             # under a roof slab, a room's marked air; under a floor, nothing
         on_marked[:, 1:, :] = g.inside[:, :-1, :] & solid[:, :-1, :]
         on_marked[:, 2:, :] &= ~air_marked[:, :-2, :]
-        plate = np.vectorize(lambda n: ":" in n and bool(re.search(r"(?i)plate|catwalk", n.split(":")[1])))(n_arr)
-        plated = np.zeros_like(solid)              # or plates laid over the marked slab
+        import shapes
+        plate = np.zeros_like(solid)               # or plates laid flat over the marked slab (not cladding a wall)
+        for z, y, x in np.argwhere(solid):
+            n = n_arr[z, y, x]
+            if ":" in n and re.search(r"(?i)plate|catwalk", n.split(":")[1]) and shapes.known(n) and g.rot[z, y, x] < 24:
+                lo, hi = shapes.box(n, int(g.rot[z, y, x]))
+                plate[z, y, x] = hi[1] - lo[1] <= 0.25
+        plated = np.zeros_like(solid)
         plated[:, 2:, :] = plate[:, 1:-1, :] & g.inside[:, :-2, :] & solid[:, :-2, :]
         plated[:, 3:, :] &= ~air_marked[:, :-3, :]
         on_marked |= plated

@@ -1493,3 +1493,11 @@ def test_issue_53_floor_marks_and_plate_roofs(kit, tmp_path):
         else:
             b.fill(2, 1, 4, 17, 1, 4, top, 0, paint(2))
         assert len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, name))["rooms"]) == 1, name
+    # plates standing upright along a wall, cladding it, are no floor
+    import shapes
+    up = next(r for r in range(24) if (lambda b_: b_[1][1] - b_[0][1])(shapes.box("woodShapes:plate", r)) > 0.9)
+    b = _room(Builder, paint, sx=20, sz=10)
+    b.inside[:] = False
+    b.inside[1:9, 0, 1:19] = True
+    b.fill(1, 1, 1, 18, 1, 1, "woodShapes:plate", up)
+    assert len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, "cladding"))["rooms"]) == 1
