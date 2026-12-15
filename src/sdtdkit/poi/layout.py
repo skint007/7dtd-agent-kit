@@ -968,7 +968,7 @@ def _loot_core(g, loot: dict, thin=frozenset()) -> tuple[set, set]:
     for x, z in cols - set(band):
         near = [band[o] for o in ((x + i, z + j) for i, j in DIRS) if o in band]
         band[x, z] = (min(b_[0] for b_ in near), max(b_[1] for b_ in near)) if near else (y, y)
-    return ({c for c in cells if (c[0], c[2]) in cols and band[c[0], c[2]][0] - 1 <= c[1] <= band[c[0], c[2]][1] + 2},
+    return ({c for c in cells if (c[0], c[2]) in cols and band[c[0], c[2]][0] - 1 <= c[1] <= band[c[0], c[2]][1] + 1},
             {c for c in cells if (c[0], c[2]) in rest})
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
@@ -1048,13 +1048,16 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     escaped = escaped or not target and bool(loot.get("open"))
     target = target or set(loot.get("_cells", set()))
+    by_stash = set()                               # the walk's own floor is in the target; these are by a stash
     if loot.get("open") and not escaped:           # found indoors: every stash and the cells beside it too (not
-        target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS + ((0, 0),)   # round a corner)
-                   if g.inb(x + i, sy, z + j) and indoors(x + i, sy, z + j)}
+        by_stash = {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS + ((0, 0),)   # round a corner)
+                    if g.inb(x + i, sy, z + j) and indoors(x + i, sy, z + j)}
     if escaped:                                    # still nothing indoors to go by: stand by the stash instead
-        target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
-                  if g.inb(x + i, y, z + j) and indoors(x + i, y, z + j)}
-    target |= {(x, y + dy, z) for x, y, z in target for dy in (-1, 1)}   # a stash up on a plinth or a step
+        target = set()
+        by_stash = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
+                    if g.inb(x + i, y, z + j) and indoors(x + i, y, z + j)}
+    target |= {(x, y - 1, z) for x, y, z in target}   # a floor a step below the flood's (a cave, a chair to stand on)
+    target |= {(x, y + dy, z) for x, y, z in by_stash for dy in (-1, 0, 1)}   # a stash up on a plinth or a step
 
     def walk(closed, off=()):
         return furnish.walk(view, starts, traps="avoid", closed=sorted(closed), thin=thin, edges=edges,

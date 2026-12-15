@@ -9,6 +9,14 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.6 (2026-12-14)
+
+- `loot-room-from-outside` keeps the loot room to head height over its own floor, and a step below it, so a plate
+  or sheet roof right over a low stash room is not loot room (vanilla: two army-camp tents and a checkpoint hut no
+  longer reported from their roofs; a western store's upstairs room reached from an outside stair now is).
+- Rooms are found in a prefab that marks only its floor blocks as inside (most marked cells solid), from the air
+  over those blocks. Prefabs that mark the air, as vanilla does, find the same rooms as before.
+
 ## 0.12.5 (2026-12-14)
 
 - `loot-room-from-outside`:

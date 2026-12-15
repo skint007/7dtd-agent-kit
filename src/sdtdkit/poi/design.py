@@ -791,7 +791,13 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     solid = np.vectorize(lambda n: g.traits(n)["kind"] in ("solid", "terrain") and not g.traits(n)["walk"])(n_arr)
     below = np.zeros_like(solid)
     below[:, 1:, :] = solid[:, :-1, :]
-    floor = g.inside & ~solid & below
+    # inside: marked, or (in a prefab that marks only its floors, most marked cells solid) on a floor block marked
+    # with nothing marked under it
+    on_marked = np.zeros_like(solid)
+    if g.inside.sum() and (g.inside & solid).sum() > 0.8 * g.inside.sum():
+        on_marked[:, 1:, :] = g.inside[:, :-1, :] & solid[:, :-1, :]
+        on_marked[:, 2:, :] &= ~g.inside[:, :-2, :]
+    floor = (g.inside | on_marked) & ~solid & below
     rooms, bench_groups = [], []
     has_benches = any(n.startswith("parkBench") for n in g.nim.values())
     for y in range(1, g.sy - 1):
