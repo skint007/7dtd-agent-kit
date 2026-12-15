@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 6            # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 15           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -63,9 +63,70 @@ SIX = ("top", "bottom", "north", "west", "south", "east")
 VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0)}
 
 
+# Paints that read as bare concrete, and unpainted concrete blocks. Measured on v3.5 vanilla outside walls (the
+# faces of the body and bottom course looking at outdoor air): the median house and farm shows 0-4%, the median shop
+# 11%, downtown 17%, and nine in ten POIs of a theme stay under 23-31% (downtown 41%). The first scripted pack ran
+# 27-96% (median 64%): concrete boxes.
+WALLS = ("wall_out", "wall_out_base")       # the outside walls a player walks past: the body and the bottom course
+MIN_WALL_FACES = 60                         # fewer outside wall faces than this: a kiosk or a ruin, not graded
+BARE_CONCRETE = frozenset((2, 6, 76, 91, 94, 98, 99, 151, 161, 162, 182))
+_SLOTS = None
+
+
 def _scripts_on_path():
     if str(SCRIPTS) not in sys.path:
         sys.path.insert(0, str(SCRIPTS))
+
+
+def _face_slots() -> dict:
+    """rotation -> world side -> the paint slot (index into SIX) of the block's own face that ends up there
+    (45-degree turns, 24 and up, are left out)."""
+    global _SLOTS
+    if _SLOTS is None:
+        import numpy as np
+        _scripts_on_path()
+        import shapes as shapes_mod
+        offsets = {r: {s: tuple(int(c) for c in shapes_mod.ROT[r] @ np.array(VEC[s])) for s in SIX} for r in range(24)}
+        _SLOTS = {r: {world: SIX.index(own) for own in SIX for world in SIX if offsets[r][own] == VEC[world]} for r in range(24)}
+    return _SLOTS
+
+
+def by_paint(found: Counter) -> Counter:
+    """finishes() keyed (material, paint) only."""
+    out = Counter()
+    for (m, p, _t), n in found.items():
+        out[(m, p)] += n
+    return out
+
+
+def paint_textures() -> dict:
+    """paint id -> the texture it shows (painting.xml TextureId), for the game the kit is pointed at."""
+    from .scripts import gamedata
+    game = gamedata.GAME
+    if getattr(paint_textures, "game", None) != game:
+        import xml.etree.ElementTree as ET
+        out = {}
+        try:
+            for p in ET.parse(Path(game) / "Data/Config/painting.xml").getroot().iter("paint"):
+                tid = p.find("property[@name='TextureId']")
+                if tid is not None and str(tid.get("value", "")).isdigit():
+                    out[int(p.get("id"))] = int(tid.get("value"))
+        except (OSError, ET.ParseError):
+            pass
+        paint_textures.game, paint_textures.cache = game, out
+    return paint_textures.cache
+
+
+def bare_textures() -> frozenset:
+    """The textures that read as bare concrete: those the BARE_CONCRETE paints show (unpainted concrete blocks show
+    paint 2's), whatever block carries them."""
+    return frozenset(t for p, t in paint_textures().items() if p in BARE_CONCRETE)
+
+
+def bare_share(found: Counter) -> float:
+    """Share (0-100) of the faces finishes() counted that show bare concrete."""
+    bare, total = bare_textures(), sum(found.values()) or 1
+    return round(100 * sum(n for (_m, _p, t), n in found.items() if t in bare) / total, 1)
 
 
 def load_shapes(path: Path = SHAPES) -> dict:
@@ -84,7 +145,8 @@ class Names:
         self.np = np
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
-        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False, door=None)]
+        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False, door=None,
+                          tex=(0,) * 6)]
         self._arrays = None
 
     def gid(self, name: str) -> int:
@@ -96,6 +158,11 @@ class Names:
         key = name.split(":", 1)[1] if ":" in name else name
         g = self.geo.get(key)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False, door=None)
+        tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
+        tex = (tex + [tex[0]] * 6)[:6]                     # per paint slot, unpainted; missing slots take the first, as in game
+        row["paintable"] = p.get("Mesh", "opaque") == "opaque"                             # glass ignores paint, as in game
+        alt = str(p.get("ShapeAltTexture") or "").replace(" ", "").split(",")              # a shape's own face textures
+        row["tex"] = tuple(int(a) if i < len(alt) and alt[i].isdigit() else t for i, (t, a) in enumerate(zip(tex, alt + [""] * 6)))
         if p.get("BlockTag") == "Door" and not name.startswith("cnt"):       # armoires are tagged Door too
             row["door"] = self.gd.multidim(name) or (1, 1, 1)
         if name.startswith("terr") or shape == "Terrain":
@@ -264,10 +331,57 @@ class Scan:
         r["lot"] = s & ~footprint & ~z["covered"]
         return r
 
+    def finishes(self, parts=WALLS, roles: dict | None = None) -> Counter:
+        """(material, paint id, texture shown) -> how many faces of these parts of the building show it to the
+        outdoors: the faces of the walls that look at outdoor air (past the prefab's edge counts), or the top faces
+        of the roof (an upright ridge piece's slopes from the slots it draws them from). Paint 0 is the block's own
+        texture. This is what a player walking round the building sees."""
+        np = self.np
+        roles = roles or self.roles()
+        out_air = self.zones()["out_air"]
+        slots = _face_slots()
+        rows = self.names.rows
+        geo = self.names.geo
+        painted = paint_textures()
+        found = Counter()
+
+        def add(sel, slot_of):
+            """slot_of: gid -> the paint slot to read for these cells."""
+            words, gids = self.textures[sel], self.gid[sel]
+            for g in np.unique(gids):
+                one = gids == g
+                slot = slot_of(int(g))
+                paint = (words[one] >> (8 * slot)) & 0xFF
+                v, n = np.unique(paint, return_counts=True)
+                row = rows[int(g)]
+                for p, k in zip(v, n):
+                    p = int(p) if row.get("paintable", True) else 0
+                    # a paint id painting.xml doesn't have draws the block's own texture, as in game
+                    found[(row["base"], p, painted.get(p) or row["tex"][slot])] += int(k)
+        for part in ((parts,) if isinstance(parts, str) else parts):
+            mask = roles[part]
+            if part == "roof":
+                for r in np.unique(self.rot[mask]):
+                    if r >= 24:
+                        continue
+                    sel = mask & (self.rot == r)
+                    for g in np.unique(self.gid[sel]):
+                        faces = geo.get(rows[int(g)]["key"], {}).get("roof_slots") if r < 4 else None
+                        one = sel & (self.gid == g)
+                        for slot in (faces or [slots[int(r)]["top"]]):
+                            add(one, lambda _g, slot=slot: slot)
+                continue
+            for side, (dz, dx) in (("south", (-1, 0)), ("west", (0, -1)), ("north", (1, 0)), ("east", (0, 1))):
+                cells = mask & _shift(out_air, dz=dz, dx=dx, fill=True)
+                for r in np.unique(self.rot[cells]):
+                    if r < 24:
+                        add(cells & (self.rot == r), lambda _g, slot=slots[int(r)][side]: slot)
+        return found
+
     def detail(self) -> dict:
         """The figures `poi design` grades: how much of the structure is plain cubes, overall and per part of the
-        building, how many shapes are in use, and whether windows are framed (doors are not graded: vanilla puts
-        trim next to only 5% of them)."""
+        building, how many shapes are in use, whether windows are framed (doors are not graded: vanilla puts
+        trim next to only 5% of them) and what the outside walls are finished in."""
         np = self.np
         a = self.names.arrays()
         n = int(self.struct.sum())
@@ -275,7 +389,14 @@ class Scan:
         shapes = {self.names.rows[int(g)]["key"] for g in gids}
         out = dict(structure_cells=n, plain_cube_pct=round(100 * float(self.plain.sum()) / max(1, n), 1),
                    distinct_shapes=len(shapes))
-        for role, mask in self.roles().items():
+        roles = self.roles()
+        found = self.finishes(WALLS, roles)
+        fin = by_paint(found)
+        faces = sum(fin.values())
+        if faces >= MIN_WALL_FACES:
+            out["outside_bare_concrete_pct"] = bare_share(found)
+            out["outside_finish"] = [[m, p, round(100 * v / faces, 1)] for (m, p), v in fin.most_common(4)]
+        for role, mask in roles.items():
             cells = int(mask.sum())
             out[f"{role}_cells"] = cells
             if cells >= 20:
@@ -382,8 +503,8 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
     themed = Counter()
     bases = _vanilla(cfg)
     offsets = {r: {s: tuple(int(c) for c in shapes_mod.ROT[r] @ np.array(VEC[s])) for s in SIX} for r in range(24)}
-    # rotation -> world side -> the paint slot (index into SIX) of the block's own face that ends up there
-    slots = {r: {world: SIX.index(own) for own in SIX for world in SIX if offsets[r][own] == VEC[world]} for r in range(24)}
+    slots = _face_slots()
+    schemes = defaultdict(list)
     for i, base in enumerate(bases):
         if progress and i % 100 == 0:
             progress(f"{i}/{len(bases)} prefabs")
@@ -396,6 +517,10 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
         themes = ["all"] + [t for t in THEMES if t in tags]
         for t in themes:
             themed[t] += 1
+        scheme = _scheme(sc, roles, base.name)
+        if scheme:
+            for t in themes:
+                schemes[t].append(scheme)
         rows = names.rows
         zones = sc.zones()
         # palette: what fills each part of the building
@@ -502,7 +627,49 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
                 for (gi, ni), n in zip(*_pairs(np, g0, nb, G)):
                     if ni and not rows[ni]["plain"]:
                         use[rows[gi]["key"]]["near"][s][rows[ni]["key"]] += n
-    return dict(use=use, palette=pal, props=props, themed=themed, prefabs=len(bases), paints=paints)
+    return dict(use=use, palette=pal, props=props, themed=themed, prefabs=len(bases), paints=paints, schemes=schemes)
+
+
+def _scheme(sc: Scan, roles: dict, name: str, min_faces: int = MIN_WALL_FACES) -> dict | None:
+    """What one POI's outside is finished in: the walls' finishes most used first (material, paint, share of the
+    wall faces), the bottom course's and the roof's main finish, how much of the walls is bare concrete, and the
+    walls' look: the share of their faces showing each texture, every texture counted."""
+    found = sc.finishes(WALLS, roles)
+    walls = by_paint(found)
+    faces = sum(walls.values())
+    if faces < min_faces:                                 # a tower, a ruin or a lot with no building to speak of
+        return None
+    shown, bare = Counter(), bare_textures()
+    for (_m, _p, t), n in found.items():
+        shown["bare concrete" if t in bare else str(t)] += n      # one grey or another reads as the same concrete
+
+    def main(part):
+        top = by_paint(sc.finishes(part, roles)).most_common(1)
+        return list(top[0][0]) if top else None
+    return {"poi": name, "walls": [[m, p, round(100 * n / faces)] for (m, p), n in walls.most_common(6) if n / faces >= 0.03],
+            "base": main("wall_out_base"), "roof": main("roof"),
+            "bare_concrete_pct": bare_share(found),
+            "look": {t: round(n / faces, 4) for t, n in shown.most_common()}}
+
+
+def look(scheme: dict) -> dict:
+    """A scheme's walls as a player sees them: the share of the wall faces showing each texture. A painted face
+    shows its paint's texture whatever the block is made of, an unpainted one its block's own (paint 2 Concrete and
+    unpainted concreteShapes are the same texture)."""
+    return scheme["look"]
+
+
+def texture_label(texture, paints: dict) -> str:
+    """A texture by the paint that shows it (the lowest paint id with that TextureId)."""
+    if not str(texture).isdigit():
+        return str(texture)
+    ids = sorted(p for p, t in paint_textures().items() if t == int(texture) and p)
+    return f"paint {ids[0]} {paints.get(str(ids[0]), '?')}" if ids else f"texture {texture}"
+
+
+def overlap(a: dict, b: dict) -> float:
+    """How alike two looks are: the share of wall faces they have in common, 0 (nothing) to 1 (the same)."""
+    return round(sum(min(v, b.get(k, 0)) for k, v in a.items()), 3)
 
 
 def _pairs(np, a, b, width):
@@ -561,8 +728,9 @@ def _tables(s: dict, geo: dict) -> dict:
             }
         themes[theme] = {"pois": n, "parts": roles,
                          "props_inside": _top(s["props"][theme]["inside"], 40, 0.004),
-                         "props_outside": _top(s["props"][theme]["outside"], 30, 0.004)}
-    return {"prefabs": s["prefabs"], "use": use, "themes": themes}
+                         "props_outside": _top(s["props"][theme]["outside"], 30, 0.004),
+                         "schemes": sorted(s.get("schemes", {}).get(theme, []), key=lambda x: x["poi"])}
+    return {"prefabs": s["prefabs"], "use": use, "themes": themes, "paints": {str(k): v for k, v in s["paints"].items()}}
 
 
 def _cache(cfg: Config) -> Path:
@@ -751,6 +919,63 @@ def palette(cfg: Config, theme: str = "all", part: str | None = None) -> dict:
             "note": "Percentages: materials of the part's full blocks, shapes of the part's cells (plain cubes left out), "
                     "paints of its painted faces. `poi shape <name>` says how a shape sits and which rotation to use; "
                     "details.py builds the common assemblies."}
+
+
+def finish_label(f, paints: dict) -> str | None:
+    """[material, paint] or [material, paint, share] as "woodShapes paint 21 Siding_white 40%"."""
+    if not f:
+        return None
+    m, p = f[0], f[1]
+    out = f"{m} paint {p} {paints.get(str(p), '?')}" if p else f"{m} unpainted"
+    return out + (f" {f[2]}%" if len(f) > 2 else "")
+
+
+def _band(values: list) -> dict:
+    v = sorted(values)
+    if not v:
+        return {}
+    q = lambda f: v[min(len(v) - 1, int(round(f * (len(v) - 1))))]
+    return {"p25": q(0.25), "median": q(0.5), "p75": q(0.75), "p90": q(0.9)}
+
+
+def bare_concrete_band(cfg: Config, theme: str) -> dict:
+    """p25 / median / p75 / p90 of the share of outside wall faces in bare concrete, over vanilla POIs of a theme."""
+    t = vanilla(cfg)["themes"].get(theme) or vanilla(cfg)["themes"].get("all") or {}
+    return _band([x["bare_concrete_pct"] for x in t.get("schemes", [])])
+
+
+def schemes(cfg: Config, theme: str = "all", material: str | None = None, limit: int = 40) -> dict:
+    """How vanilla finishes the outside of a theme's buildings: the wall finishes it builds them in (how many POIs
+    use each as their main one) and, per POI, the walls' finishes most used first with the bottom course and the
+    roof. A finish is a material (woodShapes, brickShapes...) and a paint (0: the block's own texture)."""
+    data = vanilla(cfg)
+    themes = data["themes"]
+    if theme not in themes:
+        raise PrefabError(f"No theme {theme!r}. Choose from: {', '.join(sorted(themes))}")
+    paints = data.get("paints", {})
+
+    def label(f):
+        return finish_label(f, paints)
+    rows = themes[theme].get("schemes", [])
+    if material:
+        rows = [r for r in rows if any(material.lower() in w[0].lower() for w in r["walls"][:2])]
+    mains = Counter(tuple(r["walls"][0][:2]) for r in rows if r["walls"])
+    # one example per main finish first, so a short list still shows the range
+    seen, first, rest = set(), [], []
+    for r in rows:
+        key = tuple(r["walls"][0][:2]) if r["walls"] else None
+        (rest if key in seen else first).append(r)
+        seen.add(key)
+    first.sort(key=lambda r: -mains[tuple(r["walls"][0][:2])] if r["walls"] else 0)
+    picked = (first + rest)[:limit]
+    return {"theme": theme, "pois": themes[theme]["pois"], "with_outside_walls": len(rows),
+            "bare_concrete_pct": _band([r["bare_concrete_pct"] for r in rows]),
+            "main_finishes": {label(k): n for k, n in mains.most_common(20)},
+            "schemes": [{"poi": r["poi"], "walls": [label(w) for w in r["walls"][:4]], "base": label(r["base"]),
+                         "roof": label(r["roof"]), "bare_concrete_pct": r["bare_concrete_pct"]} for r in picked],
+            "note": "walls: what the outside walls show, most used first, as a share of their faces; base: the bottom "
+                    "course; roof: the roof's top faces. Paint a material with paint(<id>) from prefab_builder; "
+                    "`poi render <poi> <png>` shows one. Give each POI in a pack its own main finish."}
 
 
 def examples(cfg: Config, block: str, render_png: str | None = None, limit: int = 8, pick: int = 0) -> dict:

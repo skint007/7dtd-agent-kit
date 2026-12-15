@@ -1782,6 +1782,19 @@ def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, b
                                 f"than a plain cube. Vanilla tier {tier}: median {b['median']}%, nine in ten POIs over "
                                 f"{b['p10']}%." + (f" Vanilla ({theme}) puts there: {used}." if used else "") +
                                 f" Build it with: {how}."))
+    cb = catalog.bare_concrete_band(cfg, theme)
+    if cb and s.get("outside_bare_concrete_pct", 0) > max(cb["p90"], 20):
+        paints = catalog.vanilla(cfg).get("paints", {})
+        shown = ", ".join(f"{m}{' paint ' + str(p) + ' ' + paints.get(str(p), '') if p else ' unpainted'} {pct}%"
+                          for m, p, pct in s.get("outside_finish", []))
+        out.append(dict(check="bare-concrete-outside", severity="warn",
+                        message=f"{s['outside_bare_concrete_pct']}% of the outside wall faces are bare concrete ({shown}). "
+                                f"Vanilla {theme}: median {cb['median']}%, nine in ten POIs under {cb['p90']}%. Vanilla "
+                                "builds houses and farms in painted wood siding, brick and stucco, shops in brick and "
+                                "painted stucco, industry in corrugated metal: `7dtd-kit poi schemes "
+                                f"{theme}` lists each POI's wall finishes, bottom course and roof. Pick a main finish "
+                                "and a second one, paint concrete trim only on sills, plinths and parapet caps, and "
+                                "give each POI in a pack its own main finish."))
     b = band.get("windows_framed_pct") or {}
     if b and "windows_framed_pct" in s and s["windows_framed_pct"] < b["p10"]:
         out.append(dict(check="windows-unframed", severity="warn",

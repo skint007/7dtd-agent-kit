@@ -279,3 +279,230 @@ def test_gable_roof_keeps_an_attic_marked_inside(kit):
     b3.mark_inside(0, 6, 0, 13, 12, 11)
     d.gable_roof(b3, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes", skip_inside=True)
     assert int((b3.blocks != 0).sum()) < full           # opting in leaves the marked cells alone
+
+
+# --- outside finish: what the outside walls are built and painted in ----------------------------------
+
+def test_outside_finish_reads_the_faces_players_see(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    sided = _detail(cfg, _box(Builder, paint, wall="woodShapes:cube"), tmp_path, "sided")
+    assert sided["outside_finish"][0][:2] == ["woodShapes", 48] and sided["outside_bare_concrete_pct"] == 0
+    grey = _box(Builder, paint, wall="concreteShapes:cube")
+    for y in range(2, 5):                                     # paint the outer faces only: the inside keeps its paint
+        for x in range(1, 13):
+            grey.put(x, y, 1, "concreteShapes:cube", 0, paint(48, south=161))
+    found = _detail(cfg, grey, tmp_path, "grey")
+    assert ["concreteShapes", 161] in [f[:2] for f in found["outside_finish"]]
+    assert found["outside_bare_concrete_pct"] > 20          # the other walls are concrete painted 48, the south one grey
+
+
+def test_design_names_a_bare_concrete_outside(kit):
+    cfg = kit[0]
+    from sdtdkit.poi import catalog
+    from sdtdkit.poi.design import _detail_findings
+    band = catalog.bare_concrete_band(cfg, "residential")
+    assert band and band["median"] < 10 and band["p90"] < 40   # vanilla houses are not built of bare concrete
+    grey = dict(structure_cells=5000, outside_bare_concrete_pct=85.0,
+                outside_finish=[["concreteShapes", 161, 60.0], ["concreteShapes", 76, 25.0]])
+    found = {f["check"]: f for f in _detail_findings(cfg, grey, {}, 3, {"Tags": "residential"}, {})}
+    assert "poi schemes residential" in found["bare-concrete-outside"]["message"]
+    assert "161 Concrete_grey" in found["bare-concrete-outside"]["message"]
+    fine = dict(grey, outside_bare_concrete_pct=5.0)
+    assert not _detail_findings(cfg, fine, {}, 3, {"Tags": "residential"}, {})
+    picked = catalog.schemes(cfg, "residential", material="wood", limit=5)
+    assert len(picked["schemes"]) == 5 and all("woodShapes" in " ".join(r["walls"][:2]) for r in picked["schemes"])
+
+
+def test_broken_wall_keeps_the_walls_material_and_paint(kit):
+    cfg, Builder, paint, d, s = kit
+    import random
+    import furnish as f
+    for wall, family in (("woodShapes:cube", "woodHalfDestroyed"), ("brickShapes:cube", "concreteHalfDestroyed")):
+        b = Builder(12, 6, 6)
+        b.fill(0, 0, 0, 11, 0, 5, "concreteShapes:cube")
+        b.fill(0, 1, 3, 11, 4, 3, wall, 0, paint(21))
+        f.broken_wall(b, random.Random(1), "x", 3, 5, 6, 1, h=2)
+        pieces = [(x, y) for x in range(12) for y in range(1, 5) if "Destroyed" in b.name(x, y, 3)]
+        assert pieces and all(b.name(x, y, 3).startswith(family) for x, y in pieces)
+        assert all(int(b.textures[3, y, x]) == paint(21) for x, y in pieces)
+
+
+def test_pack_flags_outsides_that_look_alike(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog, pack
+    assert catalog.overlap({"paint 76": 0.6, "paint 151": 0.4}, {"paint 76": 0.5, "brickShapes unpainted": 0.5}) == 0.5
+
+    def build(name, wall, tex):
+        b = _box(Builder, paint, wall=wall)
+        for y in range(1, 5):                                 # the slab's edge is the walls' bottom course
+            for x in range(1, 13):
+                for z in range(1, 11):
+                    if x in (1, 12) or z in (1, 10):
+                        b.put(x, y, z, wall, 0, tex)
+        b.props[-1] = ("Tags", "commercial")
+        b.save(str(tmp_path / name))
+        return str(tmp_path / name)
+    same = [build(f"grey{i}", "concreteShapes:cube", paint(76)) for i in range(8)]   # four alike is within vanilla
+    res = pack.compare(cfg, same)
+    found = {f["check"]: f for f in res["findings"]}
+    assert res["walls_in_common_pct"]["median"] == 100 and set(found) == {"pack-looks-alike", "pack-shared-finish"}
+    assert found["pack-shared-finish"]["finish"] == "bare concrete" and len(found["pack-shared-finish"]["pois"]) == 8
+    assert found["pack-looks-alike"]["pairs"] and res["pois"][0]["walls"][0].startswith("concreteShapes paint 76")
+    mixed = [build("siding", "woodShapes:cube", paint(21)), build("brick", "brickShapes:cube", paint(65)),
+             build("stucco", "concreteShapes:cube", paint(46)), build("metal", "corrugatedMetalShapes:cube", 0)]
+    res = pack.compare(cfg, mixed)
+    assert res["walls_in_common_pct"]["max"] == 0 and res["findings"] == []
+
+
+def test_outside_look_counts_what_each_face_shows(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog
+    from sdtdkit.poi.analyze import _gamedata
+
+    def scheme(b, name):
+        b.save(str(tmp_path / name))
+        sc = catalog.Scan(tmp_path / name, catalog.Names(_gamedata(cfg), catalog.load_shapes()))
+        return catalog._scheme(sc, sc.roles(), name, min_faces=catalog.MIN_WALL_FACES)
+    many = _box(Builder, paint)                               # twenty wall paints: identical copies are still identical
+    for i, (x, y) in enumerate((x, y) for y in range(2, 5) for x in range(2, 12)):
+        many.put(x, y, 1, "woodShapes:cube", 0, paint(48, south=(19, 20, 21, 22, 23, 25, 35, 38, 45, 46, 64, 65, 68, 84, 85, 86, 96, 100, 125, 150)[i % 20]))
+    a = scheme(many, "many_a")
+    assert catalog.overlap(catalog.look(a), catalog.look(scheme(many, "many_b"))) > 0.99
+    raw = scheme(_box(Builder, paint, wall="concreteShapes:cube"), "raw")
+    raw_l = catalog.look(raw)                                 # _box paints walls 48: repaint them unpainted
+    plain = _box(Builder, paint, wall="concreteShapes:cube")
+    painted = _box(Builder, paint, wall="concreteShapes:cube")
+    for y in range(1, 5):
+        for x in range(1, 13):
+            for z in range(1, 11):
+                if x in (1, 12) or z in (1, 10):
+                    plain.put(x, y, z, "concreteShapes:cube", 0, 0)
+                    painted.put(x, y, z, "concreteShapes:cube", 0, paint(2))    # paint 2 Concrete is that same texture
+    assert raw_l and catalog.overlap(catalog.look(scheme(plain, "plain")), catalog.look(scheme(painted, "painted"))) > 0.99
+    small = Builder(10, 6, 10)                                # a 10x10 concrete kiosk is still graded
+    small.fill(0, 0, 0, 9, 0, 9, "terrDirt")
+    small.fill(1, 1, 1, 8, 1, 8, "concreteShapes:cube")
+    for y in range(2, 4):
+        for x in range(1, 9):
+            for z in range(1, 9):
+                if x in (1, 8) or z in (1, 8):
+                    small.put(x, y, z, "concreteShapes:cube")
+    small.fill(1, 4, 1, 8, 4, 8, "concreteShapes:cube")
+    small.save(str(tmp_path / "kiosk"))
+    assert catalog.detail(cfg, tmp_path / "kiosk")["outside_bare_concrete_pct"] == 100
+    roof = _box(Builder, paint)                               # a ridge draws its slopes from its west and east slots
+    for x in range(1, 13):
+        for z in range(1, 11):
+            roof.put(x, 6, z, "woodShapes:wedgeTipFull", 0, paint(west=66, east=66))
+    assert scheme(roof, "ridge")["roof"] == ["woodShapes", 66]
+
+
+def test_pack_draws_from_all_vanilla_when_a_theme_is_small(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import pack
+    small = len(__import__("sdtdkit.poi.catalog", fromlist=["x"]).vanilla(cfg)["themes"]["oldwest"]["schemes"])
+    (tmp_path / "west").mkdir()
+    for i in range(small + 1):                                # more oldwest POIs than vanilla has
+        b = _box(Builder, paint, wall="concreteShapes:cube")
+        b.props[-1] = ("Tags", "oldwest")
+        b.save(str(tmp_path / "west" / f"w{i}"))
+    res = pack.compare(cfg, [str(tmp_path / "west")])         # a folder of prefabs
+    assert len(res["pois"]) == small + 1 and {f["check"] for f in res["findings"]} == {"pack-looks-alike", "pack-shared-finish"}
+
+
+def test_broken_wall_keeps_each_sides_paint(kit):
+    cfg, Builder, paint, d, s = kit
+    import random
+    import furnish as f
+    b = Builder(12, 6, 6)
+    b.fill(0, 0, 0, 11, 0, 5, "concreteShapes:cube")
+    b.fill(0, 1, 3, 11, 4, 3, "woodShapes:cube", 0, paint(21, north=50))       # siding south, drywall north
+    f.broken_wall(b, random.Random(1), "x", 3, 5, 6, 1, h=2)
+    pieces = [(x, y) for x in range(12) for y in range(1, 5) if "Destroyed" in b.name(x, y, 3)]
+    assert pieces
+    for x, y in pieces:
+        side = f._slot_facing(b.rot(x, y, 3))
+        word = int(b.textures[3, y, x])
+        assert (word >> 8 * side["north"]) & 0xFF == 50 and (word >> 8 * side["south"]) & 0xFF == 21
+
+
+def test_outside_reads_shape_textures_and_any_concrete_block(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog, pack
+
+    def walls(name, wall, tags="commercial"):
+        b = _box(Builder, paint, wall=wall)
+        for y in range(1, 5):
+            for x in range(1, 13):
+                for z in range(1, 11):
+                    if x in (1, 12) or z in (1, 10):
+                        b.put(x, y, z, wall, 0, 0)
+        b.props[-1] = ("Tags", tags)
+        b.save(str(tmp_path / name))
+        return str(tmp_path / name)
+    assert catalog.detail(cfg, Path(walls("trap", "looseConcreteTrapCube")))["outside_bare_concrete_pct"] == 100
+    cube, logs = walls("cube", "woodShapes:cube"), walls("logs", "woodShapes:logsWall02")
+    res = pack.compare(cfg, [cube, logs])                     # two POIs are a pack; a log wall is not a plank wall
+    assert res["walls_in_common_pct"]["max"] < 100
+    trio = [walls(f"g{i}", "concreteShapes:cube", t) for i, t in enumerate(("commercial", "countrytown", "industrial"))]
+    assert pack.compare(cfg, trio) == pack.compare(cfg, trio[::-1])
+
+
+def test_settling_wreckage_keeps_each_sides_paint(kit):
+    cfg, Builder, paint, d, s = kit
+    import random
+    import furnish as f
+    b = Builder(12, 6, 6)
+    b.fill(0, 0, 0, 11, 0, 5, "concreteShapes:cube")
+    b.fill(0, 1, 3, 11, 4, 3, "woodShapes:cube", 0, paint(21, north=50))
+    f.broken_wall(b, random.Random(5), "x", 3, 5, 6, 1, h=2)
+    f.settle_wreckage(b)
+    for x, y in [(x, y) for x in range(12) for y in range(1, 5) if "Destroyed" in b.name(x, y, 3)]:
+        side, word = f._slot_facing(b.rot(x, y, 3)), int(b.textures[3, y, x])
+        assert (word >> 8 * side["north"]) & 0xFF == 50 and (word >> 8 * side["south"]) & 0xFF == 21
+
+
+def test_unknown_paint_shows_the_blocks_own_texture(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog
+    b = _box(Builder, paint, wall="concreteShapes:cube")
+    for y in range(1, 5):
+        for x in range(1, 13):
+            for z in range(1, 11):
+                if x in (1, 12) or z in (1, 10):
+                    b.put(x, y, z, "concreteShapes:cube", 0, paint(14))   # no paint 14 in painting.xml
+    assert 14 not in catalog.paint_textures()
+    b.save(str(tmp_path / "old_paint"))
+    assert catalog.detail(cfg, tmp_path / "old_paint")["outside_bare_concrete_pct"] == 100
+
+
+def test_glass_shows_its_own_texture_whatever_its_paint(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import pack
+    fronts = []
+    for name, p in (("glass_a", 21), ("glass_b", 76)):
+        b = _box(Builder, paint)
+        for y in range(2, 5):
+            for x in range(2, 12):
+                b.put(x, y, 1, "glassBusinessBlock", 0, paint(p))
+        b.save(str(tmp_path / name))
+        fronts.append(str(tmp_path / name))
+    res = pack.compare(cfg, fronts)
+    assert res["walls_in_common_pct"]["max"] == 100 and all(p["bare_concrete_pct"] == 0 for p in res["pois"])
+
+
+def test_pack_reads_every_grey_as_the_same_concrete(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import pack
+    greys = []
+    for p in (2, 76, 162):
+        b = _box(Builder, paint, wall="concreteShapes:cube")
+        for y in range(1, 5):
+            for x in range(1, 13):
+                for z in range(1, 11):
+                    if x in (1, 12) or z in (1, 10):
+                        b.put(x, y, z, "concreteShapes:cube", 0, paint(p))
+        b.save(str(tmp_path / f"grey{p}"))
+        greys.append(str(tmp_path / f"grey{p}"))
+    res = pack.compare(cfg, greys)
+    assert res["walls_in_common_pct"]["median"] == 100 and "pack-looks-alike" in {f["check"] for f in res["findings"]}

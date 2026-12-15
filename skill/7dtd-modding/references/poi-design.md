@@ -12,7 +12,8 @@ read in one go.
 1. `7dtd-kit poi tier-spec <tier>`: size, sleepers, loot, doors, lights to aim for. Render two or three of its
    typical examples (`poi render`) and look at how they are dressed and damaged before drawing anything.
    `7dtd-kit poi palette <theme>` says what vanilla builds each part of such a building from (Shapes and detail,
-   below): choose materials, shapes and paints from it before writing the first `fill`.
+   below), and `poi schemes <theme>` how vanilla finishes its outsides (Outside finish, below): choose the outside
+   scheme, shapes and paints from them before writing the first `fill`.
 2. Plan the **flow** first (`poi-flow.md`), as an ordered list of rooms and set pieces, then the floor plans.
 3. Build with `prefab_builder.Builder` plus `furnish`, `exterior` and `details` (all in the kit's `sdtdkit/poi/scripts`; run
    your script with that folder on `sys.path` and `SEVEN_DAYS_TO_DIE` set). Seed `random.Random(<prefab name>)` so
@@ -209,6 +210,51 @@ Vanilla runs each of them hundreds of times as a band along a wall and almost ne
 or pilaster the bands stack like plates. Paint columns with `76 concrete_wall`, `161 Concrete_grey`,
 `151 Concrete_white`, `169 GraniteBlack` or `118 oak`, or leave the shape's own texture; keep trim paints for
 sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on-column`.
+
+## Outside finish
+
+The outside is the first thing a player sees, and grey concrete with some brick and broken parts is the look players
+complain about: every POI of a pack reads as the same building. Vanilla v3.5 outside walls (body and bottom
+course) were measured, counting only faces that look at outdoor air. The median house or farm shows 0-4% bare
+concrete, the median shop or factory 9-11%, and downtown 17%. Nine in ten POIs of a theme stay under 23-31%
+(wilderness 35%, downtown 41%, oldwest 2%). The first scripted pack ran 27-96%, with a median of 64%.
+
+**Choose the scheme before the first `fill`.** `7dtd-kit poi schemes <theme>` lists each vanilla POI's outside walls,
+finishes most used first (material, paint, share of the wall faces), with its bottom course and roof.
+`main_finishes` counts how many POIs use each finish as their main one. Use `--material wood` (or brick,
+corrugatedMetal) to filter, and `poi render <poi> x.png` to see one. A scheme is:
+
+- **A main finish** on a third to a half of the wall faces.
+- **A second finish** on a lower storey, a wing, a gable, the side and back walls, or a porch. Three in five vanilla
+  POIs use two or three materials among their top three finishes, such as brick below wood siding, or stucco with a
+  wood trim colour.
+- **Trim and base** in a third paint: sills, plinths, corner boards.
+- **A roof** from the theme's roof paints.
+
+| Theme | Main wall finishes vanilla uses | Roof |
+|---|---|---|
+| residential | wood siding (`woodShapes` paint 19 blue, 20 green, 21 white, 22 yellow, 38 tan), 12 Wood_black, 23/25/35 painted wood; brick (unpainted, 65 BrickBrown, 84 Brick_decayed); stucco 45 Adobe_tan, 46 peach, 48 white, 68 Plaster on brick or concrete | 66 Shingles_asphalt, 47 Clay_roof over stucco, 172 diamond shingles |
+| countryresidential, rural | wood siding 19-22, 38, 12 Wood_black, 125 barricade boards; barns and sheds in `corrugatedMetalShapes` 133 beige striped, 15 Rust_black or unpainted | 66, 148 Tarpaper on sheds, 55 Shingles_old, 136 Green_metal_roof, 183 metal_roof, 82 Wrought_iron_metal |
+| commercial, countrytown | brick 65, 100 Paintedbrick, 64 Brick01, 150 Tanbrick02, 84; stucco 48, 45, 46 on concrete or brick; corrugated metal fronts | 148 Tarpaper, flat |
+| downtown | brick (48 whitewashed, 84, 65, unpainted), concrete 48 Adobe_white, unpainted corrugated metal panels | 148 Tarpaper |
+| industrial | corrugated metal 15 Rust_black, 133, 54, 89 Smokestack_white, 140 Blue_metal_roof; brick unpainted, 100, 84; `steelShapes` 15 | 148, unpainted metal |
+| oldwest | `woodShapes` 12 Wood_black, 86 WoodPaneling_burnt, 181 wood_western | 17 Shingles_wood |
+
+- **Build each wall in the material its paint shows.** Vanilla puts 98% of its siding paints on `woodShapes`, and
+  stucco on concrete, brick or wood. The material sets hit points, what a zombie breaks through, and the broken
+  pieces: `furnish.broken_wall` breaks a `woodShapes` wall into wood pieces and keeps each wall block's paint.
+- **Save the grey concrete paints** (2, 6, 76, 151, 161, 162, 182) for sills, plinths, parapet caps, foundation
+  lines, loading docks and an industrial base, not whole walls. `details.parapet` and the `exterior` paving default
+  to unpainted concrete. Pass `name=` / `tex=` from the scheme for a parapet.
+- **In a pack, give each POI its own main finish and roof.** Make neighbours on one street differ: brick beside stucco
+  beside siding. `poi design` flags `bare-concrete-outside` when the walls show more bare concrete than nine in
+  ten vanilla POIs of the theme and over 20%. Before dressing, run `7dtd-kit poi pack <folder or prefabs>`. It
+  lists every POI's walls, base and roof side by side and holds the pack against random packs of vanilla POIs of
+  the same size and themes (all of vanilla for a theme with too few POIs). `pack-looks-alike` means the POIs share more of their walls than 99 in 100 vanilla
+  packs and over 35%; it lists the most alike pairs to change first. `pack-shared-finish` names one finish that too many of
+  them are built in. Fix both like `poi design` findings.
+- Damage follows the material: `brickShapes:brickDestroyed*` in brick, `woodHalfDestroyed*` and `plateDestroyed*`
+  in wood and metal siding. `poi edit weather` wears each paint by what lies under it.
 
 ## Outside
 

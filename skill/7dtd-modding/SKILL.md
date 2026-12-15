@@ -47,7 +47,10 @@ If `configured` is false or `problems` names a path:
   Save switches for a useful exit or an occasional route change. Run stairs along walls with both ends
   clear. Reserve approaches on both sides of doors, put upright pianos against walls and check roof
   overhangs against upper windows. Props don't share a front: get a prop's rotation from
-  `furnish.face` / `furnish.back_to` or `7dtd-kit poi facing <block>`, never from one table. Vanilla structure is
+  `furnish.face` / `furnish.back_to` or `7dtd-kit poi facing <block>`, never from one table. Choose each POI's outside
+  finish from `poi schemes <theme>` before building, not grey concrete: a main finish (wood siding, brick, stucco,
+  corrugated metal, in the material the paint shows), a second one, trim and a roof, with a different main finish
+  for each POI in a pack (check with `poi pack <folder>`). Vanilla structure is
   under half plain cubes: pick blocks from `poi palette <theme>`, look a shape up with `poi shape <name>`, build
   trim, mouldings and roofs with `details.py`, take ready-made pieces from `poi parts`, and get shape rotations
   from `shapes.rot_toward` / `rot_facing`, never by trial. Use `exterior.parking_row` for flat road paint and
@@ -68,7 +71,7 @@ If `configured` is false or `problems` names a path:
   `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
   chairs facing away from their table, a chair against another chair's back, stray theater seats, beds off
   the wall, indoor crops on exposed dirt, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
-  where the theme has none, bare rooms, a spotless outside, walls, ceilings and roofs left as plain cubes, windows
+  where the theme has none, bare rooms, a spotless outside, outside walls in bare concrete, walls, ceilings and roofs left as plain cubes, windows
   without trim, pictures hung off the wall or under a cupboard, a closet sunk into the floor or out in a room, windows hard
   against a door, nothing to search until the loot room and too much in it)
   against the vanilla band of the tier. Its findings are part of done: fix each one, or quote it to the user and

@@ -43,6 +43,8 @@ WALK, WALK_SINGLE, WALK_RAIL, WALK_CORNER = ("corrugatedMetalShapes:catwalkV2", 
 RAIL_ONLY = "corrugatedMetalShapes:catwalkV2RailOnly"          # a rail and nothing else, on one edge of its own cell
 HALF_WRECK = ("concreteHalfDestroyed05Left", "concreteHalfDestroyed05Right", "concreteHalfDestroyed06",
               "concreteHalfDestroyed07Left", "concreteHalfDestroyed07Right", "concreteHalfDestroyed08")
+# the same broken edges in wood (vanilla breaks wood walls with these, painted like the wall)
+WOOD_HALF_WRECK = tuple(n.replace("concrete", "wood", 1) for n in HALF_WRECK)
 BRICK_WRECK = tuple(f"brickShapes:brickDestroyed0{i}" for i in range(1, 6))
 FLOOR_RUBBLE = ("rubblePileConcreteSmall", "rubblePileCement", "rubblePileBricksSmall", "rubblePileConcreteSmall")
 FLOOR_JUNK = (["garbage_decor1", "garbage_decor2", "garbage_decor3"] * 3 + [f"newspaperDecor0{i}" for i in range(1, 5)] * 3 +
@@ -872,6 +874,29 @@ def put_wreck(b, x, y, z, name, tex=0, toward=None):
 
 
 _OPPOSITE6 = {"top": "bottom", "bottom": "top", **OPPOSITE}
+_PAINT_FACES = ("top", "bottom", "north", "west", "south", "east")      # paint byte order (prefab_builder.FACES)
+
+
+def _slot_facing(rot):
+    """world side -> the paint slot of a block's own face that a turn puts there."""
+    m = shapes.ROT[rot]
+    out = {}
+    for i, own in enumerate(_PAINT_FACES):
+        v = tuple(int(round(c)) for c in m @ np.array(shapes.VEC[own]))
+        out[next(w for w, wv in shapes.VEC.items() if wv == v)] = i
+    return out
+
+
+def turn_paint(word, old_rot, new_rot):
+    """A texture word for a block turned from old_rot to new_rot that keeps the paint each world side showed: a
+    wall piece put back at another turn still shows the siding outside and the drywall inside."""
+    if old_rot >= 24 or new_rot >= 24 or old_rot == new_rot:
+        return word
+    a, b = _slot_facing(old_rot), _slot_facing(new_rot)
+    out = 0
+    for side in _PAINT_FACES:
+        out |= ((int(word) >> (8 * a[side])) & 0xFF) << (8 * b[side])
+    return out
 WRECKAGE = ("Destroyed",)                 # brickDestroyed01, concreteDestroyed05, concreteHalfDestroyed06, plateDestroyed...
 
 
@@ -904,8 +929,10 @@ def settle_wreckage(b, toward=None):
     for _ in range(2):
         for c in order:
             x, y, z = c
-            tex, damage = int(b.textures[z, y, x]), int(b.damage[z, y, x])
-            put_wreck(b, x, y, z, b.name(x, y, z), tex, toward.get(c))
+            tex, damage, was = int(b.textures[z, y, x]), int(b.damage[z, y, x]), b.rot(x, y, z)
+            rot = put_wreck(b, x, y, z, b.name(x, y, z), tex, toward.get(c))
+            tex = turn_paint(tex, was, rot)                # each side keeps the paint it showed
+            b.textures[z, y, x] = tex
             b.damage[z, y, x] = damage
     return sum(1 for c in cells if (b.name(*c), b.rot(*c)) != start[c])
 
@@ -998,9 +1025,12 @@ def scatter(b, rng, cells, y, n, names=FLOOR_RUBBLE):
         b.put(x, y, z, rng.choice(names), rng.randrange(4))
 
 
-def broken_wall(b, rng, along, fixed, a0, a1, y0, h=2, wreck=HALF_WRECK, wall_suffix=":cube"):
+def broken_wall(b, rng, along, fixed, a0, a1, y0, h=2, wreck=None, wall_suffix=":cube"):
     """Smash a ragged hole through a wall instead of a door: cells a0..a1 along it, y0..y0+h-1 open; cells round
-    the hole become broken shapes, rubble lands on both sides. along "x": a wall running along x at z = fixed."""
+    the hole become broken shapes, rubble lands on both sides. along "x": a wall running along x at z = fixed.
+    Each broken piece keeps the paint each side of the wall block it replaces showed, and a wood wall breaks into wood pieces
+    (WOOD_HALF_WRECK), anything else into HALF_WRECK; pass wreck= to choose. Vanilla paints nine in ten of these
+    pieces: unpainted, a hole in a sided or brick wall shows a ring of grey concrete."""
     def cell(a, y):
         return (a, y, fixed) if along == "x" else (fixed, y, a)
     for a in range(a0, a1 + 1):
@@ -1012,11 +1042,14 @@ def broken_wall(b, rng, along, fixed, a0, a1, y0, h=2, wreck=HALF_WRECK, wall_su
             if a0 <= a <= a1 and y < y0 + h:
                 continue
             c = cell(a, y)
-            if b.name(*c).endswith(wall_suffix) and rng.random() < 0.8:
-                ragged.append((c, rng.choice(wreck)))
+            wall = b.name(*c)
+            if wall.endswith(wall_suffix) and rng.random() < 0.8:
+                pieces = wreck or (WOOD_HALF_WRECK if wall.startswith("woodShapes:") else HALF_WRECK)
+                ragged.append((c, rng.choice(pieces), int(b.textures[c[2], c[1], c[0]]), b.rot(*c)))
                 b.put(*c, "air")
-    for c, name in ragged:                                 # once the whole edge is cut, so each piece leans on wall
-        put_wreck(b, *c, name)
+    for c, name, tex, was in ragged:                       # once the whole edge is cut, so each piece leans on wall
+        rot = put_wreck(b, *c, name, tex)
+        b.textures[c[2], c[1], c[0]] = turn_paint(tex, was, rot)     # each side keeps the paint it showed
     side = [(a, d) for a in range(a0 - 1, a1 + 2) for d in (-2, -1, 1, 2)]
     scatter(b, rng, [(a, fixed + d) if along == "x" else (fixed + d, a) for a, d in side], y0, 5)
 
