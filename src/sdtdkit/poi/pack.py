@@ -2,15 +2,15 @@
 
 `poi design` grades one prefab. A pack can pass it POI by POI and still read as one building repeated: the same
 grey concrete and the same tan brick on every lot. This compares the outside walls of the pack's POIs with each
-other, as a player sees them (the paint, or the material where a face is unpainted), and holds the pack against
-random packs of vanilla POIs of the same size and themes:
+other, as a player sees them (the texture each face shows: its paint's, or unpainted, its block's own), and holds
+the pack against random packs of vanilla POIs of the same size and themes:
 
   - how alike two POIs' walls are: the share of wall faces they have in common (catalog.overlap), for every pair
   - how many of the pack's POIs share one finish on a tenth or more of their walls
 
-Measured on v3.5: two vanilla POIs of a theme have a median of 0-17% of their walls in common and one pair in a
-hundred over 44-56%. The first scripted pack of 15 had a median of 28% (random vanilla packs of its size and
-themes: 5%), and 10 of the 15 had paint 76 concrete_wall on a tenth or more of their walls.
+Measured on v3.5: random packs of vanilla POIs have a median of 10-28% of their walls in common pair by pair,
+depending on size and themes. The first scripted pack of 15 had 41% (random vanilla packs of its size and themes:
+16%, 99 in 100 under 23%), and 13 of the 15 had paint 151 Concrete_white on a tenth or more of their walls.
 """
 from __future__ import annotations
 
@@ -24,12 +24,12 @@ from .analyze import PrefabError, _gamedata, find, xml_props
 
 SHARED = 0.10          # a finish counts as one a POI is built in when it covers this share of its walls
 SAMPLES = 400          # random vanilla packs drawn for the baseline
-# Findings fire past the 99th percentile of the random vanilla packs (and, for pack-looks-alike, over 20% in
-# common): vanilla families built as a set (farm_*, army_*, house_old_*) share a look on purpose, and at the 90th
-# percentile most of them were flagged. At these lines army_* (rust black throughout) is the one vanilla family
-# of nine flagged; the first scripted pack is flagged on both.
+# Findings fire past the 99th percentile of the random vanilla packs and, for pack-looks-alike, over 35% in
+# common. Vanilla families built as a set share a look on purpose: house_old_* (22%), apartments_* (28%) and
+# farm_* (32%) are past their p99 but under the floor. At these lines army_* (42%, rust black throughout) is the
+# one vanilla family of nine flagged; the first scripted pack (41%) is flagged on both.
 OVER_PCT = 99
-ALIKE_FLOOR = 0.20
+ALIKE_FLOOR = 0.35
 ALIKE_PCT = 99         # a pair is "alike" over this percentile of vanilla pairs of its themes
 
 
@@ -38,10 +38,10 @@ def _bases(cfg: Config, names: list[str]) -> list[Path]:
     for n in names:
         p = Path(n).expanduser()
         if p.is_dir():
-            found = sorted(f.with_suffix("") for f in p.rglob("*.tts"))
+            found = sorted(p.rglob("*.tts"))
             if not found:
                 raise PrefabError(f"No prefabs (*.tts) under {p}")
-            out += found
+            out += [find(cfg, str(f)) for f in found]      # find() brings in the blocks of the mod each one is in
         else:
             out.append(find(cfg, n))
     seen, unique = set(), []
@@ -84,11 +84,11 @@ def compare(cfg: Config, names: list[str]) -> dict:
     pois, skipped = [], []
     for base in bases:
         sc = catalog.Scan(base, names_)
-        s = catalog._scheme(sc, sc.roles(), base.name, min_faces=100)
+        s = catalog._scheme(sc, sc.roles(), base.name, min_faces=catalog.MIN_WALL_FACES)
         if not s:
             skipped.append(base.name)
             continue
-        pois.append(dict(s, theme=_theme(base), look=catalog.look(s)))
+        pois.append(dict(s, theme=_theme(base)))
     if len(pois) < 3:
         raise PrefabError(f"A pack needs three or more POIs with outside walls to compare; found {len(pois)}"
                           + (f" (no outside walls to speak of: {', '.join(skipped)})" if skipped else ""))
@@ -96,37 +96,35 @@ def compare(cfg: Config, names: list[str]) -> dict:
     pairs = _pairs(looks)
 
     # vanilla: every pair within each theme the pack uses, and random packs drawn theme for theme like this one
-    pools = {}
-    for p in pois:
-        t = p["theme"]
-        if t not in pools:
-            rows = data["themes"].get(t, data["themes"]["all"]).get("schemes", [])
-            pools[t] = [catalog.look(r) for r in rows]
-    theme_pairs = [x for t, pool in pools.items() for x in _pairs(pool)]
+    def pool_of(theme):
+        return [catalog.look(r) for r in data["themes"].get(theme, {}).get("schemes", [])]
+    every = pool_of("all")
+    pools, need = {}, Counter(p["theme"] for p in pois)
+    for t, n in need.items():
+        pool = pool_of(t)
+        # a theme with fewer vanilla POIs than the pack has of it (22 oldwest) is drawn from all of vanilla, so
+        # every random pack is a whole one
+        pools[t] = pool if len(pool) >= max(n, 3) else every
+    theme_pairs = [x for pool in {id(v): v for v in pools.values()}.values() for x in _pairs(pool)]
     alike_over = max(0.4, _pct(theme_pairs, ALIKE_PCT) or 0)
+    if len(pois) > len(every):
+        raise PrefabError(f"A pack of {len(pois)} is larger than vanilla ({len(every)} POIs with outside walls) to draw from")
     rng = random.Random(",".join(sorted(p["poi"] for p in pois)))
     medians, sharing = [], []
     for _ in range(SAMPLES):
         pack, used = [], set()
         for p in pois:
             pool = pools[p["theme"]]
-            free = [i for i in range(len(pool)) if (p["theme"], i) not in used]
-            if not free:
-                break
-            i = rng.choice(free)
-            used.add((p["theme"], i))
+            i = rng.choice([i for i in range(len(pool)) if (id(pool), i) not in used])
+            used.add((id(pool), i))
             pack.append(pool[i])
-        if len(pack) == len(pois):
-            medians.append(statistics.median(_pairs(pack)))
-            sharing.append(_shared(pack)[1])
+        medians.append(statistics.median(_pairs(pack)))
+        sharing.append(_shared(pack)[1])
     median_line = _pct(medians, OVER_PCT)
     sharing_line = _pct(sharing, OVER_PCT)
 
     def name(key):
-        if key and key.startswith("paint "):
-            pid = key.split()[1]
-            return f"paint {pid} {paints.get(pid, '?')}"
-        return key
+        return catalog.texture_label(key, paints) if key else None
 
     findings = []
     median = round(statistics.median(pairs), 3)
@@ -159,5 +157,6 @@ def compare(cfg: Config, names: list[str]) -> dict:
                                     "vanilla_p99": round(100 * median_line) if median_line is not None else None},
             "most_alike": most_alike,
             "findings": findings,
-            "note": "Compares the outside walls only: what each face shows (its paint, or its material unpainted). "
+            "note": "Compares the outside walls only (body and bottom course): the texture each face shows, its paint's or, "
+                    "unpainted, its block's own. "
                     "Floor plans, routes and furnishing are not compared; lay those side by side yourself."}

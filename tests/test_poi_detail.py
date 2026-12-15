@@ -334,7 +334,7 @@ def test_pack_flags_outsides_that_look_alike(kit, tmp_path):
 
     def build(name, wall, tex):
         b = _box(Builder, paint, wall=wall)
-        for y in range(2, 5):
+        for y in range(1, 5):                                 # the slab's edge is the walls' bottom course
             for x in range(1, 13):
                 for z in range(1, 11):
                     if x in (1, 12) or z in (1, 10):
@@ -352,3 +352,75 @@ def test_pack_flags_outsides_that_look_alike(kit, tmp_path):
              build("stucco", "concreteShapes:cube", paint(46)), build("metal", "corrugatedMetalShapes:cube", 0)]
     res = pack.compare(cfg, mixed)
     assert res["walls_in_common_pct"]["max"] == 0 and res["findings"] == []
+
+
+def test_outside_look_counts_what_each_face_shows(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog
+    from sdtdkit.poi.analyze import _gamedata
+
+    def scheme(b, name):
+        b.save(str(tmp_path / name))
+        sc = catalog.Scan(tmp_path / name, catalog.Names(_gamedata(cfg), catalog.load_shapes()))
+        return catalog._scheme(sc, sc.roles(), name, min_faces=catalog.MIN_WALL_FACES)
+    many = _box(Builder, paint)                               # twenty wall paints: identical copies are still identical
+    for i, (x, y) in enumerate((x, y) for y in range(2, 5) for x in range(2, 12)):
+        many.put(x, y, 1, "woodShapes:cube", 0, paint(48, south=(19, 20, 21, 22, 23, 25, 35, 38, 45, 46, 64, 65, 68, 84, 85, 86, 96, 100, 125, 150)[i % 20]))
+    a = scheme(many, "many_a")
+    assert catalog.overlap(catalog.look(a), catalog.look(scheme(many, "many_b"))) > 0.99
+    raw = scheme(_box(Builder, paint, wall="concreteShapes:cube"), "raw")
+    raw_l = catalog.look(raw)                                 # _box paints walls 48: repaint them unpainted
+    plain = _box(Builder, paint, wall="concreteShapes:cube")
+    painted = _box(Builder, paint, wall="concreteShapes:cube")
+    for y in range(1, 5):
+        for x in range(1, 13):
+            for z in range(1, 11):
+                if x in (1, 12) or z in (1, 10):
+                    plain.put(x, y, z, "concreteShapes:cube", 0, 0)
+                    painted.put(x, y, z, "concreteShapes:cube", 0, paint(2))    # paint 2 Concrete is that same texture
+    assert raw_l and catalog.overlap(catalog.look(scheme(plain, "plain")), catalog.look(scheme(painted, "painted"))) > 0.99
+    small = Builder(10, 6, 10)                                # a 10x10 concrete kiosk is still graded
+    small.fill(0, 0, 0, 9, 0, 9, "terrDirt")
+    small.fill(1, 1, 1, 8, 1, 8, "concreteShapes:cube")
+    for y in range(2, 4):
+        for x in range(1, 9):
+            for z in range(1, 9):
+                if x in (1, 8) or z in (1, 8):
+                    small.put(x, y, z, "concreteShapes:cube")
+    small.fill(1, 4, 1, 8, 4, 8, "concreteShapes:cube")
+    small.save(str(tmp_path / "kiosk"))
+    assert catalog.detail(cfg, tmp_path / "kiosk")["outside_bare_concrete_pct"] == 100
+    roof = _box(Builder, paint)                               # a ridge draws its slopes from its west and east slots
+    for x in range(1, 13):
+        for z in range(1, 11):
+            roof.put(x, 6, z, "woodShapes:wedgeTipFull", 0, paint(west=66, east=66))
+    assert scheme(roof, "ridge")["roof"] == ["woodShapes", 66]
+
+
+def test_pack_draws_from_all_vanilla_when_a_theme_is_small(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import pack
+    small = len(__import__("sdtdkit.poi.catalog", fromlist=["x"]).vanilla(cfg)["themes"]["oldwest"]["schemes"])
+    (tmp_path / "west").mkdir()
+    for i in range(small + 1):                                # more oldwest POIs than vanilla has
+        b = _box(Builder, paint, wall="concreteShapes:cube")
+        b.props[-1] = ("Tags", "oldwest")
+        b.save(str(tmp_path / "west" / f"w{i}"))
+    res = pack.compare(cfg, [str(tmp_path / "west")])         # a folder of prefabs
+    assert len(res["pois"]) == small + 1 and {f["check"] for f in res["findings"]} == {"pack-looks-alike", "pack-shared-finish"}
+
+
+def test_broken_wall_keeps_each_sides_paint(kit):
+    cfg, Builder, paint, d, s = kit
+    import random
+    import furnish as f
+    b = Builder(12, 6, 6)
+    b.fill(0, 0, 0, 11, 0, 5, "concreteShapes:cube")
+    b.fill(0, 1, 3, 11, 4, 3, "woodShapes:cube", 0, paint(21, north=50))       # siding south, drywall north
+    f.broken_wall(b, random.Random(1), "x", 3, 5, 6, 1, h=2)
+    pieces = [(x, y) for x in range(12) for y in range(1, 5) if "Destroyed" in b.name(x, y, 3)]
+    assert pieces
+    for x, y in pieces:
+        side = f._slot_facing(b.rot(x, y, 3))
+        word = int(b.textures[3, y, x])
+        assert (word >> 8 * side["north"]) & 0xFF == 50 and (word >> 8 * side["south"]) & 0xFF == 21
