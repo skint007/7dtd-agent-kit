@@ -37,8 +37,11 @@ If `configured` is false or `problems` names a path:
 - Game code: `7dtd-kit decompile type <Type> [--member <regex>]`, `decompile search <regex>`. Cached per build.
   Read the method before patching it; check what calls it.
 - POIs: `7dtd-kit poi tier-spec <tier>` before designing a POI for a tier; `poi info`/`poi compare` for one prefab.
-  Before building or changing one, read `references/poi-design.md` (flow, loot rooms, gated doors, which way props
-  face, furniture, stairs, paint, dressing, wear). For a pack, compare the floor plans together before
+  Before building or changing one, read all three POI references: `references/poi-design.md` (workflow, shapes,
+  trim, signs, paint, outside), `references/poi-flow.md` (route, fights, loot room, gated doors, stairs, what
+  players noticed walking) and `references/poi-furnishing.md` (which way props face, furniture, dressing). Design a
+  new POI from the user's brief and any reference image they give; don't copy or adapt an earlier POI from their
+  workspace, its build script or its layout unless they name it. For a pack, compare the floor plans together before
   dressing. Give each place a different route and sightlines. Vary how floors connect. Avoid repeating
   the same room grid, fork or stair location. Most vanilla tier 1 to 4 Clear POIs have no door controls.
   Save switches for a useful exit or an occasional route change. Run stairs along walls with both ends
@@ -68,7 +71,9 @@ If `configured` is false or `problems` names a path:
   where the theme has none, bare rooms, a spotless outside, walls, ceilings and roofs left as plain cubes, windows
   without trim, pictures hung off the wall or under a cupboard, a closet sunk into the floor or out in a room, windows hard
   against a door, nothing to search until the loot room and too much in it)
-  against the vanilla band of the tier.
+  against the vanilla band of the tier. Its findings are part of done: fix each one, or quote it to the user and
+  ask. Never waive one on the user's behalf or put it down to a preference they did not state; being under the
+  tier's band for shapes, non-cube walls or wall decor is the boxy look players complain about.
 - Signs and custom objects: avoid pixel art unless the user asks for it. Use vanilla `signLetter_*` shapes
   for lettering. Build props and mascots from recognizable parts with depth. Check them at player height
   from the front and side. See "Signs, mascots and custom objects" in `references/poi-design.md`.
@@ -103,8 +108,12 @@ because it compiles.
 - One Steam account runs the game once: check `7dtd-kit client status` before `client play`, and don't launch the
   agent client while the user is playing. Stop it (`client stop`) when you are done.
 - When working on a POI, render it (`7dtd-kit poi render <prefab> <png>`) and show the image as you go.
+- When the user asks why you did or skipped something, give the real reason: the command, the finding, the choice
+  you made. Don't name a step or workflow the kit does not have.
 - The bridge is a test tool: installing it into the client needs EasyAntiCheat off. Tell the user before doing so.
 
 References: `references/testing.md` (instances, bridge recipes, headless limits), `references/engine-facts.md`,
-`references/poi.md` (POI files, edit passes, rotations), `references/poi-design.md` (making a POI play and look
-like a vanilla one, including which shapes go where), `references/props.md` (custom block models).
+`references/poi.md` (POI files, edit passes, rotations), `references/poi-design.md`, `references/poi-flow.md` and
+`references/poi-furnishing.md` (making a POI play and look like a vanilla one), `references/props.md` (custom
+block models). Each reference is kept under 8k tokens so an agent whose tool output is capped still reads it
+whole; read each with one command and on its own, not batched with other output.

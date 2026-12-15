@@ -9,6 +9,17 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.12.7 (2026-12-15)
+
+- The skill treats `poi design` findings as part of done: fix each, or quote it to the user and ask. Being under
+  the tier's band for shapes, non-cube walls or wall decor is never put down to a preference the user didn't
+  state, and a new POI is designed from the brief rather than adapted from an earlier one in the workspace. Asked
+  why it did something, the agent gives the real reason.
+- `references/poi-design.md` is split into `poi-design.md` (workflow, shapes, trim, signs, paint, outside),
+  `poi-flow.md` (route, fights, loot room, gated doors, stairs, walked in game) and `poi-furnishing.md` (facing,
+  furniture, dressing). Codex cut the single 53 KB file in the middle, so its agents never read the sleeper-wake
+  and loot-room guidance. A test keeps every skill file under 28 KB. Run `7dtd-kit install-skill` after updating.
+
 ## 0.12.6 (2026-12-14)
 
 - `loot-room-from-outside` keeps the loot room to head height over its own floor, and a step below it, so a plate
