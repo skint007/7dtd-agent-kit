@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 12           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 13           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -159,7 +159,7 @@ class Names:
         g = self.geo.get(key)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
-        tex = tex * 6 if len(tex) == 1 else (tex + [tex[-1]] * 6)[:6]                     # per paint slot, unpainted
+        tex = (tex + [tex[0]] * 6)[:6]                     # per paint slot, unpainted; missing slots take the first, as in game
         row["paintable"] = p.get("Mesh", "opaque") == "opaque"                             # glass ignores paint, as in game
         alt = str(p.get("ShapeAltTexture") or "").replace(" ", "").split(",")              # a shape's own face textures
         row["tex"] = tuple(int(a) if i < len(alt) and alt[i].isdigit() else t for i, (t, a) in enumerate(zip(tex, alt + [""] * 6)))
