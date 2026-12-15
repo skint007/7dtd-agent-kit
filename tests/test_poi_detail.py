@@ -474,3 +474,18 @@ def test_unknown_paint_shows_the_blocks_own_texture(kit, tmp_path):
     assert 14 not in catalog.paint_textures()
     b.save(str(tmp_path / "old_paint"))
     assert catalog.detail(cfg, tmp_path / "old_paint")["outside_bare_concrete_pct"] == 100
+
+
+def test_glass_shows_its_own_texture_whatever_its_paint(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import pack
+    fronts = []
+    for name, p in (("glass_a", 21), ("glass_b", 76)):
+        b = _box(Builder, paint)
+        for y in range(2, 5):
+            for x in range(2, 12):
+                b.put(x, y, 1, "glassBusinessBlock", 0, paint(p))
+        b.save(str(tmp_path / name))
+        fronts.append(str(tmp_path / name))
+    res = pack.compare(cfg, fronts)
+    assert res["walls_in_common_pct"]["max"] == 100 and all(p["bare_concrete_pct"] == 0 for p in res["pois"])

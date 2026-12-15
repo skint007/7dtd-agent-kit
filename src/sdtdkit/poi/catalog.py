@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 11           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 12           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -160,6 +160,7 @@ class Names:
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
         tex = tex * 6 if len(tex) == 1 else (tex + [tex[-1]] * 6)[:6]                     # per paint slot, unpainted
+        row["paintable"] = p.get("Mesh", "opaque") == "opaque"                             # glass ignores paint, as in game
         alt = str(p.get("ShapeAltTexture") or "").replace(" ", "").split(",")              # a shape's own face textures
         row["tex"] = tuple(int(a) if i < len(alt) and alt[i].isdigit() else t for i, (t, a) in enumerate(zip(tex, alt + [""] * 6)))
         if p.get("BlockTag") == "Door" and not name.startswith("cnt"):       # armoires are tagged Door too
@@ -354,7 +355,7 @@ class Scan:
                 v, n = np.unique(paint, return_counts=True)
                 row = rows[int(g)]
                 for p, k in zip(v, n):
-                    p = int(p)
+                    p = int(p) if row.get("paintable", True) else 0
                     # a paint id painting.xml doesn't have draws the block's own texture, as in game
                     found[(row["base"], p, painted.get(p) or row["tex"][slot])] += int(k)
         for part in ((parts,) if isinstance(parts, str) else parts):
