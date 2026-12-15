@@ -849,7 +849,7 @@ def _lies_flat(n: str, r: int) -> bool:
     import shapes
     if re.match(r"(corrugatedMetal|steel)Shapes:catwalkV2", n) and "RailOnly" not in n:
         return r < 4
-    if ":" not in n or not shapes.known(n) or r >= 24:
+    if not n or not shapes.known(n) or r >= 24:     # a shape, or a block with its own (a metal catwalk deck)
         return False
     lo, hi = shapes.box(n, r)
     return hi[1] - lo[1] <= 0.25
