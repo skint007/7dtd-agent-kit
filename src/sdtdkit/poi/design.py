@@ -802,7 +802,9 @@ def _rooms_and_dressing(g: _Grid) -> dict:
         plate = np.zeros_like(solid)               # or plates laid flat over the marked slab (not cladding a wall)
         for z, y, x in np.argwhere(solid):
             n = n_arr[z, y, x]
-            if ":" in n and re.search(r"(?i)plate|catwalk", n.split(":")[1]) and shapes.known(n) and g.rot[z, y, x] < 24:
+            if re.match(r"(corrugatedMetal|steel)Shapes:catwalkV2", n) and "RailOnly" not in n:
+                plate[z, y, x] = True               # a catwalk floor, railing or not (as the walker sees it)
+            elif ":" in n and re.search(r"(?i)plate|catwalk", n.split(":")[1]) and shapes.known(n) and g.rot[z, y, x] < 24:
                 lo, hi = shapes.box(n, int(g.rot[z, y, x]))
                 plate[z, y, x] = hi[1] - lo[1] <= 0.25
         plated = np.zeros_like(solid)
