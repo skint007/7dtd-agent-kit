@@ -791,7 +791,21 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     solid = np.vectorize(lambda n: g.traits(n)["kind"] in ("solid", "terrain") and not g.traits(n)["walk"])(n_arr)
     below = np.zeros_like(solid)
     below[:, 1:, :] = solid[:, :-1, :]
-    floor = g.inside & ~solid & below
+    # inside: marked, or (in a prefab that marks only its floors, most marked cells solid) on a floor block marked
+    # with nothing marked under it
+    on_marked = np.zeros_like(solid)
+    if g.inside.sum() and (g.inside & solid).sum() > 0.8 * g.inside.sum():
+        air_marked = g.inside & ~solid             # under a roof slab, a room's marked air; under a floor, nothing
+        on_marked[:, 1:, :] = g.inside[:, :-1, :] & solid[:, :-1, :]
+        on_marked[:, 2:, :] &= ~air_marked[:, :-2, :]
+        plate = np.zeros_like(solid)               # or a floor laid flat over the marked slab (not cladding a wall)
+        for z, y, x in np.argwhere(solid):
+            plate[z, y, x] = _lies_flat(n_arr[z, y, x], int(g.rot[z, y, x]))
+        plated = np.zeros_like(solid)
+        plated[:, 2:, :] = plate[:, 1:-1, :] & g.inside[:, :-2, :] & solid[:, :-2, :]
+        plated[:, 3:, :] &= ~air_marked[:, :-3, :]
+        on_marked |= plated
+    floor = (g.inside | on_marked) & ~solid & below
     rooms, bench_groups = [], []
     has_benches = any(n.startswith("parkBench") for n in g.nim.values())
     for y in range(1, g.sy - 1):
@@ -823,10 +837,22 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     total_floor = int(floor.sum())
     return dict(floor_cells=total_floor, debris=int((floor & is_debris).sum()),
                 wall_decor=int((g.inside & is_wall).sum()), loose_loot=int(is_loose.sum()),
-                loose_loot_inside=int((g.inside & is_loose).sum()),
-                quest_containers_inside=int((g.inside & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
+                loose_loot_inside=int(((g.inside | on_marked) & is_loose).sum()),         # on a marked floor too
+                quest_containers_inside=int(((g.inside | on_marked) & (n_arr == QUEST_LOOT)).sum()), rooms=rooms,
                 bench_groups=bench_groups, _n=n_arr, _solid=solid,
                 _levels=[y for y in range(1, g.sy - 1) if floor[:, y, :].sum() >= 12])   # floors cramped_rooms scans
+
+
+def _lies_flat(n: str, r: int) -> bool:
+    """A shape lying flat in its cell, a floor laid over a slab: any shape a quarter-block tall or less at its
+    rotation (a plate, a quarter block), or a catwalk floor turned flat, railing or not (as the walker sees it)."""
+    import shapes
+    if re.match(r"(corrugatedMetal|steel)Shapes:catwalkV2|metalCatwalk", n) and "RailOnly" not in n:
+        return r < 4
+    if not n or not shapes.known(n) or r >= 24:     # a shape, or a block with its own (a metal catwalk deck)
+        return False
+    lo, hi = shapes.box(n, r)
+    return hi[1] - lo[1] <= 0.25
 
 
 def _raised_stripes(g: _Grid, y: int):

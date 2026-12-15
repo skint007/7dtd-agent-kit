@@ -968,7 +968,7 @@ def _loot_core(g, loot: dict, thin=frozenset()) -> tuple[set, set]:
     for x, z in cols - set(band):
         near = [band[o] for o in ((x + i, z + j) for i, j in DIRS) if o in band]
         band[x, z] = (min(b_[0] for b_ in near), max(b_[1] for b_ in near)) if near else (y, y)
-    return ({c for c in cells if (c[0], c[2]) in cols and band[c[0], c[2]][0] - 1 <= c[1] <= band[c[0], c[2]][1] + 2},
+    return ({c for c in cells if (c[0], c[2]) in cols and band[c[0], c[2]][0] - 1 <= c[1] <= band[c[0], c[2]][1] + 1},
             {c for c in cells if (c[0], c[2]) in rest})
 
 def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, list]:
@@ -978,15 +978,20 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
     room off limits, then (in a POI of 4+ rooms) with one other room allowed at a time. Also reports the shortest
     walk's figures. Not walkable at all (a locked door on every way in) passes."""
     import furnish
-    from .design import _WalkView
+    from .design import _WalkView, _lies_flat
     def indoors(x, y, z, reach=1):                 # marked inside, or over a floor marked inside (some prefabs mark
         if g.inside[z, y, x]:                      # only the floor): the first solid block below, marked, with
             return True                            # nothing marked under it (not a roof over a marked room)
         for h in range(1, reach + 1):
             if y - h < 0:
                 return False
-            if g.solid(x, y - h, z):
-                return bool(g.inside[z, y - h, x]) and not (y - h > 0 and g.inside[z, y - h - 1, x])
+            if g.solid(x, y - h, z):               # (through an unmarked plate laid on the marked slab)
+                if not g.inside[z, y - h, x] and y - h > 0 and _lies_flat(g.name(x, y - h, z), int(g.rot[z, y - h, x])):
+                    h += 1
+                    if not g.solid(x, y - h, z):   # a slab under the plate, not a room's air
+                        return False
+                return bool(g.inside[z, y - h, x]) and not (y - h > 0 and g.inside[z, y - h - 1, x]
+                                                            and not g.solid(x, y - h - 1, z))
             if g.inside[z, y - h, x] and reach > 1:    # the room's own air, marked lower down (not under a plate)
                 return True
         return False
@@ -1047,14 +1052,22 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         escaped = not inner
     target, beyond = _loot_core(g, loot, thin)             # past an arch out of the stash room: a room on the way
     escaped = escaped or not target and bool(loot.get("open"))
-    target = target or set(loot.get("_cells", set()))
+    sy = [c[1] for c in loot["stash"]]                # no standing room found: the flood at the stash's heights
+    target = target or {c for c in loot.get("_cells", set()) if min(sy) - 1 <= c[1] <= max(sy) + 1}
+    by_stash = set()                               # the walk's own floor is in the target; these are by a stash
     if loot.get("open") and not escaped:           # found indoors: every stash and the cells beside it too (not
-        target |= {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS + ((0, 0),)   # round a corner)
-                   if g.inb(x + i, sy, z + j) and indoors(x + i, sy, z + j)}
+        by_stash = {(x + i, sy, z + j) for x, sy, z in loot["stash"] for i, j in DIRS + ((0, 0),)   # round a corner)
+                    if g.inb(x + i, sy, z + j) and indoors(x + i, sy, z + j)}
     if escaped:                                    # still nothing indoors to go by: stand by the stash instead
-        target = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
-                  if g.inb(x + i, y, z + j) and indoors(x + i, y, z + j)}
-    target |= {(x, y + dy, z) for x, y, z in target for dy in (-1, 1)}   # a stash up on a plinth or a step
+        target = set()
+        by_stash = {(x + i, y, z + j) for x, y, z in loot["stash"] for i in (-1, 0, 1) for j in (-1, 0, 1)
+                    if g.inb(x + i, y, z + j) and indoors(x + i, y, z + j)}
+    target |= {(x, y - 1, z) for x, y, z in target}   # a floor a step below the flood's (a cave, a chair to stand on)
+    target |= {(x, y + dy, z) for x, y, z in by_stash for dy in (-1, 0, 1)    # a stash up on a plinth or a step,
+               if g.inb(x, y + dy, z) and kind((x, y + dy, z)) in walkable and (   # where someone stands, indoors:
+                   indoors(x, y + dy, z) if kind((x, y + dy, z)) != "catwalk"      # a plate only as a floor on a
+                   else y + dy > 0 and g.solid(x, y + dy - 1, z) and (indoors(x, y + dy, z) or   # solid block, not
+                        g.inb(x, y + dy + 1, z) and g.inside[z, y + dy + 1, x]))}            # an eave or a roof
 
     def walk(closed, off=()):
         return furnish.walk(view, starts, traps="avoid", closed=sorted(closed), thin=thin, edges=edges,

@@ -1448,3 +1448,56 @@ def test_issue_50_diagonal_gate_ends(kit, tmp_path):
         found = {x["check"]: x["cells"] for x in layout.doors_walked_round(_grid(cfg, b, tmp_path, f"leaf{rot}"))[1]}
         assert ((12, 1, 14) in found.get("door-in-the-open", [])) == bool(open_), (rot, found)   # the roll-up gate
 
+
+
+def test_issue_53_floor_marks_and_plate_roofs(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+    # a prefab that marks only its floor blocks finds the same rooms as one that marks the air
+    b = _gallery_lot(Builder, paint, 10)
+    air = len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, "airmarks"))["rooms"])
+    marked = b.inside[:, 1, :].copy()
+    b.inside[:] = False
+    b.inside[:, 0, :] = marked
+    assert len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, "floormarks"))["rooms"]) == air > 0
+    # a low stash room behind a locked door, steps from the lot up onto the plate roof over it
+    b = Builder(20, 8, 20)
+    b.props = [("PrefabSize", "20, 8, 20"), ("YOffset", "0")]
+    b.fill(0, 0, 0, 19, 0, 19, "terrDirt")
+    b.fill(4, 1, 4, 12, 2, 12, "concreteShapes:cube", 0, paint(2))
+    b.clear(5, 1, 5, 11, 2, 11)
+    b.mark_inside(5, 1, 5, 11, 2, 11)
+    b.fill(4, 3, 4, 12, 3, 12, "woodShapes:plate", 0)              # the roof: plates to walk on
+    b.clear(8, 1, 4, 8, 2, 4)
+    b.put(8, 1, 4, "commercialDoorV2Grey", 0)
+    b.lock(8, 1, 4)
+    b.mark_inside(8, 1, 4, 8, 2, 4)
+    b.put(14, 1, 8, "concreteShapes:cube", 0, paint(2))           # steps up to it
+    b.fill(13, 1, 8, 13, 2, 8, "concreteShapes:cube", 0, paint(2))
+    b.put(10, 1, 10, "cntLootChestHeroInsecureT1", 0)
+    b.put(9, 1, 10, "cntAmmoPileSmall", 0)
+    b.fill(13, 1, 13, 19, 3, 19, "concreteShapes:cube", 0, paint(2))   # an office across the lot, so there is
+    b.clear(14, 1, 14, 18, 2, 18)                                       # another room to go past
+    b.mark_inside(14, 1, 14, 18, 2, 18)
+    g = _grid(cfg, b, tmp_path, "plateroof")
+    stats, findings = layout.loot_from_outside(g, design._loot_room(g, {}), {}, design._rooms_and_dressing(g)["rooms"])
+    assert not findings, stats
+    # floor-only marks under plates laid over the slab: still the room; a long counter on the slab is not a second
+    for name, top in (("plates", "woodShapes:plate"), ("counter", "concreteShapes:cube")):
+        b = _room(Builder, paint, sx=20, sz=10)
+        b.inside[:] = False
+        b.inside[1:9, 0, 1:19] = True
+        if top == "woodShapes:plate":
+            b.fill(1, 1, 1, 18, 1, 8, top, 0)
+        else:
+            b.fill(2, 1, 4, 17, 1, 4, top, 0, paint(2))
+        assert len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, name))["rooms"]) == 1, name
+    # plates standing upright along a wall, cladding it, are no floor
+    import shapes
+    up = next(r for r in range(24) if (lambda b_: b_[1][1] - b_[0][1])(shapes.box("woodShapes:plate", r)) > 0.9)
+    b = _room(Builder, paint, sx=20, sz=10)
+    b.inside[:] = False
+    b.inside[1:9, 0, 1:19] = True
+    b.fill(1, 1, 1, 18, 1, 1, "woodShapes:plate", up)
+    assert len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, "cladding"))["rooms"]) == 1
