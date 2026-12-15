@@ -985,8 +985,11 @@ def loot_from_outside(g, loot: dict, gates: dict, rooms: list) -> tuple[dict, li
         for h in range(1, reach + 1):
             if y - h < 0:
                 return False
-            if g.solid(x, y - h, z):
-                return bool(g.inside[z, y - h, x]) and not (y - h > 0 and g.inside[z, y - h - 1, x])
+            if g.solid(x, y - h, z):               # (through an unmarked plate laid on the marked slab)
+                if not g.inside[z, y - h, x] and y - h > 0 and re.search(r"(?i):\w*(plate|catwalk)", g.name(x, y - h, z)):
+                    h += 1
+                return bool(g.inside[z, y - h, x]) and not (y - h > 0 and g.inside[z, y - h - 1, x]
+                                                            and not g.solid(x, y - h - 1, z))
             if g.inside[z, y - h, x] and reach > 1:    # the room's own air, marked lower down (not under a plate)
                 return True
         return False

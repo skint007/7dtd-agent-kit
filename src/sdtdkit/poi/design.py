@@ -795,12 +795,13 @@ def _rooms_and_dressing(g: _Grid) -> dict:
     # with nothing marked under it
     on_marked = np.zeros_like(solid)
     if g.inside.sum() and (g.inside & solid).sum() > 0.8 * g.inside.sum():
+        air_marked = g.inside & ~solid             # under a roof slab, a room's marked air; under a floor, nothing
         on_marked[:, 1:, :] = g.inside[:, :-1, :] & solid[:, :-1, :]
-        on_marked[:, 2:, :] &= ~g.inside[:, :-2, :]
-        plate = np.vectorize(lambda n: ":plate" in n)(n_arr)
+        on_marked[:, 2:, :] &= ~air_marked[:, :-2, :]
+        plate = np.vectorize(lambda n: ":" in n and bool(re.search(r"(?i)plate|catwalk", n.split(":")[1])))(n_arr)
         plated = np.zeros_like(solid)              # or plates laid over the marked slab
-        plated[:, 2:, :] = plate[:, 1:-1, :] & ~g.inside[:, 1:-1, :] & g.inside[:, :-2, :] & solid[:, :-2, :]
-        plated[:, 3:, :] &= ~g.inside[:, :-3, :]
+        plated[:, 2:, :] = plate[:, 1:-1, :] & g.inside[:, :-2, :] & solid[:, :-2, :]
+        plated[:, 3:, :] &= ~air_marked[:, :-3, :]
         on_marked |= plated
     floor = (g.inside | on_marked) & ~solid & below
     rooms, bench_groups = [], []
