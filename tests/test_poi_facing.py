@@ -24,9 +24,47 @@ import fronts  # noqa: E402
     ("pictureSmallRandomHelper", "north"),
     ("sinkKitchen", "north"),
     ("keyRackWood01", "north"),
+    ("cntMicrowaveRandomLootHelper", "east"),   # TowardsPlacer90: faces east at rotation 0
+    ("radioHam", "north"),                      # vanilla wall evidence overrules Place=TowardsPlacer
 ])
 def test_known_fronts(name, front):
     assert fronts.front(name) == front
+
+
+def test_off_floor_and_needs_support():
+    for name in ("sinkKitchen", "counterMountedSinkCommercial", "cntgasRangeBlack", "cntgasRangeGrey",
+                 "cntSodaFountain", "cntCoffeeMaker", "cntMicrowaveRandomLootHelper",
+                 "cntMicrowaveOvenVer1Closed", "cntMicrowaveOvenVer1Open", "cntMicrowaveOvenVer2Open",
+                 "cntChemPileSmall", "cntCashRegister", "cntCashRegisterRandomLootHelper",
+                 "decoLaptop", "decoLaptopScreen2", "radioHam", "loudspeaker", "speaker",
+                 "controlPanelTop01", "controlPanelTop03White", "umbrellaTableUpWhite"):
+        assert fronts.off_floor(name), f"{name} should be off_floor"
+    for name in ("pedestalSink", "utilitySink", "cntToilet03", "cntFridgeStainlessSteel",
+                 "controlPanelBase01", "lanternOld_01", "lanternDecorLightRandomHelper"):
+        assert fronts.off_floor(name) is None, f"{name} is a floor/surface prop, not off_floor"
+    for name in ("lanternDecorLightRandomHelper", "lanternOld_01", "decoLaptop", "cntCoffeeMaker"):
+        assert fronts.needs_support(name), f"{name} should need support below"
+    for name in ("lanternOld_02", "lanternOld_03", "lanternOld_04", "loudspeaker",
+                 "cntMedicineCabinetClosedRandomLootHelper", "wallMountSinkCommercial"):
+        assert not fronts.needs_support(name), f"{name} mounts on walls/ceilings, not resting below"
+    for name in ("semiFlatbedFront", "semiFlatbedMiddle", "semiFlatbedBack"):
+        assert fronts.off_floor(name) is None, f"{name} is a ground vehicle, not off_floor"
+
+
+def test_needs_support_refreshes_on_data_reload(monkeypatch):
+    assert fronts.needs_support("decoLaptop")
+    monkeypatch.setattr(fronts, "_DATA", {"blocks": {}, "off_floor": {}})   # legacy table without needs_support
+    assert not fronts.needs_support("decoLaptop")
+
+
+def test_off_floor_tie_breaker_is_order_independent():
+    from collections import Counter
+    from sdtdkit.poi import facing
+    a = Counter({"0:model": 20, "1:solid": 20, "0:floor": 3, "2:solid": 12})
+    b = Counter({"1:solid": 20, "0:model": 20, "2:solid": 12, "0:floor": 3})
+    assert facing.off_floor(a) == facing.off_floor(b)
+    assert facing.off_floor(Counter({"0:model": 20, "1:solid": 20, "0:floor": 1, "2:solid": 12})) == \
+        facing.off_floor(Counter({"1:solid": 20, "0:model": 20, "2:solid": 12, "0:floor": 1}))
 
 
 @pytest.mark.parametrize("name,front", [

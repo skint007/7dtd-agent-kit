@@ -14,11 +14,36 @@ east. A block the table doesn't know, or marks unsure, raises UnknownFront: rend
 """
 import json
 import os
+import re
 from pathlib import Path
 
 SIDES = ("south", "west", "north", "east")
 _PATH = Path(os.environ.get("SDTDKIT_FRONTS") or Path(__file__).with_name("fronts.json"))
 _DATA = None
+
+# Shared exemptions between design checks, facing table builds and furnish guards:
+# - FLOOR_EXEMPT: fixtures vanilla legitimately places at floor level in crawlspaces, windows, fences or gardens.
+# - FLOAT_EXEMPT: wall-mounted fixtures, fences, blinds and quest helpers that hang without a block underneath.
+FLOOR_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|cobweb|spiderWeb|breakerBox|recessedLight|"
+                          r"lightCeiling|lightPanelLED|lightSconce|lightWall|lightPorch|lightIndustrial|ceilingLight|"
+                          r"fluorescentLight|trackLight|sign|picture|painting|poster|calendar|wallClock|wallMirror|"
+                          r"commercialDistributionBox|pipeSmall|duct|airCondition|trapWindow|plant\w*Potted|spotlight|"
+                          r"motion[Ss]ensor)")
+FLOAT_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|bathroomStall|cntQuestRandomLootHelper|"
+                          r"cntMedicineCabinet|wallMount|controlPanelTop)")
+# Shapes/blocks that are furniture, counters, shelves, plates or sills — never a room's walked floor.
+# Checked against the shape part (after ':') so material prefixes like corrugatedMetalShapes never false-match.
+_NOT_FLOOR_SHAPE = re.compile(r"(?i)counter|table|shelf|bookcase|plate|window|securityGate|cubeHalf|desk|cabinet|cupboard")
+
+
+def is_not_floor(name):
+    """True when `name` is a counter, cabinet, table, shelf, plate, sill or half-block rather than a walked floor."""
+    if not name:
+        return False
+    if name.startswith("cnt"):
+        return True
+    shape = name.split(":", 1)[1] if ":" in name else name
+    return bool(_NOT_FLOOR_SHAPE.search(shape))
 
 
 class UnknownFront(ValueError):
@@ -40,9 +65,22 @@ def table():
 
 def off_floor(name):
     """For a prop vanilla (almost) never stands on the floor: {"n": placements, "floor": how many of them on the
-    floor, "usual": where it is instead, e.g. "1 above the floor"}. None for everything else. A modular closet
-    hangs one cell up, cupboards and pictures higher, the top half of a shelf stands on its bottom half."""
+    floor, "usual": where it is instead, e.g. "on a counter or ledge" or "1 above the floor"}. None for everything
+    else. A modular closet hangs one cell up, cupboards and pictures higher, sinks/hobs/coffee makers/soda fountains
+    sit on counters, horn speakers mount on walls."""
     return _data().get("off_floor", {}).get(name)
+
+
+def needs_support(name):
+    """True when vanilla almost always rests this prop on a solid/counter/model block directly underneath it
+    (standing lanterns, countertop appliances, control panel tops, shelf props — never hung over open air)."""
+    if FLOAT_EXEMPT.match(name):
+        return False
+    d = _data()
+    sup = d.get("_support")
+    if sup is None:
+        sup = d["_support"] = frozenset(d.get("needs_support", ()))
+    return name in sup
 
 
 # blocks.xml Place -> front at rotation 0, for props vanilla never places (so the table has no entry for them)

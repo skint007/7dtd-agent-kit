@@ -193,7 +193,9 @@ key box in an office or a power switch on an industrial floor.
 - Prove it in the build: `furnish.walk(b, start, gates={door: source})` keeps the door shut until the walker
   stands within reach of the source and can see it (not through a wall). Also walk with the source's room
   `off_limits` and check the gated room is out of reach.
-- `poi design` reports `trigger-unwired` (a channel nobody fires or hears), `gate-key-behind-its-door`, and
+- `poi design` reports `trigger-unwired` (a channel nobody fires or hears), `gate-key-behind-its-door`,
+  `weak-gated-door` (a gated door of <=100 HP — glass, screen, sliding or closet leaf — that breaks in a couple of
+  hits; use `commercialDoor*` 1000 HP, `commercialBulletproofGlassDoor` 3250 HP or `ironDoor*` 5000 HP), and
   `many-door-controls` (info) for unusually frequent stops.
 
 ## Stairs and walkways
@@ -255,9 +257,10 @@ helpers avoid them, but plan for them rather than fixing findings afterwards.
   run a yard fence a block inside the lot's fence (`fence-doubled`), and close every line: `fence-gap` finds
   holes of up to three cells. The route walker takes `thin=` / `edges=` from `layout.thin_fences(g)` to walk
   fence cells as the open cells they are.
-- **A door needs its wall.** A door with nothing either side is `door-in-the-open` (usually the wall was never
+- **A door needs its wall and steps.** A door with nothing either side is `door-in-the-open` (usually the wall was never
   built); a door or gate whose two sides a short walk joins without going through it is `door-walked-round` (a
-  gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door). A diagonal roll-up gate
+  gap in the fence by a gate, a missing wall cell, a counter you can hop beside a door). Ground-level exterior
+  doors opening onto a 1-2 block drop outside need steps, a ramp or a porch (`exterior-door-no-steps`). A diagonal roll-up gate
   (`rollUpGate4x3DiagonalWhite`) closes the corner of a yard: its panel runs corner to corner of its 4x4
   footprint (north-west to south-east turned 0 or 2, south-west to north-east turned 1 or 3), so the walls must
   meet both ends of that diagonal.

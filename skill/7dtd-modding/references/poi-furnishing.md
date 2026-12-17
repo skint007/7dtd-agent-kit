@@ -12,7 +12,7 @@ quarter of them backwards. At rotation 0 (measured over all 1105 vanilla POIs, c
 |---|---|
 | North | sinks, TVs, vending machines, water coolers, couches, fridges, cabinets, lockers, shelves, desks, key racks, switches, pictures, posters, `chairWood01`, office chairs, restaurant booths, `parkBenchA`, vehicles (cars, vans, pickups, trucks, buses, forklifts, tractors, semi cabs, the traders' display 4x4/gyrocopter/bikes: nose north) |
 | South | toilets, ATMs, `oldChair1*`, wall clocks, beds, `parkBenchB`, picture frames (`pictureFrame*`) |
-| East / west | fast-food booth benches (east), `cntBookShelfSingleCapBottom*` (west), the backhoe's loader bucket and the excavators' booms (west), flatbed trailer pieces (`semiFlatbed*`, west), the wild west wagon's tongue (east) |
+| East / west | microwaves (`cntMicrowave*`, east), fast-food booth benches (east), `cntBookShelfSingleCapBottom*` (west), the backhoe's loader bucket and the excavators' booms (west), flatbed trailer pieces (`semiFlatbed*`, west), the wild west wagon's tongue (east) |
 | Two backs | corner couch pieces (`couchModernCorner*`, `sectionalLeather*Corner`): back south and east |
 | None | bar stools and other round seats |
 
@@ -29,7 +29,10 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
 - Check one by eye: `7dtd-kit poi facing <block> --render x.png` prints its front, the rotation for each side,
   and renders it at rotations 0-3 from the south.
 - `poi design` reports `prop-facing-wall` (a wall prop vanilla always sets one way, turned with its front to the
-  wall) and `seat-facing-away` (seats beside a table facing another way, more than vanilla's ~6%).
+  wall — or a microwave turned 90° sideways against it), `device-facing-away` (monitors, laptops, radios, cash
+  registers, microwaves or control panels facing away from their desk's open side or the chair beside them),
+  `desk-facing-wall` (a desk's sitting side pushed into a solid wall), and `seat-facing-away` (seats beside a table
+  facing another way, more than vanilla's ~6%).
 - After a game update, `7dtd-kit poi facing --rebuild` re-measures the table (a few seconds).
 
 ## Furniture
@@ -42,8 +45,12 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
 | File cabinets, single shelves, fridges, cupboards, lockers | Back to a wall or another piece (~95%): `furnish.back_to` / `against_wall`. Use double-sided shelves (`cntBookShelfDouble*`) for free-standing rows. |
 | Pictures, posters, bulletin boards, clocks | Back to the wall (`furnish.hang`). Eye height: the cell above the floor cell. Nothing in the cell above, nothing beside, no door within two cells. |
 | Modular closets (`cntModularCloset*`) | In a recess, one cell above the floor. The block is the inside of a reach-in closet (rail, shelf, hanger, garment bag): 395 of 409 vanilla placements have wall or another closet piece on three of four sides, so build wing walls (or a closet with a door) first; out in a room it is a hanger floating on the wall. `furnish.back_to` refuses it with fewer than two. One cell up (346 of 619; on the floor in 9): the garment bag sinks through the floor otherwise. |
-| Anything else vanilla keeps off the floor | `fronts.off_floor(name)` says where it usually is (151 props: closets, shelf and armoire tops, curtains, range hoods, ceiling lights). `furnish.face` / `back_to` refuse the floor for them. |
-| Ceiling lights (`recessedLight`) | In the cell under the slab, rotation 2. |
+| Anything else vanilla keeps off the floor | `fronts.off_floor(name)` says where it usually is (countertop sinks, `cntgasRange*`, `cntSodaFountain`, `cntCoffeeMaker*`, `cntMicrowave*`, `cntChemPile*`, `cntCashRegister*`, monitors, laptops, `radioHam`, `controlPanelTop*`, wall speakers `loudspeaker`/`speaker`, closets, shelf and armoire tops, range hoods). `furnish.face` / `back_to` refuse the floor for them (`prop-on-floor`). |
+| Solid vs hollow counters | Use `cntCabinetBottom*` / `cntCabinetOldBottom*` for solid counters. `cntCounterHollowCabinet*` / `counterHollowCabinet*` have a rectangular hole in the top for `sinkKitchen`, `counterMountedSink*` or `cntgasRange*` (`hollow-counter-open`). Fill inside corners between perpendicular cabinet runs (`missing-corner-cabinet`). |
+| Standing vs hanging lanterns & floating props | `lanternDecorLight*` and `lanternOld_01` sit on surfaces and float if hung in air; use `lanternOld_02` / `lanternOld_03` on walls and `lanternOld_04` hanging from a ceiling or beam anchored into the roof/walls at both ends. Resting props placed over empty air trigger `prop-floating`; `furnish.face` / `back_to` refuse air below them (`fronts.needs_support`). |
+| Table umbrellas | `umbrellaTableUp*` / `umbrellaTableDown*` sit on a table (`decoTableRound`, `decoPicnicTable` or a table pillar), never on bare ground or air (`umbrella-without-table`). |
+| Lamps switched on | `Builder.put` leaves `Class=Light` blocks at meta 0 (switched off). Call `b.light_on(x, y, z)` on lamps that should be lit (vanilla lights ~36% of a POI's lamps and never leaves all off; `lights-unlit`). Ceiling lights (`recessedLight`): cell under the slab, rotation 2. |
+| Workstations and collectors | Never place live heat-generating player workstations/collectors (`cntApiary`, `cntDewCollector`, `workbench`, `chemistryStation`, `forge`, `cementMixer`, `campfire`) — they attract screamers (`live-workstation`). Use busted/collapsed variants (`cntWorkbenchBustedRandomLootHelper`, `cntCollapsed*`) or custom lootable blocks without `HeatMapStrength`. |
 
 ### Room layout
 

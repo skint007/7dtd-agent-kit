@@ -158,8 +158,10 @@ Things the measuring settled, that a guess gets wrong:
 - **Doors are not framed.** Only 5% of vanilla doors have `doorTrim` next to them; about half have a half block
   (`cubeHalf`) beside or over them.
 - **Pitched roofs rise one cell in two**: `wedge60Tip` then `wedge60` (or `wedge60Incline`, which keeps the attic
-  open), low side out, with `wedgeTipQuarter` / `gable3Quarter` on the ridge when the slopes meet on one cell. A
-  ramp roof (one in one) takes `wedgeTipHalf` on the ridge. Eaves stick out one cell past the walls.
+  open without stepped cubes hanging from ceilings), low side out, with `wedgeTipQuarter` / `gable3Quarter` on the
+  ridge when the slopes meet on one cell. A ramp roof (one in one) takes `wedgeTipHalf` on the ridge. Eaves stick
+  out one cell past the walls. Pass `ends=` and `inside_tex=` to `details.gable_roof` so gable end walls follow the
+  slope and keep the interior wall paint inside instead of showing exterior siding slivers.
 
 **Helpers** (`details.py`, on top of `Builder`):
 
@@ -171,7 +173,7 @@ Things the measuring settled, that a guess gets wrong:
 | `d.crown(b, x0, x1, z0, z1, y)` | Crown moulding round the room's top cells, with inside corners |
 | `d.course(b, x0, x1, z0, z1, y, shape)` | One course of the outside walls as a trim cube facing out: a plinth, a cornice |
 | `d.parapet(b, x0, x1, z0, z1, y)` | A low wall round a flat roof (default `cubeHalf`) |
-| `d.gable_roof(b, x0, x1, z0, z1, y, ridge, pitch, ends="woodShapes")` | A pitched roof with eaves, ridge pieces and closed gable ends |
+| `d.gable_roof(b, x0, x1, z0, z1, y, ridge, pitch, ends="woodShapes", inside_tex=...)` | A pitched roof with eaves, ridge pieces and closed gable ends (interior paint on the inside face) |
 | `d.put_toward(b, x, y, z, name, *sides)` / `d.put_facing(...)` | Any one shape, by where its bulk or its front goes |
 
 A one-thick wall has one bottom block: it can carry a baseboard inside or a plinth outside, not both. Paint
@@ -190,8 +192,9 @@ behind. Existing cells are kept unless you pass `replace=True`.
 or out from the hollow side of a half wall; 18 of 387 vanilla tier 1-3 POIs have one), `prop-on-floor` (a prop vanilla hangs,
 set on the floor: a modular closet's garment bag sinks through it; 8 of 387), `quest-loot-at-stash` (4 of 387), `window-frame-cut-short` (a side strip that stops where crown moulding or a
 cupboard holds the next cell up the window; 10 of 387), `window-crowded` (33 of 387), `closet-in-the-open` (a
-modular closet piece without walls round it: a hanger floating in the bedroom; 9 of 387), `hanging-crowded` (a
-picture right under a cupboard; 29 of 387), and
+modular closet piece without walls round it: a hanger floating in the bedroom; 9 of 387), `hanging-crowded` (a picture right under a cupboard; 29 of 387), `hollow-counter-open`, `missing-corner-cabinet`,
+`umbrella-without-table`, `prop-floating`, `device-facing-away`, `desk-facing-wall`, `lights-unlit`,
+`live-workstation`, `exterior-door-no-steps`, `weak-gated-door`, and
 `multiblock-overlaps` (an error: 13 of 1,105 vanilla POIs, where truck parts and rubble ramps are laid over each
 other).
 Two are listed for a person to judge, because vanilla does them on purpose too: `door-blocked` (4% of vanilla

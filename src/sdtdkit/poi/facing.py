@@ -69,7 +69,10 @@ def rendered_front(model: str | None):
 
 
 MIN_N, SHARE, STRONG_N, STRONG_SHARE = 8, 0.7, 15, 0.85
-OFF_FLOOR_N, OFF_FLOOR_SHARE = 50, 0.02     # placed this often, and on the floor in at most this share of them
+OFF_FLOOR_N = 30
+OFF_FLOOR_WALL_SHARE = 0.035    # wall/ceiling props (loudspeakers, sconces, clocks): at most 3.5% on walked floor
+OFF_FLOOR_COUNTER_SHARE = 0.065 # countertop/tabletop props (sinks, hobs, coffee makers, microwaves): at most 6.5%
+SUPPORT_N, SUPPORT_AIR_SHARE = 30, 0.01     # placed this often, and over open air in at most this share (resting props)
 SEAT_SHARE = 0.6        # swivel chairs are often turned a little; the table still wins by far
 
 
@@ -89,12 +92,20 @@ def _init(cfg):
 
 def _one(base: str) -> dict:
     from .design import _Grid
+    from .scripts.fronts import is_not_floor
     try:
         g = _Grid(_cfg, Path(base))
     except Exception:
         return {}
     np = g.np
     out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter()})
+    children_of = defaultdict(list)
+    for c, par in g.parent.items():
+        children_of[par].append(c)
+
+    def stand(x, y, z):                                    # a cell someone can stand in (same floor test as design.py)
+        return g.inb(x, y, z) and g.passable(x, y, z) and g.passable(x, y + 1, z) and g.solid(x, y - 1, z)
+
     for z, y, x in np.argwhere(g.type != 0):
         x, y, z = int(x), int(y), int(z)
         n = g.name_id(int(g.type[z, y, x]))
@@ -106,7 +117,21 @@ def _one(base: str) -> dict:
         while y - 1 - gap >= 0 and g.traits(g.name(x, y - 1 - gap, z))["kind"] == "air":
             gap += 1
         if y - 1 - gap >= 0:
-            rec["under"][f"{min(gap, 4)}:{g.traits(g.name(x, y - 1 - gap, z))['kind']}"] += 1
+            under_n = g.name(x, y - 1 - gap, z)
+            ukind = g.traits(under_n)["kind"]
+            if gap == 0 and ukind in ("solid", "terrain"):
+                # distinguish the walked floor from a counter, cabinet or ledge; check the whole footprint's perimeter
+                # so wide multi-block ground props (trailers, vehicles, beds) aren't blocked by their own child cells
+                foot = [(x, y, z)] + [c for c in children_of.get((x, y, z), ()) if c[1] == y]
+                foot_set = set(foot)
+                perim = {(cx + dx, y, cz + dz) for cx, _, cz in foot for dx, dz in STEP.values()} - foot_set
+                on_floor = (all(not is_not_floor(g.name(cx, y - 1, cz)) for cx, _, cz in foot)
+                            and any(stand(px, y, pz) for px, _, pz in perim)
+                            and not any(stand(px, y - 1, pz) for px, _, pz in perim))
+                ukind = "floor" if on_floor else "counter"
+            rec["under"][f"{min(gap, 4)}:{ukind}"] += 1
+        else:
+            rec["under"]["4:air"] += 1
         r = int(g.rot[z, y, x])
         if r > 3:
             continue
@@ -144,7 +169,7 @@ def _top(c: Counter):
     n = sum(c.values())
     if not n:
         return None, 0, 0.0
-    side, k = max(c.items(), key=lambda kv: kv[1])
+    side, k = max(c.items(), key=lambda kv: (kv[1], kv[0]))
     return side, n, k / n
 
 
@@ -153,7 +178,7 @@ def _corner(c: Counter):
     n = sum(c.values())
     if n < MIN_N:
         return None
-    (a, ka), (b, kb) = (sorted(c.items(), key=lambda kv: -kv[1]) + [(None, 0), (None, 0)])[:2]
+    (a, ka), (b, kb) = (sorted(c.items(), key=lambda kv: (-kv[1], kv[0])) + [(None, 0), (None, 0)])[:2]
     if a and b and (SIDES.index(a) - SIDES.index(b)) % 2 and ka / n >= 0.3 and kb / n >= 0.3 and (ka + kb) / n >= 0.8:
         return sorted((a, b), key=SIDES.index)
     return None
@@ -190,16 +215,46 @@ def verdict(wall: Counter, table: Counter, place: str | None, seat: bool, symmet
 
 def off_floor(under: Counter) -> dict | None:
     """The off_floor entry for a prop from what its placements rest on ("<empty cells below>:<kind under those>"):
-    n placements, how many on the floor, and where it usually is instead. None when vanilla stands it on the floor
-    often enough, or places it too rarely to say."""
+    n placements, how many on the walked floor, and where it usually is instead. None when vanilla stands it on the
+    floor often enough, or places it too rarely to say."""
     n = sum(under.values())
-    floor = under.get("0:solid", 0) + under.get("0:terrain", 0)
-    if n < OFF_FLOOR_N or floor / n > OFF_FLOOR_SHARE:
+    if n < OFF_FLOOR_N:
         return None
-    gap, kind = max(under.items(), key=lambda kv: kv[1])[0].split(":")
-    what = "another prop" if kind == "model" else "the floor"
+    floor = under.get("0:floor", 0) + under.get("0:solid", 0) + under.get("0:terrain", 0)
+    gap, kind = max(under.items(), key=lambda kv: (kv[1], kv[0]))[0].split(":")
+    # countertop/tabletop props (usual: on a counter or another prop) show up on floors ~3-6% in ruined vanilla rooms;
+    # wall/ceiling fixtures use a tighter cutoff so strip lights and recessed lights laid on walls/steps don't trip it
+    limit = OFF_FLOOR_COUNTER_SHARE if (gap == "0" and kind in ("counter", "model")) else OFF_FLOOR_WALL_SHARE
+    if floor / n > limit:
+        return None
+    what = "another prop" if kind == "model" else "a counter or ledge" if kind == "counter" else "the floor"
     gap += " or more" if gap == "4" else ""                # gaps are counted up to four cells
     return {"n": n, "floor": floor, "usual": f"on {what}" if gap == "0" else f"{gap} above {what}"}
+
+
+def needs_support(under: Counter) -> bool:
+    """True when vanilla almost always rests this prop on a solid/counter/model block directly below it (standing
+    lanterns, countertop appliances, control panel tops, shelf props — never hung on walls or ceilings)."""
+    n = sum(under.values())
+    if n < SUPPORT_N:
+        return False
+    in_air = sum(v for k, v in under.items() if not k.startswith("0:"))
+    return in_air / n <= SUPPORT_AIR_SHARE
+
+
+# Sibling appliance families whose rare variants (e.g. Ver1Open, cntCashRegister, decoLaptopScreen2) use distinct
+# model prefabs placed < OFF_FLOOR_N times in vanilla, so they inherit their family's pooled floor statistics.
+OFF_FLOOR_FAMILIES = (
+    ("cntMicrowave", "cntMicrowaveRandomLootHelper"),
+    ("cntCashRegister", "cntCashRegisterRandomLootHelper"),
+    ("decoLaptop", "decoLaptop"),
+    ("decoComputerMonitor", "decoComputerMonitorKeyboardMouse"),
+    ("cntCoffeeMaker", "cntCoffeeMaker"),
+    ("cntChemPile", "cntChemPileSmall"),
+    ("cntgasRange", "cntgasRangeGrey"),
+    ("controlPanelTop", "controlPanelTop01"),
+    ("umbrellaTable", "umbrellaTableUpRed"),
+)
 
 
 def build(cfg: Config, out: Path = FRONTS) -> dict:
@@ -213,14 +268,45 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     for n, rec in raw.items():
         for k in pooled[model_of[n]]:
             pooled[model_of[n]][k].update(rec[k])
-    lifted = {}
+    from .scripts.fronts import FLOAT_EXEMPT
+    lifted, supported = {}, []
     for n in sorted(gd.blocks):     # a block placed too rarely to say, or never (a colour of a closet), goes by the
+        p = gd.props(n)
+        if p.get("Shape") != "ModelEntity" or p.get("Class") == "Sleeper":
+            continue
         own = Counter(raw.get(n, {}).get("under", {}))                                # others drawn with its model
-        m = gd.props(n).get("Model") or n
-        mine = sum(own.values()) >= OFF_FLOOR_N or m not in pooled
-        v = off_floor(own if mine else pooled[m]["under"])
-        if v:
-            lifted[n] = v if mine else dict(v, pooled=True)    # figures of every block drawn with its model
+        m = p.get("Model") or n
+        is_vehicle = rendered_front(p.get("Model"))[0]
+        own_n = sum(own.values())
+        if not is_vehicle:
+            mine = own_n >= OFF_FLOOR_N or m not in pooled
+            v = off_floor(own if mine else pooled[m]["under"])
+            if v is None and mine and m in pooled:
+                # colour variants of one model (cntgasRangeBlack/Grey/White): pool when own isn't clearly floor-standing
+                own_fl = own.get("0:floor", 0) + own.get("0:solid", 0) + own.get("0:terrain", 0)
+                if own_fl / max(1, own_n) <= 0.15:
+                    pv = off_floor(pooled[m]["under"])
+                    if pv:
+                        v, mine = pv, False
+            if v is None and (own_n < OFF_FLOOR_N and (m not in pooled or sum(pooled[m]["under"].values()) < OFF_FLOOR_N)):
+                for prefix, rep in OFF_FLOOR_FAMILIES:
+                    if n.startswith(prefix) and not n.endswith("_Player") and rep in model_of:
+                        pv = off_floor(pooled[model_of[rep]]["under"])
+                        if pv:
+                            v, mine = pv, False
+                        break
+            if v:
+                lifted[n] = v if mine else dict(v, pooled=True)    # figures of every block drawn with its model
+        if not FLOAT_EXEMPT.match(n):
+            sup_src = own if (own_n >= SUPPORT_N or m not in pooled) else pooled[m]["under"]
+            sup = needs_support(sup_src)
+            if not sup and own_n < SUPPORT_N and (m not in pooled or sum(pooled[m]["under"].values()) < SUPPORT_N):
+                for prefix, rep in OFF_FLOOR_FAMILIES:
+                    if n.startswith(prefix) and not n.endswith("_Player") and rep in model_of:
+                        sup = needs_support(pooled[model_of[rep]]["under"])
+                        break
+            if sup:
+                supported.append(n)
     blocks = {}
     for n in sorted(gd.blocks):     # render-checked models, placed in vanilla or not
         p = gd.props(n)
@@ -256,10 +342,13 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
             "game": _game(cfg).name, "prefabs": s["prefabs"]}
     lines = lambda d: ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'), sort_keys=True)}" for k, v in sorted(d.items()))
     head = json.dumps(data, separators=(",", ":"))[:-1]
-    # one block per line: diffs stay readable. off_floor: props vanilla (almost) never stands on the floor
-    out.write_text(head + ',"off_floor":{\n' + lines(lifted) + '\n},"blocks":{\n' + lines(blocks) + "\n}}\n")
+    # one block per line: diffs stay readable. off_floor: props vanilla (almost) never stands on the floor;
+    # needs_support: props vanilla almost always rests on something directly below (never hung in air)
+    sup_lines = ",\n".join(json.dumps(k) for k in supported)
+    out.write_text(head + ',"off_floor":{\n' + lines(lifted) + '\n},"needs_support":[\n' + sup_lines
+                   + '\n],"blocks":{\n' + lines(blocks) + "\n}}\n")
     return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "blocks": len(blocks), "off_floor": len(lifted),
-            "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
+            "needs_support": len(supported), "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
 
 
 # --- lookups ----------------------------------------------------------------------------------------

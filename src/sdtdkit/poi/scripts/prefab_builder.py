@@ -401,6 +401,20 @@ class Builder:
         else:
             self.blocks[z, y, x] &= np.uint32(~(4 << 22) & 0xFFFFFFFF)
 
+    def light_on(self, x, y, z, on=True):
+        """Switch a Class=Light fixture on or off (BlockLight cMetaOriginalState=1 | cMetaOn=2, meta 3).
+        Builder.put leaves meta 0 (switched off); vanilla lights ~36% of a POI's lamps and never leaves all off.
+        Accepts any cell of a multi-block light and applies the state to its parent cell."""
+        assert self.inb(x, y, z), (x, y, z)
+        x, y, z = self.reserved.get((x, y, z), (x, y, z))
+        name = self.name(x, y, z)
+        if self.game.props(name).get("Class") != "Light":
+            raise ValueError(f"{name} at {(x, y, z)} is not a Class=Light block")
+        if on:
+            self.blocks[z, y, x] |= np.uint32(3 << 22)
+        else:
+            self.blocks[z, y, x] &= np.uint32(~(3 << 22) & 0xFFFFFFFF)
+
     def _canvas_tail(self, base):
         out = bytearray(struct.pack("<h", len(self.canvases)))
         signs = {}

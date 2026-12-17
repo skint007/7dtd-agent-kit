@@ -179,6 +179,38 @@ def test_detail_reads_the_parts_of_a_building(kit, tmp_path):
     assert done["plain_cube_pct"] < plain["plain_cube_pct"] - 20 and done["distinct_shapes"] >= 10
 
 
+def test_gable_roof_inside_tex_paints_inward_end_faces(kit):
+    cfg, Builder, paint, d, s = kit
+    from prefab_builder import FACES
+    b = _box(Builder, paint)
+    d.gable_roof(b, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes",
+                 tex=paint(66), ends_tex=paint(25), inside_tex=paint(51))
+    # west gable end is x=1 (inward=east), east gable end is x=12 (inward=west)
+    def world_face_paint(x, y, z, world_side):
+        rot = b.rot(x, y, z)
+        tex = int(b.textures[z, y, x])
+        # turn_paint(..., 0, rot) undoes block rotation so each slot matches world FACES
+        unturned = d.turn_paint(tex, 0, rot) if rot < 4 else tex
+        return (unturned >> (8 * FACES.index(world_side))) & 0xFF
+    # check a cube inside the west & east gable ends and a sloped wedge on each end
+    assert world_face_paint(1, 6, 5, "east") == 51 and world_face_paint(1, 6, 5, "west") == 25
+    assert world_face_paint(12, 6, 5, "west") == 51 and world_face_paint(12, 6, 5, "east") == 25
+    assert world_face_paint(1, 6, 1, "east") == 51 and world_face_paint(1, 6, 1, "west") == 25
+    assert world_face_paint(12, 6, 1, "west") == 51 and world_face_paint(12, 6, 1, "east") == 25
+    # non-uniform ends_tex keeps unrelated slots intact, and explicit 0 on inward is preserved
+    b2 = _box(Builder, paint)
+    d.gable_roof(b2, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes",
+                 tex=paint(66), ends_tex=paint(25, east=12, west=24), inside_tex=paint(51, east=0))
+    # on west gable end (x=1, inward=east), south-slope wedge (z=1) has rot=2:
+    # local slot for world east is west (slot 3 -> 0); local slot for world west is east (slot 5 -> kept as 12!)
+    assert b2.rot(1, 6, 1) == 2
+    assert (int(b2.textures[1, 6, 1]) >> (8 * FACES.index("west"))) & 0xFF == 0
+    assert (int(b2.textures[1, 6, 1]) >> (8 * FACES.index("east"))) & 0xFF == 12
+    # on east gable end (x=12, inward=west), world west gets 51 and untouched east stays 12 on rot=0 cube
+    assert (int(b2.textures[5, 6, 12]) >> (8 * FACES.index("west"))) & 0xFF == 51
+    assert (int(b2.textures[5, 6, 12]) >> (8 * FACES.index("east"))) & 0xFF == 12
+
+
 def test_indoors_survives_a_doorway_but_not_an_open_front(kit, tmp_path):
     cfg, Builder, paint, d, s = kit
     from sdtdkit.poi import catalog
