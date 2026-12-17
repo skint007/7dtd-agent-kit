@@ -9,6 +9,41 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.0 (2026-12-16)
+
+- New `poi design` checks from player walkthroughs (counters, lighting, appliances, props, doors, roofs):
+  - `lights-unlit`: flags POIs whose `Class=Light` lamps are all (or nearly all) switched off (0 of 487 vanilla quest
+    POIs; median 36% lit). `Builder.light_on(x, y, z)` sets `BlockLight` meta 3 (`cMetaOriginalState | cMetaOn`),
+    since `Builder.put` writes meta 0 (switched off).
+  - `hollow-counter-open` and `missing-corner-cabinet`: flags `cntCounterHollowCabinet*` / `counterHollowCabinet*`
+    without `sinkKitchen`, `counterMountedSink*` or `cntgasRange*` above their top cutout (0.6% in vanilla), and empty
+    inside corners between perpendicular cabinet runs (0.2% in vanilla).
+  - `prop-on-floor` upgraded: `poi facing` now distinguishes the walked floor from counters, cabinets and tables, so
+    `fronts.json`'s `off_floor` table (and `furnish.face` / `back_to`) catches countertop sinks, gas hobs
+    (`cntgasRange*`), soda fountains, coffee makers, microwaves, chemical piles, cash registers, monitors, laptops,
+    `radioHam`, control panel tops and wall horn speakers (`loudspeaker` / `speaker`) set on the floor.
+  - `prop-floating`: `fronts.json` now records `needs_support` (props vanilla rests on a surface in 99%+ of
+    placements); flags resting props over empty air — standing lanterns (`lanternDecorLight*`, `lanternOld_01`),
+    control panel tops and shelf items — while allowing hanging (`lanternOld_04`) and wall (`lanternOld_02/03`)
+    lanterns. `furnish.face` / `back_to` refuse floating placements.
+  - `device-facing-away`, `desk-facing-wall` and sideways microwaves in `prop-facing-wall`: catches monitors, laptops,
+    radios, cash registers, microwaves and control panels facing away from their desk's open side (99.7% aligned in
+    vanilla) or the chair beside them, microwaves turned 90° sideways against a wall (they face east at rotation 0),
+    and desks with their sitting side pushed into a wall.
+  - `umbrella-without-table`: flags `umbrellaTable*` over air, terrain or a plain floor cube without a table
+    underneath (`furnish.face` / `back_to` refuse it too).
+  - `exterior-door-no-steps`: flags ground-level exterior doors opening onto a 1-2 block drop outside with no steps or
+    porch (0.2% in vanilla).
+  - `weak-gated-door`: flags switch- or key-rack-gated doors of <= 100 HP (glass, screen, sliding or closet leaves)
+    that break in one or two hits (2.5% in vanilla).
+  - `live-workstation`: flags live heat-generating player workstations/collectors (`cntApiary`, `dewCollector`,
+    `workbench`, `chemistryStation`, `forge`, `cementMixer`, `campfire`; 0 of 1,105 vanilla POIs) that attract
+    screamers.
+- `details.gable_roof` takes an optional `inside_tex=` paint word to paint the inward face of both gable-end walls
+  with interior drywall so exterior siding doesn't show as slivers inside an attic or loft.
+- Skill references (`poi-furnishing.md`, `poi-flow.md`, `poi-design.md`) updated with all of the above. Run
+  `7dtd-kit install-skill <agent>` after updating.
+
 ## 0.13.0 (2026-12-15)
 
 - POI outsides are themed instead of grey concrete. `7dtd-kit poi schemes <theme>` (MCP `poi_schemes`) lists how

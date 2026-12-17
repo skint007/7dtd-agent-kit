@@ -1,8 +1,10 @@
 """Design checks for a POI: the things a player notices that a load check never will.
 
 The checks combine measurements of vanilla POIs with problems players spotted during walkthroughs.
-  - furniture: chairs beside desks instead of at them, wall furniture (file cabinets, single shelves, fridges,
-    cupboards) standing in the open with nothing behind it
+  - furniture: chairs beside desks instead of at them, desks with their open side into a wall, wall furniture (file
+    cabinets, single shelves, fridges, cupboards) standing in the open with nothing behind it, countertop/desk
+    devices facing away from their desk or chair, resting props floating over empty air
+  - lighting & stations: lamps left switched off (meta 0), live heat-generating player workstations/collectors
   - pacing: quiet rooms, encounter sizes and stash guards by tier
   - stairs: blocked approaches, missing landings, flights whose top step runs into a block face, flights whose bottom step
     hangs in the air, hollow stair shapes sitting on full cubes (a triangular notch shows on the side)
@@ -240,14 +242,24 @@ def _furniture(g: _Grid) -> tuple[dict, list]:
     np = g.np
     findings, stats = [], {}
     # desks: the cells each desk covers, and its user side (+z of the desk at rotation 0, turned)
-    desks = {}
+    desks, desk_wall = {}, []
     for z, y, x in np.argwhere(g.type != 0):
         n = g.name_id(int(g.type[z, y, x]))
-        if DESK.match(n):
+        if DESK.match(n) and (int(x), int(y), int(z)) not in g.parent:
             r = int(g.rot[z, y, x]) % 4
             cells = [(int(x), int(y), int(z))] + [c for c, par in g.parent.items() if par == (int(x), int(y), int(z))]
             user = {0: (0, 1), 1: (1, 0), 2: (0, -1), 3: (-1, 0)}[r]
             desks[(int(x), int(y), int(z))] = (cells, user)
+            if (int(g.rot[z, y, x]) < 4
+                    and all(g.solid(cx + user[0], cy, cz + user[1]) for cx, cy, cz in cells)
+                    and not all(g.solid(cx - user[0], cy, cz - user[1]) for cx, cy, cz in cells)):
+                desk_wall.append((int(x), int(y), int(z)))
+    stats["desks_facing_wall"] = len(desk_wall)
+    if desk_wall:
+        findings.append(dict(check="desk-facing-wall", severity="warn", cells=desk_wall[:20],
+                             message=f"{len(desk_wall)} desks have their open (sitting) side jammed against a solid wall "
+                                     "(vanilla: 0.4%). Turn the desk so its open side faces the room and chair "
+                                     "(furnish.desk or fronts.rot_facing)."))
     at, beside = 0, []
     for z, y, x in np.argwhere(g.type != 0):
         n = g.name_id(int(g.type[z, y, x]))
@@ -422,15 +434,28 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
     return dict(exposed_toilets=len(exposed), stall_gaps=len(gaps), stall_cube_dividers=len(cubes)), findings
 
 
+USER_DEVICES = re.compile(r"^(decoComputerMonitor|decoLaptop|radioHam|cntCashRegister|cntMicrowave|controlPanel)")
+# Props excluded from prop-on-floor / prop-floating because vanilla routinely puts them at floor level in crawlspaces,
+# windows, fences or as wall-mounted fixtures whose cell happens to sit above a sink/floor in vanilla.
+FLOOR_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|cobweb|spiderWeb|breakerBox|recessedLight|"
+                          r"lightCeiling|lightPanelLED|lightSconce|lightWall|lightPorch|lightIndustrial|ceilingLight|"
+                          r"fluorescentLight|trackLight|sign|picture|painting|poster|calendar|wallClock|wallMirror|"
+                          r"commercialDistributionBox|pipeSmall|duct|airCondition|trapWindow|plant\w*Potted|spotlight|"
+                          r"motion[Ss]ensor)")
+FLOAT_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|bathroomStall|cntQuestRandomLootHelper|"
+                          r"cntMedicineCabinet|wallMount)")
+
+
 def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     """Props turned the wrong way, judged by each prop's own front (fronts.json): wall props (toilets, sinks, TVs,
-    cabinets, hangings) with their front against a wall and their back to the room, and seats beside a table that
-    face another way."""
+    cabinets, hangings) with their front against a wall and their back to the room, countertop/desk devices facing
+    away from their desk or chair, resting props floating over air, and seats beside a table that face another way."""
     import fronts
     import furnish
-    from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
+    from .facing import NOT_FLOOR, NOT_SEAT, SEAT, SIDES, STEP, TABLE
     toilets, stall_doors, low_medicine, blocked_fridges = {}, {}, [], []
-    soil, beds, chairs, theater = [], [], {}, {}
+    soil, beds, chairs, seat_cells, theater = [], [], {}, set(), {}
+    devices, floating = [], []
     np = g.np
     backwards, away, wall_props, seats, on_floor, closets, in_open = [], [], 0, 0, [], 0, []
 
@@ -446,14 +471,22 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             soil.append((x, y, z))
         if g.traits(n)["kind"] != "model" and not CHAIR.match(n):     # woodChair1 and co. are block shapes
             continue
+        if (x, y, z) not in g.parent and y > 0 and r < 4 and fronts.needs_support(n) and not FLOAT_EXEMPT.match(n):
+            tr = g.traits(n)
+            if not (tr["door"] or tr["stair"] or tr["ladder"] or DEBRIS.match(n) or WALL_DECOR.match(n)):
+                bottom = [c for c in [(x, y, z), *view.children_of.get((x, y, z), ())] if c[1] == y]
+                if all(g.traits(g.name(cx, y - 1, cz))["kind"] == "air" for cx, _, cz in bottom):
+                    floating.append((x, y, z, n))
         if n.startswith("cntModularCloset"):               # the inside of a reach-in closet: walls or more of it round it
             closets += 1
             if sum(1 for dx, dz in STEP.values() if g.solid(x + dx, y, z + dz)
                    or g.name(x + dx, y, z + dz).startswith("cntModularCloset")) < 3:
                 in_open.append((x, y, z))
         # the floor, not a counter top or a ledge along a wall: someone could stand beside it, level with it, and
-        # nowhere beside it is the floor a step lower
-        if ((n.startswith(furnish.MEDICINE) or fronts.off_floor(n)) and g.solid(x, y - 1, z)
+        # nowhere beside it is the floor a step lower (and the block underneath isn't itself a counter/cabinet/table)
+        under_n = g.name(x, y - 1, z)
+        if (r < 4 and (n.startswith(furnish.MEDICINE) or fronts.off_floor(n) and not FLOOR_EXEMPT.match(n))
+                and g.solid(x, y - 1, z) and not NOT_FLOOR.search(under_n)
                 and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())
                 and not any(stand(x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
             if n.startswith(furnish.MEDICINE):
@@ -464,6 +497,8 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             continue
         if n == "bathroomStallDoor":
             stall_doors[x, y, z] = r
+        if SEAT.search(n) and not NOT_SEAT.search(n) and not KNOCKED.search(n):
+            seat_cells.add((x, y, z))
         v = fronts.info(n)
         f = fronts.facing_at(n, r) if v else None
         if not f:
@@ -489,16 +524,40 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                 if tables[0] != f:
                     away.append((x, y, z, n))
             continue
-        if v["basis"] != "wall" or (v.get("hug") or 0) < 0.9 or v.get("share", 0) < 0.9 or v.get("n", 0) < 20:
-            continue                  # vanilla doesn't set it one way against a wall: nothing to judge by
+        if USER_DEVICES.match(n):
+            devices.append((x, y, z, n, f))
         fx, fz = STEP[f]
         front_wall, back_wall = g.solid(x + fx, y, z + fz), g.solid(x - fx, y, z - fz)
+        if USER_DEVICES.match(n) and front_wall and not back_wall:
+            wall_props += 1
+            backwards.append((x, y, z, n))
+            continue
+        if v["basis"] != "wall" or (v.get("hug") or 0) < 0.9 or v.get("share", 0) < 0.9 or v.get("n", 0) < 20:
+            continue                  # vanilla doesn't set it one way against a wall: nothing to judge by
         if front_wall or back_wall:
             wall_props += 1
             if front_wall and not back_wall:
                 backwards.append((x, y, z, n))
+        elif n.startswith("cntMicrowave") and (g.solid(x + fz, y, z - fx) or g.solid(x - fz, y, z + fx)):
+            # microwaves face east at rotation 0, so a north-assuming table turns them 90 deg sideways into the wall
+            wall_props += 1
+            backwards.append((x, y, z, n))
+    dev_away = []
+    for x, y, z, n, f in devices:
+        uc = g.parent.get((x, y - 1, z), (x, y - 1, z))
+        un = g.name(*uc)
+        if DESK.match(un):
+            dr = int(g.rot[uc[2], uc[1], uc[0]])
+            df = fronts.facing_at(un, dr) if dr < 4 else None
+            if df and f != df:
+                dev_away.append((x, y, z, n))
+        else:
+            near_seats = [s for s, (dx, dz) in STEP.items() if (x + dx, y - 1, z + dz) in seat_cells]
+            if len(near_seats) == 1 and f != near_seats[0]:
+                dev_away.append((x, y, z, n))
     stats = {"wall_props": wall_props, "wall_props_backwards": len(backwards), "seats_at_tables": seats,
-             "seats_facing_away": len(away), "hung_props_on_floor": len(on_floor), "modular_closets": closets,
+             "seats_facing_away": len(away), "hung_props_on_floor": len(on_floor), "floating_props": len(floating),
+             "devices_facing_away": len(dev_away), "modular_closets": closets,
              "modular_closets_in_the_open": len(in_open)}
     bathroom_stats, findings = _bathrooms(g, toilets, stall_doors)
     stats.update(bathroom_stats, medicine_on_floor=len(low_medicine), blocked_fridges=len(blocked_fridges))
@@ -562,16 +621,35 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                                      "; ".join(f"{n} (on the floor in {v['floor']} of {v['n']} vanilla placements"
                                                f"{' of its model' if v.get('pooled') else ''}, usually "
                                                f"{v['usual']})" for n, v in list(usual.items())[:6]) +
-                                     ". A modular closet's garment bag hangs from its rail and sinks through the floor "
-                                     "when the block is set on it. Put each one where vanilla does; furnish.face and "
+                                     ". Countertop appliances (sinks, gas hobs, soda fountains, coffee makers, "
+                                     "microwaves, cash registers, chem piles) belong on counters, horn speakers on walls "
+                                     "and modular closets one cell up. Put each one where vanilla does; furnish.face and "
                                      "furnish.back_to refuse the floor for these (fronts.off_floor).",
                              cells=[c[:3] for c in on_floor[:20]], blocks=sorted(usual)))
+    if floating:
+        names = sorted({c[3] for c in floating})
+        findings.append(dict(check="prop-floating", severity="warn",
+                             message=f"{len(floating)} resting props float over empty air ({', '.join(names[:8])}"
+                                     f"{', ...' if len(names) > 8 else ''}): vanilla rests these on a floor, counter, "
+                                     "table, base or shelf in 99%+ of placements. Set them on a surface, or swap "
+                                     "standing lanterns (lanternDecorLight*, lanternOld_01) for hanging (lanternOld_04) "
+                                     "or wall-mounted (lanternOld_02/03) fixtures.",
+                             cells=[c[:3] for c in floating[:20]], blocks=names))
+    if dev_away:
+        names = sorted({c[3] for c in dev_away})
+        findings.append(dict(check="device-facing-away", severity="warn",
+                             message=f"{len(dev_away)} monitors, laptops, radios, cash registers, microwaves or control "
+                                     f"panels face away from the desk's open side or the chair beside them ({', '.join(names[:8])}): "
+                                     "vanilla faces 99.7% of desk-top devices toward the desk's open side. Microwaves "
+                                     "face east at rotation 0: place with furnish.face.",
+                             cells=[c[:3] for c in dev_away[:20]], blocks=names))
     if backwards:
         findings.append(dict(check="prop-facing-wall", severity="warn",
-                             message=f"{len(backwards)} of {wall_props} wall props face the wall with their back to the room. "
-                                     "Props don't share a front (toilets, ATMs, wall clocks face south at rotation 0, most "
-                                     "others north): place them with furnish.back_to / fronts.rot_back_to, and check one "
-                                     "with `7dtd-kit poi facing <block> --render x.png`.",
+                             message=f"{len(backwards)} of {wall_props} wall props face into or sideways against the wall. "
+                                     "Props don't share a front (toilets, ATMs, wall clocks face south at "
+                                     "rotation 0, microwaves face east, most others north): place them with "
+                                     "furnish.back_to / fronts.rot_back_to, and check one with "
+                                     "`7dtd-kit poi facing <block> --render x.png`.",
                              cells=[c[:3] for c in backwards[:20]], blocks=sorted({c[3] for c in backwards})))
     if away and len(away) > max(2, 0.2 * seats):
         findings.append(dict(check="seat-facing-away", severity="warn",
@@ -1617,6 +1695,75 @@ def _room_sizes(rooms: list) -> dict:
     return dict(rooms=len(big), distinct=len(dims), size=size, share=round(share, 1), over=share > SAME_ROOM_MAX_PCT)
 
 
+NOT_LAMP = ("decoComputer", "decoLaptop", "tv", "cntWoodBurningStove", "burningBarrel", "decoPumpkin")
+LIVE_WORKSTATION_CLASSES = {"Collector", "Workstation", "Campfire", "Forge"}
+
+
+def _lights(g: _Grid) -> tuple[dict, list]:
+    """Lamps switched off: BlockLight uses meta bit 2 (cMetaOn; meta 3 = original on + on). Builder.put writes
+    meta 0 (off), so scripted POIs leave every lamp unlit unless Builder.light_on is called. Vanilla lights a
+    median 36% of lamps and never leaves a POI with lamps completely unlit (0 of 483 quest POIs)."""
+    np = g.np
+    total = lit = 0
+    off_cells = []
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        if (x, y, z) in g.parent:
+            continue
+        n = g.name_id(int(g.type[z, y, x]))
+        if n.startswith(NOT_LAMP) or g.gd.props(n).get("Class") != "Light":
+            continue
+        total += 1
+        if (int(g.raw[z, y, x]) >> 22) & 2:
+            lit += 1
+        else:
+            off_cells.append((x, y, z))
+    pct = round(100 * lit / total, 1) if total else 0.0
+    findings = []
+    if total and (lit == 0 or total >= 5 and pct < 7.0):
+        findings.append(dict(check="lights-unlit", severity="warn", cells=off_cells[:20],
+                             message=f"{lit} of {total} lamps are switched on ({pct}%). Builder.put writes meta 0 "
+                                     "(switched off); vanilla lights a median 36% of a POI's lamps (p10 16%, and 0 of "
+                                     "483 quest POIs have none lit). Call b.light_on(x, y, z) on the lamps that should "
+                                     "be lit (at least one in key rooms and along the route)."))
+    return dict(lights=total, lights_on=lit, lights_on_pct=pct), findings
+
+
+def _workstations(g: _Grid) -> tuple[dict, list]:
+    """Live heat-generating player workstations/collectors (cntApiary, dewCollector, workbench, chemistryStation,
+    forge, cementMixer, campfire): vanilla never places them in POIs (0 of 1,105) because they generate heatmap
+    (attracting screamers) and hand out working crafting stations. Use busted/collapsed variants or custom lootable
+    blocks without HeatMapStrength."""
+    np = g.np
+    live = []
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        if (x, y, z) in g.parent:
+            continue
+        n = g.name_id(int(g.type[z, y, x]))
+        if n == "tableSaw" or n.startswith("cntCollapsed"):
+            continue
+        p = g.gd.props(n)
+        if p.get("Class") not in LIVE_WORKSTATION_CLASSES:
+            continue
+        try:
+            heat = float(p.get("HeatMapStrength") or 0)
+        except ValueError:
+            heat = 0.0
+        if heat > 0:
+            live.append((x, y, z, n))
+    findings = []
+    if live:
+        names = sorted({c[3] for c in live})
+        findings.append(dict(check="live-workstation", severity="warn", cells=[c[:3] for c in live[:20]], blocks=names,
+                             message=f"{len(live)} live heat-generating workstations or collectors ({', '.join(names[:6])}): "
+                                     "vanilla never places functional player stations in POIs (0 of 1,105) because they "
+                                     "generate heatmap that attracts screamers. Use busted/collapsed variants "
+                                     "(cntWorkbenchBustedRandomLootHelper, cntChemistryStationBustedRandomLootHelper, "
+                                     "cntCollapsed*) or a lootable prop without HeatMapStrength."))
+    return {"live_workstations": len(live)}, findings
+
+
 def measure(cfg: Config, base: Path) -> dict:
     g = _Grid(cfg, base)
     f_stats, f_find = _furniture(g)
@@ -1626,7 +1773,12 @@ def measure(cfg: Config, base: Path) -> dict:
     p_stats, p_find = _paint_columns(g)
     o_stats, o_find = _facing(g, view)
     w_stats, w_find = _built_wrong(g, view)
+    l_stats, l_find = _lights(g)
+    ws_stats, ws_find = _workstations(g)
     k_stats, k_find = _window_frames(g)
+    k_stats.update(l_stats)
+    k_stats.update(ws_stats)
+    k_find += l_find + ws_find
     margins = _window_margins(g)
     k_stats.update(window_side_edges=margins["edges"], window_edges_at_doors=len(margins["door"]),
                    window_edges_at_corners=len(margins["corner"]))
@@ -1643,7 +1795,8 @@ def measure(cfg: Config, base: Path) -> dict:
     for check in (layout.windows_and_doors(g), layout.fences(g), layout.doors_walked_round(g),
                   layout.cramped_rooms(g, d["rooms"], d.pop("_levels")), layout.doors_and_their_ways(g),
                   layout.on_flat_plates(g),
-                  layout.bathrooms_without_floor(g), layout.window_glazing(g)):
+                  layout.bathrooms_without_floor(g), layout.window_glazing(g),
+                  layout.counters_and_umbrellas(g), layout.exterior_steps(g)):
         k_stats.update(check[0])
         k_find += check[1]
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
@@ -1891,6 +2044,10 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
     g_stats, g_find, gates = _gates(g, _trigger_records(g))
     s.update(g_stats)
     findings += g_find
+    from . import layout
+    wg_stats, wg_find = layout.weak_gated_doors(g, gates)
+    s.update(wg_stats)
+    findings += wg_find
     loot = _loot_room(g, gates)
     if loot:
         theme = " ".join([props.get("Tags", ""), props.get("ThemeTags", ""), base.name])

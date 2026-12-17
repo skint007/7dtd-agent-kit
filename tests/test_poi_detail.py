@@ -179,6 +179,26 @@ def test_detail_reads_the_parts_of_a_building(kit, tmp_path):
     assert done["plain_cube_pct"] < plain["plain_cube_pct"] - 20 and done["distinct_shapes"] >= 10
 
 
+def test_gable_roof_inside_tex_paints_inward_end_faces(kit):
+    cfg, Builder, paint, d, s = kit
+    from prefab_builder import FACES
+    b = _box(Builder, paint)
+    d.gable_roof(b, 0, 13, 0, 11, 6, ridge="x", ends="woodShapes",
+                 tex=paint(66), ends_tex=paint(25), inside_tex=paint(51))
+    # west gable end is x=1 (inward=east), east gable end is x=12 (inward=west)
+    def world_face_paint(x, y, z, world_side):
+        rot = b.rot(x, y, z)
+        tex = int(b.textures[z, y, x])
+        # turn_paint(..., 0, rot) undoes block rotation so each slot matches world FACES
+        unturned = d.turn_paint(tex, 0, rot) if rot < 4 else tex
+        return (unturned >> (8 * FACES.index(world_side))) & 0xFF
+    # check a cube inside the west & east gable ends and a sloped wedge on each end
+    assert world_face_paint(1, 6, 5, "east") == 51 and world_face_paint(1, 6, 5, "west") == 25
+    assert world_face_paint(12, 6, 5, "west") == 51 and world_face_paint(12, 6, 5, "east") == 25
+    assert world_face_paint(1, 6, 1, "east") == 51 and world_face_paint(1, 6, 1, "west") == 25
+    assert world_face_paint(12, 6, 1, "west") == 51 and world_face_paint(12, 6, 1, "east") == 25
+
+
 def test_indoors_survives_a_doorway_but_not_an_open_front(kit, tmp_path):
     cfg, Builder, paint, d, s = kit
     from sdtdkit.poi import catalog

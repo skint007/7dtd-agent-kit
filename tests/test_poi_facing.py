@@ -24,9 +24,26 @@ import fronts  # noqa: E402
     ("pictureSmallRandomHelper", "north"),
     ("sinkKitchen", "north"),
     ("keyRackWood01", "north"),
+    ("cntMicrowaveRandomLootHelper", "east"),   # TowardsPlacer90: faces east at rotation 0
+    ("radioHam", "north"),                      # vanilla wall evidence overrules Place=TowardsPlacer
 ])
 def test_known_fronts(name, front):
     assert fronts.front(name) == front
+
+
+def test_off_floor_and_needs_support():
+    for name in ("sinkKitchen", "counterMountedSinkCommercial", "cntgasRangeBlack", "cntgasRangeGrey",
+                 "cntSodaFountain", "cntCoffeeMaker", "cntMicrowaveRandomLootHelper", "cntChemPileSmall",
+                 "cntCashRegisterRandomLootHelper", "decoLaptop", "radioHam", "loudspeaker", "speaker",
+                 "controlPanelTop01", "umbrellaTableUpWhite"):
+        assert fronts.off_floor(name), f"{name} should be off_floor"
+    for name in ("pedestalSink", "utilitySink", "cntToilet03", "cntFridgeStainlessSteel",
+                 "controlPanelBase01", "lanternOld_01", "lanternDecorLightRandomHelper"):
+        assert fronts.off_floor(name) is None, f"{name} is a floor/surface prop, not off_floor"
+    for name in ("lanternDecorLightRandomHelper", "lanternOld_01", "controlPanelTop01", "decoLaptop", "cntCoffeeMaker"):
+        assert fronts.needs_support(name), f"{name} should need support below"
+    for name in ("lanternOld_02", "lanternOld_03", "lanternOld_04", "loudspeaker"):
+        assert not fronts.needs_support(name), f"{name} mounts on walls/ceilings, not resting below"
 
 
 @pytest.mark.parametrize("name,front", [

@@ -10,6 +10,8 @@
   - single doors set side by side where a double door belongs, props in front of or hung on a door, blocks
     floating over a plate laid flat as a mat, bathrooms with no floor left, window openings mixing glass cubes
     and framed panes
+  - hollow-top counters without a sink or gas range above them, empty inside corners between perpendicular cabinet
+    runs, table umbrellas without a table, exterior doors without steps, paper-thin locked or switch-gated doors
 
 Each `_check(g, ...)` takes design._Grid and returns (stats, findings).
 """
@@ -1498,3 +1500,141 @@ def window_glazing(g) -> tuple[dict, list]:
                                      "flat sheets with no frame or mullion, not a shop window. Use framed panes (window01 "
                                      "and its broken and boarded forms) and trim the openings (details.trim_windows)."))
     return {"glass_cube_window_cells": len(walled), "windows_mixed_glazing": len(mixed)}, findings
+
+
+# ---- third walk: hollow counters, missing corner cabinets, umbrellas, exterior steps, weak gated doors -------------
+
+HOLLOW_COUNTER = re.compile(r"^(cnt)?[Cc]ounterHollowCabinet")
+COUNTER_TOP_FIT = ("sinkKitchen", "counterMountedSink", "cntgasRange")
+CABINET_RUN = ("cntCabinetBottom", "cntCabinetOldBottom", "cntCounterHollowCabinet", "counterHollowCabinet",
+               "cntCabinetGraniteSinkHoleRound", "cntCabinetOldCNRRoundFiller")
+EXT_STEP_SKIP = re.compile(r"atch|portaPotty|Cabinet|cellarDoor|Diagonal|[sS]hutter|rollUp|garage|Gate|elevator|trap", re.I)
+WEAK_GATE_HP = 100
+
+
+def counters_and_umbrellas(g) -> tuple[dict, list]:
+    """Hollow-top counters without a sink or gas range above them; empty inside corners between perpendicular cabinet
+    runs; table umbrellas placed without a table underneath."""
+    np = g.np
+    hollow_open, cabinets, bad_umbrellas = [], set(), []
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name_id(int(g.type[z, y, x]))
+        if (x, y, z) in g.parent:
+            continue
+        if HOLLOW_COUNTER.match(n):
+            above = g.name(x, y + 1, z)
+            if not above.startswith(COUNTER_TOP_FIT):
+                hollow_open.append((x, y, z))
+        if n.startswith(CABINET_RUN):
+            cabinets.add((x, y, z))
+        if n.startswith("umbrellaTable"):
+            under = g.name(x, y - 1, z)
+            if not under or under == "air" or under.startswith("terr") or under.endswith(":cube"):
+                bad_umbrellas.append((x, y, z))
+    missing_corners = set()
+    for cx, cy, cz in cabinets:
+        for dx in (1, -1):
+            kx, kz = cx + dx, cz
+            if (kx, cy, kz) in cabinets or not g.inb(kx, cy, kz) or g.name(kx, cy, kz) not in ("", "air"):
+                continue
+            if not g.solid(kx, cy - 1, kz):
+                continue
+            for dz in (1, -1):
+                if ((kx, cy, kz + dz) in cabinets
+                        and g.solid(kx + dx, cy, kz) and (kx + dx, cy, kz) not in cabinets
+                        and g.solid(kx, cy, kz - dz) and (kx, cy, kz - dz) not in cabinets):
+                    missing_corners.add((kx, cy, kz))
+    findings = []
+    if hollow_open:
+        findings.append(dict(check="hollow-counter-open", severity="warn", cells=sorted(hollow_open)[:20],
+                             message=f"{len(hollow_open)} hollow-top counter cabinets (cntCounterHollowCabinet* / "
+                                     "counterHollowCabinet*) have no sink or gas range above them: their mesh has a "
+                                     "rectangular cutout in the top (vanilla covers 99.5% of them with sinkKitchen or "
+                                     "cntgasRange*). Use solid counters (cntCabinetBottom* / cntCabinetOldBottom*) "
+                                     "anywhere without a drop-in sink or hob."))
+    if missing_corners:
+        findings.append(dict(check="missing-corner-cabinet", severity="warn", cells=sorted(missing_corners)[:20],
+                             message=f"{len(missing_corners)} inside room corners between perpendicular cabinet runs "
+                                     "are left empty (vanilla: 0 across all POIs). Fill the corner with a cabinet "
+                                     "(cntCabinetBottomFiller / cntCabinetOldBottom) so the counter wraps cleanly."))
+    if bad_umbrellas:
+        findings.append(dict(check="umbrella-without-table", severity="warn", cells=sorted(bad_umbrellas)[:20],
+                             message=f"{len(bad_umbrellas)} table umbrellas (umbrellaTable*) stand over air, terrain "
+                                     "or a plain floor cube without a table underneath (vanilla: 96%+ sit on "
+                                     "decoTableRound, decoPicnicTable or a table pillar). Set each on a table."))
+    return dict(hollow_counters_open=len(hollow_open), missing_corner_cabinets=len(missing_corners),
+                umbrellas_without_table=len(bad_umbrellas)), findings
+
+
+def exterior_steps(g) -> tuple[dict, list]:
+    """Ground-level exterior doors that open onto a 1-2 block drop outside with no steps, porch or ramp."""
+    np = g.np
+    out = g.outside()
+    no_steps = []
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        if (x, y, z) in g.parent:
+            continue
+        n = g.name_id(int(g.type[z, y, x]))
+        r = int(g.rot[z, y, x])
+        if (r >= 4 or n.startswith("cnt") or EXT_STEP_SKIP.search(n)
+                or g.traits(n)["kind"] != "model" or g.gd.props(n).get("BlockTag") != "Door"):
+            continue
+        normal = (0, 1) if r % 2 == 0 else (1, 0)
+        sides = [(x + normal[0], y, z + normal[1]), (x - normal[0], y, z - normal[1])]
+        if not all(g.inb(*s) for s in sides):
+            continue
+        out_sides = [s for s in sides if out[s[2], s[1], s[0]]]
+        in_sides = [s for s in sides if not out[s[2], s[1], s[0]] and g.inside[s[2], s[1], s[0]]]
+        if len(out_sides) != 1 or len(in_sides) != 1 or not g.solid(in_sides[0][0], y - 1, in_sides[0][2]):
+            continue
+        ox, oy, oz = out_sides[0]
+        if not (g.passable(ox, oy, oz, doors=False) and g.passable(ox, oy - 1, oz, doors=False)
+                and not g.solid(ox, oy - 1, oz)):
+            continue
+        drop = 0
+        while oy - 1 - drop >= 0 and g.passable(ox, oy - 1 - drop, oz, doors=False) and not g.solid(ox, oy - 1 - drop, oz):
+            drop += 1
+        if 1 <= drop <= 2 and oy - 1 - drop >= 0 and g.solid(ox, oy - 1 - drop, oz):
+            no_steps.append((x, y, z))
+    findings = []
+    if no_steps:
+        findings.append(dict(check="exterior-door-no-steps", severity="warn", cells=sorted(no_steps)[:20],
+                             message=f"{len(no_steps)} exterior doors open onto a 1-2 block drop outside with no "
+                                     "steps or porch (vanilla: 99.9% of exterior doors are flush with ground or steps): "
+                                     "a player has to jump up into the doorway. Add steps, a ramp or a landing outside."))
+    return {"exterior_doors_without_steps": len(no_steps)}, findings
+
+
+def weak_gated_doors(g, gates: dict) -> tuple[dict, list]:
+    """Key-rack / switch-gated doors made of paper-thin wood/glass/closet leaves (<= 100 HP) that break in one or
+    two hits, defeating the key rack or switch."""
+    np = g.np
+    weak = []
+    for x, y, z in sorted(gates):
+        if not g.inb(x, y, z) or (x, y, z) in g.parent:
+            continue
+        n = g.name(x, y, z)
+        p = g.gd.props(n)
+        if p.get("BlockTag") != "Door" or n.startswith("cnt") or g.traits(n)["kind"] != "model":
+            continue
+        if re.search(r"atch|portaPotty|tallCabinet|bathroomStall", n, re.I):
+            continue
+        try:
+            hp = int(p.get("MaxDamage") or 0)
+        except ValueError:
+            continue
+        if hp <= WEAK_GATE_HP:
+            weak.append((x, y, z, n, hp))
+    findings = []
+    if weak:
+        blocks = sorted({f"{n} ({hp} HP)" for *_, n, hp in weak})
+        findings.append(dict(check="weak-gated-door", severity="warn", cells=[c[:3] for c in sorted(weak)[:20]],
+                             blocks=blocks,
+                             message=f"{len(weak)} switch- or key-rack-gated doors break in one or two hits "
+                                     f"({', '.join(blocks[:6])}): a player can punch straight through instead of "
+                                     "finding the key rack or switch (vanilla uses <=100 HP leaves on only 2% of gated "
+                                     "doors). Use a sturdy door (commercialDoor* 1000 HP, commercialBulletproofGlassDoor "
+                                     "3250 HP, or ironDoor* 5000 HP)."))
+    return {"weak_gated_doors": len(weak)}, findings

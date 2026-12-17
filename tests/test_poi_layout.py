@@ -346,10 +346,11 @@ def test_review_round_three_cases(kit, tmp_path):
     b.clear(7, 1, 8, 7, 2, 8)
     b.put(7, 3, 9, "signExitLight", 0)
     assert "exit-sign-off-doorway" not in _checks(cfg, b, tmp_path, "light")
-    # a sink may go under a shop window
+    # a kitchen sink on a counter may go under a shop window
     b = _room(Builder, paint)
-    b.put(5, 1, 0, "glassBusinessBlock", 0)
-    f.back_to(b, 5, 1, 1, "sinkKitchen", "south")
+    b.put(6, 1, 1, "cntCounterHollowCabinet", 0)
+    b.put(6, 2, 0, "glassBusinessBlock", 0)
+    f.back_to(b, 6, 2, 1, "sinkKitchen", "south")
 
 
 def test_review_round_four_cases(kit, tmp_path):
@@ -1501,3 +1502,148 @@ def test_issue_53_floor_marks_and_plate_roofs(kit, tmp_path):
     b.inside[1:9, 0, 1:19] = True
     b.fill(1, 1, 1, 18, 1, 1, "woodShapes:plate", up)
     assert len(design._rooms_and_dressing(_grid(cfg, b, tmp_path, "cladding"))["rooms"]) == 1
+
+
+def test_counters_umbrellas_steps_and_weak_gates(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    # hollow counter left open vs covered by sink/gasRange, plus missing corner cabinet & umbrella without table
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.put(3, 1, 1, "cntCounterHollowCabinet", 0)            # uncovered hole on top
+    b.put(4, 1, 1, "cntCounterHollowCabinet", 0)            # covered by sinkKitchen -> ok
+    f.back_to(b, 4, 2, 1, "sinkKitchen", "south")
+    b.put(5, 1, 1, "cntCounterHollowCabinet", 0)            # covered by cntgasRangeGrey -> ok
+    f.back_to(b, 5, 2, 1, "cntgasRangeGrey", "south")
+    # inside corner (1, 1, 1) left empty between two perpendicular cabinet runs against south (z=0) and west (x=0)
+    b.put(2, 1, 1, "cntCabinetBottomFiller", 0)
+    b.put(1, 1, 2, "cntCabinetBottomFiller", 1)
+    b.put(8, 1, 8, "umbrellaTableUpWhite", 0)               # bare floor cube, no table
+    g = _grid(cfg, b, tmp_path, "counters_bad")
+    found = {x["check"]: x for x in layout.counters_and_umbrellas(g)[1]}
+    assert [tuple(c) for c in found["hollow-counter-open"]["cells"]] == [(3, 1, 1)]
+    assert [tuple(c) for c in found["missing-corner-cabinet"]["cells"]] == [(1, 1, 1)]
+    assert [tuple(c) for c in found["umbrella-without-table"]["cells"]] == [(8, 1, 8)]
+
+    # fix all three
+    b.put(3, 1, 1, "cntCabinetBottomFiller", 0)
+    b.put(1, 1, 1, "cntCabinetBottomFiller", 0)
+    b.put(8, 1, 8, "decoTableRound", 0)
+    b.put(8, 2, 8, "umbrellaTableUpWhite", 0)
+    assert not layout.counters_and_umbrellas(_grid(cfg, b, tmp_path, "counters_good"))[1]
+    with pytest.raises(ValueError, match="table"):
+        f.face(b, 10, 1, 10, "umbrellaTableUpWhite", "north")
+
+    # exterior door raised 1 block above outside ground without steps
+    b = Builder(16, 8, 16)
+    b.props = [("PrefabSize", "16, 8, 16"), ("YOffset", "0")]
+    b.fill(0, 0, 0, 15, 0, 15, "terrDirt")
+    b.fill(4, 1, 4, 12, 1, 12, "concreteShapes:cube", 0, paint(2))   # raised foundation at y=1, indoor floor y=2
+    for x in range(4, 13):
+        for z in (4, 12):
+            b.fill(x, 2, z, x, 5, z, "concreteShapes:cube", 0, paint(2))
+    for z in range(4, 13):
+        for x in (4, 12):
+            b.fill(x, 2, z, x, 5, z, "concreteShapes:cube", 0, paint(2))
+    b.mark_inside(5, 2, 5, 11, 5, 11)
+    b.clear(8, 2, 4, 8, 3, 4)
+    b.put(8, 2, 4, "commercialDoorV2Grey", 0)
+    found = {x["check"]: x for x in layout.exterior_steps(_grid(cfg, b, tmp_path, "nosteps"))[1]}
+    assert [tuple(c) for c in found["exterior-door-no-steps"]["cells"]] == [(8, 2, 4)]
+    b.put(8, 1, 3, "concreteShapes:cube", 0, paint(2))      # add step outside
+    assert not layout.exterior_steps(_grid(cfg, b, tmp_path, "withsteps"))[1]
+
+    # weak key-rack-gated door (<= 100 HP) vs sturdy iron door
+    b = _room(Builder, paint, sx=14, sz=14)
+    b.fill(1, 1, 7, 12, 4, 7, "concreteShapes:cube", 0, paint(2))
+    b.clear(6, 1, 7, 6, 2, 7)
+    b.put(6, 1, 7, "commercialGlassDoor", 0)
+    f.gated_door(b, door=(6, 1, 7), source=(3, 2, 1), back="south", index=1)
+    g = _grid(cfg, b, tmp_path, "weakgate")
+    _, _, gates = design._gates(g, design._trigger_records(g))
+    found = {x["check"]: x for x in layout.weak_gated_doors(g, gates)[1]}
+    assert "weak-gated-door" in found
+    b.put(6, 1, 7, "ironDoorGrey", 0)
+    b.lock(6, 1, 7)
+    g = _grid(cfg, b, tmp_path, "stronggate")
+    _, _, gates = design._gates(g, design._trigger_records(g))
+    assert not layout.weak_gated_doors(g, gates)[1]
+
+
+def test_lights_workstations_floating_and_device_facing(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    b = _room(Builder, paint, sx=16, sz=16)
+    # unlit lamp
+    b.put(8, 4, 8, "ceilingLight02", 0)
+    # live heat-generating collector
+    b.put(3, 1, 3, "cntApiary", 0)
+    # floating standing lantern & floating control panel top (over air)
+    b.put(5, 3, 5, "lanternDecorLightRandomHelper", 0)
+    b.put(6, 3, 6, "controlPanelTop01", 0)
+    # hanging lantern over air is fine
+    b.put(10, 3, 10, "lanternOld_04", 0)
+    # countertop appliances & horn speaker on the floor
+    b.put(3, 1, 10, "cntSodaFountain", 0)
+    b.put(5, 1, 10, "cntCoffeeMaker", 0)
+    b.put(7, 1, 10, "cntChemPileSmall", 0)
+    b.put(9, 1, 10, "loudspeaker", 0)
+    # desk with open side jammed into south wall (rot 2 -> open side south = z-1 = wall at z=0)
+    b.put(12, 1, 1, "cntDeskMetalGreyRandomLootHelper", 2)
+    # desk facing north (rot 0 -> open side north) with laptop facing south (wrong way)
+    b.put(12, 1, 8, "cntDeskMetalGreyRandomLootHelper", 0)
+    b.put(12, 2, 8, "decoLaptop", 2)
+    # counter beside a single chair (north) with radioHam facing south (rot 2 -> south, away from chair at north!)
+    b.put(12, 1, 12, "cntCabinetBottomFiller", 0)
+    b.put(12, 1, 13, "chairWood01", 2)
+    b.put(12, 2, 12, "radioHam", 2)                         # rot 2 faces south, away from chair at north!
+    # microwave turned 90 deg sideways against west wall (rot 0 faces east -> back west? wait: rot 2 faces west,
+    # rot 1 faces south -> sideways against west wall!)
+    b.put(1, 1, 7, "cntCabinetBottomFiller", 0)
+    b.put(1, 2, 7, "cntMicrowaveRandomLootHelper", 1)       # faces south, wall is on west -> sideways!
+
+    g = _grid(cfg, b, tmp_path, "issues_bad")
+    view = design._WalkView(g)
+    found = {}
+    for fn in (design._furniture, lambda g_: design._facing(g_, view), design._lights, design._workstations):
+        for item in fn(g)[1]:
+            found[item["check"]] = item
+    for chk in ("lights-unlit", "live-workstation", "prop-floating", "prop-on-floor",
+                "desk-facing-wall", "device-facing-away", "prop-facing-wall"):
+        assert chk in found, f"missing {chk}: {sorted(found)}"
+    assert (5, 3, 5) in [tuple(c) for c in found["prop-floating"]["cells"]]
+    assert (6, 3, 6) in [tuple(c) for c in found["prop-floating"]["cells"]]
+    assert (10, 3, 10) not in [tuple(c) for c in found["prop-floating"]["cells"]]
+    assert set(found["prop-on-floor"]["blocks"]) >= {"cntSodaFountain", "cntCoffeeMaker", "cntChemPileSmall", "loudspeaker"}
+    assert "cntMicrowaveRandomLootHelper" in found["prop-facing-wall"]["blocks"]
+    assert set(found["device-facing-away"]["blocks"]) >= {"decoLaptop", "radioHam"}
+
+    # verify helpers fix or refuse each mistake
+    with pytest.raises(ValueError, match="float"):
+        f.face(b, 5, 3, 12, "controlPanelTop01", "north")
+    with pytest.raises(ValueError, match="floor"):
+        f.face(b, 4, 1, 12, "cntSodaFountain", "north")
+
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.put(8, 4, 8, "ceilingLight02", 0)
+    b.light_on(8, 4, 8)
+    b.put(3, 1, 3, "cntChemistryStationBustedRandomLootHelper", 0)
+    b.put(10, 3, 10, "lanternOld_04", 0)
+    b.put(1, 1, 7, "cntCabinetBottomFiller", 0)
+    f.back_to(b, 1, 2, 7, "cntMicrowaveRandomLootHelper", "west")
+    b.put(12, 1, 8, "cntDeskMetalGreyRandomLootHelper", 0)
+    f.face(b, 12, 2, 8, "decoLaptop", "north")
+    b.put(12, 1, 12, "cntCabinetBottomFiller", 0)
+    f.face(b, 12, 1, 13, "chairWood01", "south")
+    f.face(b, 12, 2, 12, "radioHam", "north")
+    g = _grid(cfg, b, tmp_path, "issues_good")
+    view = design._WalkView(g)
+    found = {}
+    for fn in (design._furniture, lambda g_: design._facing(g_, view), design._lights, design._workstations):
+        for item in fn(g)[1]:
+            found[item["check"]] = item
+    for chk in ("lights-unlit", "live-workstation", "prop-floating", "prop-on-floor",
+                "desk-facing-wall", "device-facing-away", "prop-facing-wall"):
+        assert chk not in found, f"unexpected {chk}: {found[chk]}"

@@ -282,7 +282,7 @@ PITCH = {
 
 
 def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShapes", tex=0, shell=True, ends=None,
-               ends_tex=0, inset=1, skip_inside=False):
+               ends_tex=0, inset=1, skip_inside=False, inside_tex=None):
     """A pitched roof over the box x0..x1, z0..z1 with its eaves at height y, rising to a ridge along `ridge`
     ("x": the ridge runs east-west, the slopes fall north and south). Include the overhang in the box (vanilla
     eaves stick out one cell).
@@ -293,7 +293,9 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
     rampInclineFiller); False fills the roof solid. tex: paint, e.g. paint(66) asphalt shingles or paint(47) clay tiles,
     vanilla's two usual house roofs. ends: a material to close the two gable ends with ("woodShapes"), `inset`
     cells in from the roof's ends (the overhang); the end walls follow the slope with the same wedges, painted
-    ends_tex with the roof's paint on top. None leaves the ends open. skip_inside=True leaves out every cell marked
+    ends_tex with the roof's paint on top. Pass `inside_tex` (a paint word, e.g. paint(51)) to paint the inward
+    face of both gable-end walls with the interior wall colour so exterior siding doesn't show inside the loft.
+    None leaves the ends open. skip_inside=True leaves out every cell marked
     inside (Builder.mark_inside): use it when the roof's box reaches over a neighbouring room, so an overhang can't
     come through that room's wall or window; leave it off over an attic you marked as a room, or its roof goes
     missing. Only fills empty cells. Returns the ridge height."""
@@ -306,8 +308,19 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
     span = a1 - a0 + 1
     ends = (_material(ends) or ends) if ends else None
     end_rows = {r0 + inset, r1 - inset} if ends else set()
+    inward_of = ({r0 + inset: "east", r1 - inset: "west"} if along_x
+                 else {r0 + inset: "north", r1 - inset: "south"}) if ends else {}
     end_paint = (ends_tex & ~0xFF) | (tex & 0xFF)          # wall paint on the sides, the roof's on the slope
     roof = tex & 0xFF
+
+    def end_face_paint(base_word, r, rot=0):               # paint the inward face of a gable-end block with inside_tex
+        if inside_tex is None or r not in inward_of:
+            return base_word
+        inward = inward_of[r]
+        slot = FACES.index(inward)
+        val = ((inside_tex >> (8 * slot)) & 0xFF) or (inside_tex & 0xFF)
+        word = (base_word & ~(0xFF << (8 * slot))) | (val << (8 * slot))
+        return turn_paint(word, rot, 0) if rot < 4 else word
 
     def ridge_paint(name, paint_):                         # the roof's paint on a ridge piece's two slopes: wedgeTip
         if name.startswith("wedgeTip"):                    # shapes draw them from their own west and east faces,
@@ -331,22 +344,27 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
             starts = level > y and i % period == 0          # the first piece of a course above the eaves
             if low == high:                                 # the slopes meet on one cell: a ridge piece
                 piece = spec["ridge"][i % period]
-                put(low, r, level, f"{mat}:{piece}", 1 if along_x else 0, ridge_paint(piece, paint_))
+                rot = 1 if along_x else 0
+                p_ = end_face_paint(paint_, r, rot) if end else paint_
+                put(low, r, level, f"{mat}:{piece}", rot, ridge_paint(piece, p_))
                 if starts and not solid:
                     put(low, r, level - 1, f"{mat}:{spec['ridge_under']}", 0 if along_x else 1, paint_)
             else:
                 names = spec["steps"] if solid else spec["shell"]
                 for a, outward in ((low, low_side), (high, high_side)):
                     # every roof wedge's front is its low side; the incline pieces turn with them
-                    put(a, r, level, f"{mat}:{names[i % period]}", shapes.rot_facing(spec["steps"][0], outward), paint_)
+                    rot = shapes.rot_facing(spec["steps"][0], outward)
+                    p_ = end_face_paint(paint_, r, rot) if end else paint_
+                    put(a, r, level, f"{mat}:{names[i % period]}", rot, p_)
                     if starts and not solid:
                         under = spec["under"]               # the tip upside down, thick end out; the filler as its incline
                         put(a, r, level - 1, f"{mat}:{under}", shapes.rot_toward(under, "top", outward)
                             if under == names[0] else shapes.rot_facing(spec["steps"][0], outward), paint_)
             if solid:
+                cube_paint = end_face_paint(ends_tex, r, 0) if end else tex
                 for a in {low, high}:
                     for yy in range(y, level):
-                        put(a, r, yy, f"{mat}:cube", 0, ends_tex if end else tex)
+                        put(a, r, yy, f"{mat}:cube", 0, cube_paint)
         if low == high:
             break
     return top

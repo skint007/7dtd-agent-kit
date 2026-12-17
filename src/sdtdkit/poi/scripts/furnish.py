@@ -547,10 +547,17 @@ def fridge_blocked(b, x, y, z, front):
     return False
 
 
+NOT_FLOOR_WORDS = ("counter", "table", "shelf", "bookcase", "plate", "window", "gate", "cubehalf", "desk", "cabinet",
+                   "cupboard")
+
+
 def _not_on_floor(b, x, y, z, name):
     """Raise when a prop vanilla keeps off the floor would stand on it (fronts.off_floor): a modular closet's
     garment bag hangs from its rail, and set on the floor it sinks through it."""
     v = fronts.off_floor(name)
+    under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
+    if under.startswith("cnt") or any(w in under.lower() for w in NOT_FLOOR_WORDS):
+        return
     # the floor, not a counter top, a mantel or a ledge along a wall: someone could stand right beside it on the
     # same level, and nowhere beside it is the floor a step lower
     if ((v or name.startswith(MEDICINE)) and solid(b, x, y - 1, z)
@@ -590,15 +597,30 @@ def matching_appliance(b, x, y, z, name, rot):
     return None
 
 
+def _not_floating(b, x, y, z, name, cells):
+    """Raise when a resting prop (standing lantern, countertop appliance, control panel top, shelf prop) would
+    float over empty air, or a table umbrella would sit without a table underneath."""
+    if name.startswith("umbrellaTable") and y > 0:
+        under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
+        if under == "air" or under.startswith("terr") or under.endswith(":cube"):
+            raise ValueError(f"{name} at {(x, y, z)} needs a table underneath (such as decoTableRound or decoPicnicTable), "
+                             f"found {under}")
+    if fronts.needs_support(name) and y > 0:
+        bottom = [c for c in cells if c[1] == y]
+        if all(b.is_air(cx, y - 1, cz) for cx, _, cz in bottom):
+            raise ValueError(f"{name} at {(x, y, z)} would float over empty air: vanilla rests it on a floor, counter, "
+                             "table or shelf (for hanging lanterns use lanternOld_04, for wall lanterns lanternOld_02/03)")
+
+
 def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
-    if name.startswith(BEDS) and not bed_backed(b, covered_cells(b, x, y, z, name, rot), fronts.facing_at(name, rot)):
+    cells = covered_cells(b, x, y, z, name, rot)
+    if name.startswith(BEDS) and not bed_backed(b, cells, fronts.facing_at(name, rot)):
         raise ValueError(f"{name} at {(x, y, z)} needs a wall across the whole headboard")
-    if name == "piano" and not bed_backed(b, [c for c in covered_cells(b, x, y, z, name, rot) if c[1] == y],
-                                          fronts.facing_at(name, rot)):
+    if name == "piano" and not bed_backed(b, [c for c in cells if c[1] == y], fronts.facing_at(name, rot)):
         raise ValueError(f"{name} at {(x, y, z)} needs a wall behind both halves")
+    _not_floating(b, x, y, z, name, cells)
     _not_on_floor(b, x, y, z, name)
     _in_a_closet(b, x, y, z, name)
-    cells = covered_cells(b, x, y, z, name, rot)
     under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
     on_desk = (under.startswith("cnt") or b.game.props(under).get("Shape") == "ModelEntity") and not name.startswith("tv")
     if not name.startswith(VIEW_OK) and not on_desk and (w := at_window(b, cells)):

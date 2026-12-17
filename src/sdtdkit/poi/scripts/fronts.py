@@ -38,11 +38,24 @@ def table():
     return _data()["blocks"]
 
 
+_SUPPORT = None
+
+
 def off_floor(name):
     """For a prop vanilla (almost) never stands on the floor: {"n": placements, "floor": how many of them on the
-    floor, "usual": where it is instead, e.g. "1 above the floor"}. None for everything else. A modular closet
-    hangs one cell up, cupboards and pictures higher, the top half of a shelf stands on its bottom half."""
+    floor, "usual": where it is instead, e.g. "on a counter or ledge" or "1 above the floor"}. None for everything
+    else. A modular closet hangs one cell up, cupboards and pictures higher, sinks/hobs/coffee makers/soda fountains
+    sit on counters, horn speakers mount on walls."""
     return _data().get("off_floor", {}).get(name)
+
+
+def needs_support(name):
+    """True when vanilla almost always rests this prop on a solid/counter/model block directly underneath it
+    (standing lanterns, countertop appliances, control panel tops, shelf props — never hung over open air)."""
+    global _SUPPORT
+    if _SUPPORT is None:
+        _SUPPORT = set(_data().get("needs_support", ()))
+    return name in _SUPPORT
 
 
 # blocks.xml Place -> front at rotation 0, for props vanilla never places (so the table has no entry for them)
