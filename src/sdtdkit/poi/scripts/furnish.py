@@ -547,10 +547,6 @@ def fridge_blocked(b, x, y, z, front):
     return False
 
 
-NOT_FLOOR_WORDS = ("counter", "table", "shelf", "bookcase", "plate", "window", "gate", "cubehalf", "desk", "cabinet",
-                   "cupboard")
-
-
 def _not_on_floor(b, x, y, z, name, cells=None):
     """Raise when a prop vanilla keeps off the floor would stand on it (fronts.off_floor): a modular closet's
     garment bag hangs from its rail, and set on the floor it sinks through it."""
@@ -558,7 +554,7 @@ def _not_on_floor(b, x, y, z, name, cells=None):
     foot = [c for c in (cells or ((x, y, z),)) if c[1] == y]
     for cx, _, cz in foot:
         under = b.name(*b.reserved.get((cx, y - 1, cz), (cx, y - 1, cz)))
-        if under.startswith("cnt") or any(w in under.lower() for w in NOT_FLOOR_WORDS):
+        if fronts.is_not_floor(under):
             return
     foot_set = set(foot)
     perim = {(cx + dx, y, cz + dz) for cx, _, cz in foot for dx, dz in STEP.values()} - foot_set
@@ -610,7 +606,9 @@ def _not_floating(b, x, y, z, name, cells):
             raise ValueError(f"{name} at {(x, y, z)} needs a table underneath (such as decoTableRound or decoPicnicTable), "
                              f"found {under}")
     if name.startswith("controlPanelTop") and y > 0:
-        if b.is_air(x, y - 1, z) and not any(solid(b, x + dx, y, z + dz) for dx, dz in STEP.values()):
+        if b.is_air(x, y - 1, z) and not any(
+                solid(b, x + dx, y, z + dz) and kind(b, x + dx, y, z + dz) in ("floor", "block")
+                for dx, dz in STEP.values()):
             raise ValueError(f"{name} at {(x, y, z)} would float over empty air: rest it on a controlPanelBase / "
                              "counter or mount it against a wall")
     if fronts.needs_support(name) and y > 0:

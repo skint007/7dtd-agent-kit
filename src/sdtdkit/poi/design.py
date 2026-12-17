@@ -444,7 +444,7 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
     away from their desk or chair, resting props floating over air, and seats beside a table that face another way."""
     import fronts
     import furnish
-    from .facing import NOT_FLOOR, NOT_SEAT, SEAT, SIDES, STEP, TABLE
+    from .facing import NOT_SEAT, SEAT, SIDES, STEP, TABLE
     toilets, stall_doors, low_medicine, blocked_fridges = {}, {}, [], []
     soil, beds, chairs, seat_cells, theater = [], [], {}, set(), {}
     devices, floating = [], []
@@ -472,7 +472,8 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
                     floating.append((x, y, z, n))
             elif fronts.needs_support(n):
                 tr = g.traits(n)
-                if not (tr["door"] or tr["stair"] or tr["ladder"] or DEBRIS.match(n) or WALL_DECOR.match(n)):
+                if not (tr["door"] or tr["stair"] or tr["ladder"]
+                        or (WALL_DECOR.match(n) and not n.startswith("pictureDesk"))):
                     bottom = [c for c in [(x, y, z), *view.children_of.get((x, y, z), ())] if c[1] == y]
                     if all(g.traits(g.name(cx, y - 1, cz))["kind"] == "air" for cx, _, cz in bottom):
                         floating.append((x, y, z, n))
@@ -489,7 +490,7 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             foot = [(x, y, z)] + [c for c in view.children_of.get((x, y, z), ()) if c[1] == y]
             foot_set = set(foot)
             perim = {(cx + dx, y, cz + dz) for cx, _, cz in foot for dx, dz in STEP.values()} - foot_set
-            if (all(not NOT_FLOOR.search(g.name(cx, y - 1, cz)) for cx, _, cz in foot)
+            if (all(not fronts.is_not_floor(g.name(cx, y - 1, cz)) for cx, _, cz in foot)
                     and any(stand(px, y, pz) for px, _, pz in perim)
                     and not any(stand(px, y - 1, pz) for px, _, pz in perim)):
                 if n.startswith(furnish.MEDICINE):

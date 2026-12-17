@@ -31,6 +31,19 @@ FLOOR_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|co
                           r"motion[Ss]ensor)")
 FLOAT_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|bathroomStall|cntQuestRandomLootHelper|"
                           r"cntMedicineCabinet|wallMount|controlPanelTop)")
+# Shapes/blocks that are furniture, counters, shelves, plates or sills — never a room's walked floor.
+# Checked against the shape part (after ':') so material prefixes like corrugatedMetalShapes never false-match.
+_NOT_FLOOR_SHAPE = re.compile(r"(?i)counter|table|shelf|bookcase|plate|window|securityGate|cubeHalf|desk|cabinet|cupboard")
+
+
+def is_not_floor(name):
+    """True when `name` is a counter, cabinet, table, shelf, plate, sill or half-block rather than a walked floor."""
+    if not name:
+        return False
+    if name.startswith("cnt"):
+        return True
+    shape = name.split(":", 1)[1] if ":" in name else name
+    return bool(_NOT_FLOOR_SHAPE.search(shape))
 
 
 class UnknownFront(ValueError):

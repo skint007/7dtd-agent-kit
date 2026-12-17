@@ -74,8 +74,6 @@ OFF_FLOOR_WALL_SHARE = 0.035    # wall/ceiling props (loudspeakers, sconces, clo
 OFF_FLOOR_COUNTER_SHARE = 0.065 # countertop/tabletop props (sinks, hobs, coffee makers, microwaves): at most 6.5%
 SUPPORT_N, SUPPORT_AIR_SHARE = 30, 0.01     # placed this often, and over open air in at most this share (resting props)
 SEAT_SHARE = 0.6        # swivel chairs are often turned a little; the table still wins by far
-# Blocks that are furniture, counters, shelves, plates or sills — never a room's walked floor.
-NOT_FLOOR = re.compile(r"(?i)^cnt|counter|table|shelf|bookcase|plate|window|gate|cubeHalf|desk|cabinet|cupboard")
 
 
 def opposite(side: str) -> str:
@@ -94,6 +92,7 @@ def _init(cfg):
 
 def _one(base: str) -> dict:
     from .design import _Grid
+    from .scripts.fronts import is_not_floor
     try:
         g = _Grid(_cfg, Path(base))
     except Exception:
@@ -126,7 +125,7 @@ def _one(base: str) -> dict:
                 foot = [(x, y, z)] + [c for c in children_of.get((x, y, z), ()) if c[1] == y]
                 foot_set = set(foot)
                 perim = {(cx + dx, y, cz + dz) for cx, _, cz in foot for dx, dz in STEP.values()} - foot_set
-                on_floor = (all(not NOT_FLOOR.search(g.name(cx, y - 1, cz)) for cx, _, cz in foot)
+                on_floor = (all(not is_not_floor(g.name(cx, y - 1, cz)) for cx, _, cz in foot)
                             and any(stand(px, y, pz) for px, _, pz in perim)
                             and not any(stand(px, y - 1, pz) for px, _, pz in perim))
                 ukind = "floor" if on_floor else "counter"
@@ -300,7 +299,13 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
                 lifted[n] = v if mine else dict(v, pooled=True)    # figures of every block drawn with its model
         if not FLOAT_EXEMPT.match(n):
             sup_src = own if (own_n >= SUPPORT_N or m not in pooled) else pooled[m]["under"]
-            if needs_support(sup_src):
+            sup = needs_support(sup_src)
+            if not sup and own_n < SUPPORT_N and (m not in pooled or sum(pooled[m]["under"].values()) < SUPPORT_N):
+                for prefix, rep in OFF_FLOOR_FAMILIES:
+                    if n.startswith(prefix) and not n.endswith("_Player") and rep in model_of:
+                        sup = needs_support(pooled[model_of[rep]]["under"])
+                        break
+            if sup:
                 supported.append(n)
     blocks = {}
     for n in sorted(gd.blocks):     # render-checked models, placed in vanilla or not

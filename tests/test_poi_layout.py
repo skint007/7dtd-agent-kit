@@ -1786,3 +1786,47 @@ def test_pr66_review_round_two_regressions(kit, tmp_path):
     b = Builder(8, 6, 8)
     with pytest.raises(ValueError, match="table"):
         f.face(b, 4, 0, 4, "umbrellaTableUpWhite", "north")
+
+
+def test_pr66_review_round_three_regressions(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    # 1. corrugatedMetalShapes:cube floor is still treated as a floor (not misread via 'gate' in 'corrugated')
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.fill(0, 0, 0, 15, 0, 15, "corrugatedMetalShapes:cube", 0, paint(2))
+    for nm in ("sinkKitchen", "cntCoffeeMaker", "decoLaptop", "cntMedicineCabinetClosedRandomLootHelper"):
+        with pytest.raises(ValueError, match="floor"):
+            f.face(b, 6, 1, 6, nm, "north")
+    b.put(4, 1, 6, "sinkKitchen", 0)
+    b.put(6, 1, 6, "cntCoffeeMaker", 0)
+    b.put(8, 1, 6, "decoLaptop", 0)
+    b.put(10, 1, 6, "cntMedicineCabinetClosedRandomLootHelper", 0)
+    g = _grid(cfg, b, tmp_path, "corrugated_floor")
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "prop-on-floor" in found and {"sinkKitchen", "cntCoffeeMaker", "decoLaptop"} <= set(found["prop-on-floor"]["blocks"])
+    assert "medicine-on-floor" in found
+
+    # 2. controlPanelTop* floating beside catwalkV2RailOnly is rejected by both furnish and poi design
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.put(6, 3, 6, "corrugatedMetalShapes:catwalkV2RailOnly", 0)
+    with pytest.raises(ValueError, match="float"):
+        f.face(b, 6, 3, 7, "controlPanelTop03Grey", "north")
+    b.put(6, 3, 7, "controlPanelTop03Grey", 0)
+    g = _grid(cfg, b, tmp_path, "cp_rail")
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "prop-floating" in found and (6, 3, 7) in [tuple(c) for c in found["prop-floating"]["cells"]]
+
+    # 3. pictureDeskFrame* and cntBookPile01 floating over air are flagged by poi design;
+    # 4. rare countertop variants (decoLaptopScreen2, cntMicrowaveOvenVer1Open, cntCashRegister) also need support
+    b = _room(Builder, paint, sx=16, sz=16)
+    floaters = ("pictureDeskFrameRandomHelper", "cntBookPile01",
+                "decoLaptopScreen2", "cntMicrowaveOvenVer1Open", "cntCashRegister")
+    for i, nm in enumerate(floaters):
+        b.put(3 + 2 * i, 3, 8, nm, 0)
+    for nm in ("decoLaptopScreen2", "cntMicrowaveOvenVer1Open", "cntCashRegister"):
+        with pytest.raises(ValueError, match="float"):
+            f.face(b, 4, 3, 12, nm, "north")
+    g = _grid(cfg, b, tmp_path, "float_rare")
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "prop-floating" in found and set(floaters) <= set(found["prop-floating"]["blocks"])
