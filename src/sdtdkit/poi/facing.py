@@ -100,6 +100,9 @@ def _one(base: str) -> dict:
         return {}
     np = g.np
     out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter()})
+    children_of = defaultdict(list)
+    for c, par in g.parent.items():
+        children_of[par].append(c)
 
     def stand(x, y, z):                                    # a cell someone can stand in (same floor test as design.py)
         return g.inb(x, y, z) and g.passable(x, y, z) and g.passable(x, y + 1, z) and g.solid(x, y - 1, z)
@@ -118,10 +121,14 @@ def _one(base: str) -> dict:
             under_n = g.name(x, y - 1 - gap, z)
             ukind = g.traits(under_n)["kind"]
             if gap == 0 and ukind in ("solid", "terrain"):
-                # distinguish the walked floor from a counter, cabinet or ledge (solid block standing on the floor)
-                on_floor = (not NOT_FLOOR.search(under_n)
-                            and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())
-                            and not any(stand(x + dx, y - 1, z + dz) for dx, dz in STEP.values()))
+                # distinguish the walked floor from a counter, cabinet or ledge; check the whole footprint's perimeter
+                # so wide multi-block ground props (trailers, vehicles, beds) aren't blocked by their own child cells
+                foot = [(x, y, z)] + [c for c in children_of.get((x, y, z), ()) if c[1] == y]
+                foot_set = set(foot)
+                perim = {(cx + dx, y, cz + dz) for cx, _, cz in foot for dx, dz in STEP.values()} - foot_set
+                on_floor = (all(not NOT_FLOOR.search(g.name(cx, y - 1, cz)) for cx, _, cz in foot)
+                            and any(stand(px, y, pz) for px, _, pz in perim)
+                            and not any(stand(px, y - 1, pz) for px, _, pz in perim))
                 ukind = "floor" if on_floor else "counter"
             rec["under"][f"{min(gap, 4)}:{ukind}"] += 1
         else:
@@ -247,6 +254,7 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     for n, rec in raw.items():
         for k in pooled[model_of[n]]:
             pooled[model_of[n]][k].update(rec[k])
+    from .scripts.fronts import FLOAT_EXEMPT
     lifted, supported = {}, []
     for n in sorted(gd.blocks):     # a block placed too rarely to say, or never (a colour of a closet), goes by the
         p = gd.props(n)
@@ -254,21 +262,24 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
             continue
         own = Counter(raw.get(n, {}).get("under", {}))                                # others drawn with its model
         m = p.get("Model") or n
+        is_vehicle = rendered_front(p.get("Model"))[0]
         own_n = sum(own.values())
-        mine = own_n >= OFF_FLOOR_N or m not in pooled
-        v = off_floor(own if mine else pooled[m]["under"])
-        if v is None and mine and m in pooled:
-            # colour variants of one model (cntgasRangeBlack/Grey/White): pool when own isn't clearly floor-standing
-            own_fl = own.get("0:floor", 0) + own.get("0:solid", 0) + own.get("0:terrain", 0)
-            if own_fl / max(1, own_n) <= 0.15:
-                pv = off_floor(pooled[m]["under"])
-                if pv:
-                    v, mine = pv, False
-        if v:
-            lifted[n] = v if mine else dict(v, pooled=True)    # figures of every block drawn with its model
-        sup_src = own if (own_n >= SUPPORT_N or m not in pooled) else pooled[m]["under"]
-        if needs_support(sup_src):
-            supported.append(n)
+        if not is_vehicle:
+            mine = own_n >= OFF_FLOOR_N or m not in pooled
+            v = off_floor(own if mine else pooled[m]["under"])
+            if v is None and mine and m in pooled:
+                # colour variants of one model (cntgasRangeBlack/Grey/White): pool when own isn't clearly floor-standing
+                own_fl = own.get("0:floor", 0) + own.get("0:solid", 0) + own.get("0:terrain", 0)
+                if own_fl / max(1, own_n) <= 0.15:
+                    pv = off_floor(pooled[m]["under"])
+                    if pv:
+                        v, mine = pv, False
+            if v:
+                lifted[n] = v if mine else dict(v, pooled=True)    # figures of every block drawn with its model
+        if not FLOAT_EXEMPT.match(n):
+            sup_src = own if (own_n >= SUPPORT_N or m not in pooled) else pooled[m]["under"]
+            if needs_support(sup_src):
+                supported.append(n)
     blocks = {}
     for n in sorted(gd.blocks):     # render-checked models, placed in vanilla or not
         p = gd.props(n)

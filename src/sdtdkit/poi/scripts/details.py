@@ -313,14 +313,15 @@ def gable_roof(b, x0, x1, z0, z1, y, ridge="x", pitch="low", material="woodShape
     end_paint = (ends_tex & ~0xFF) | (tex & 0xFF)          # wall paint on the sides, the roof's on the slope
     roof = tex & 0xFF
 
-    def end_face_paint(base_word, r, rot=0):               # paint the inward face of a gable-end block with inside_tex
-        if inside_tex is None or r not in inward_of:
+    def end_face_paint(base_word, r, rot=0):               # paint only the inward face of a gable-end block
+        if inside_tex is None or r not in inward_of or rot >= 4:
             return base_word
         inward = inward_of[r]
-        slot = FACES.index(inward)
-        val = ((inside_tex >> (8 * slot)) & 0xFF) or (inside_tex & 0xFF)
-        word = (base_word & ~(0xFF << (8 * slot))) | (val << (8 * slot))
-        return turn_paint(word, rot, 0) if rot < 4 else word
+        val = (inside_tex >> (8 * FACES.index(inward))) & 0xFF
+        # local side i ends up on world side (i + rot) % 4, so the local side ending up on `inward` is index - rot
+        local_side = SIDE_FACE[(SIDE_FACE.index(inward) - rot) % 4]
+        local_slot = FACES.index(local_side)
+        return (base_word & ~(0xFF << (8 * local_slot))) | (val << (8 * local_slot))
 
     def ridge_paint(name, paint_):                         # the roof's paint on a ridge piece's two slopes: wedgeTip
         if name.startswith("wedgeTip"):                    # shapes draw them from their own west and east faces,

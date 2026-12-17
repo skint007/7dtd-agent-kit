@@ -551,18 +551,22 @@ NOT_FLOOR_WORDS = ("counter", "table", "shelf", "bookcase", "plate", "window", "
                    "cupboard")
 
 
-def _not_on_floor(b, x, y, z, name):
+def _not_on_floor(b, x, y, z, name, cells=None):
     """Raise when a prop vanilla keeps off the floor would stand on it (fronts.off_floor): a modular closet's
     garment bag hangs from its rail, and set on the floor it sinks through it."""
-    v = fronts.off_floor(name)
-    under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
-    if under.startswith("cnt") or any(w in under.lower() for w in NOT_FLOOR_WORDS):
-        return
+    v = fronts.off_floor(name) if not fronts.FLOOR_EXEMPT.match(name) else None
+    foot = [c for c in (cells or ((x, y, z),)) if c[1] == y]
+    for cx, _, cz in foot:
+        under = b.name(*b.reserved.get((cx, y - 1, cz), (cx, y - 1, cz)))
+        if under.startswith("cnt") or any(w in under.lower() for w in NOT_FLOOR_WORDS):
+            return
+    foot_set = set(foot)
+    perim = {(cx + dx, y, cz + dz) for cx, _, cz in foot for dx, dz in STEP.values()} - foot_set
     # the floor, not a counter top, a mantel or a ledge along a wall: someone could stand right beside it on the
     # same level, and nowhere beside it is the floor a step lower
     if ((v or name.startswith(MEDICINE)) and solid(b, x, y - 1, z)
-            and any(standable(b, x + dx, y, z + dz) and solid(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())
-            and not any(standable(b, x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
+            and any(standable(b, px, y, pz) and solid(b, px, y - 1, pz) for px, _, pz in perim)
+            and not any(standable(b, px, y - 1, pz) for px, _, pz in perim)):
         if name.startswith(MEDICINE):
             raise ValueError(f"{name} at {(x, y, z)} would stand on the floor. Mount it one cell higher over a sink or clear floor.")
         raise ValueError(f"{name} at {(x, y, z)} would stand on the floor, where vanilla has "
@@ -619,7 +623,7 @@ def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
     if name == "piano" and not bed_backed(b, [c for c in cells if c[1] == y], fronts.facing_at(name, rot)):
         raise ValueError(f"{name} at {(x, y, z)} needs a wall behind both halves")
     _not_floating(b, x, y, z, name, cells)
-    _not_on_floor(b, x, y, z, name)
+    _not_on_floor(b, x, y, z, name, cells)
     _in_a_closet(b, x, y, z, name)
     under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
     on_desk = (under.startswith("cnt") or b.game.props(under).get("Shape") == "ModelEntity") and not name.startswith("tv")

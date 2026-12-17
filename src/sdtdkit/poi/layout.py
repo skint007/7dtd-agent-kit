@@ -1567,37 +1567,65 @@ def counters_and_umbrellas(g) -> tuple[dict, list]:
                 umbrellas_without_table=len(bad_umbrellas)), findings
 
 
+def _material_hp(g) -> dict[str, int]:
+    """MaxDamage per material id from Data/Config/materials.xml (cached on g.gd), for blocks that omit MaxDamage."""
+    cache = vars(g.gd).get("_mat_hp")
+    if cache is None:
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+        from .scripts import gamedata
+        cache = {}
+        mat_xml = Path(gamedata.GAME) / "Data/Config/materials.xml"
+        if mat_xml.is_file():
+            try:
+                for m in ET.parse(mat_xml).getroot().findall("material"):
+                    mid = m.get("id")
+                    for prop in m.findall("property"):
+                        if prop.get("name") == "MaxDamage" and mid:
+                            try:
+                                cache[mid] = int(prop.get("value") or "")
+                            except ValueError:
+                                pass
+            except ET.ParseError:
+                pass
+        g.gd._mat_hp = cache
+    return cache
+
+
 def exterior_steps(g) -> tuple[dict, list]:
-    """Ground-level exterior doors that open onto a 1-2 block drop outside with no steps, porch or ramp."""
-    np = g.np
+    """Ground-level exterior doorways that open onto a 1-2 block drop outside with no steps, porch or ramp.
+    Evaluates every foot cell of a doorway (including both leaves of a double door) so orientation never changes
+    the result, and reports once per doorway."""
     out = g.outside()
+    groups, _ = _door_groups(g)
     no_steps = []
-    for z, y, x in np.argwhere(g.type != 0):
-        x, y, z = int(x), int(y), int(z)
-        if (x, y, z) in g.parent:
+    for grp in groups:
+        leaves = {g.parent.get(c, c) for c in grp}
+        if any(EXT_STEP_SKIP.search(g.name(*par)) or _fence(g.name(*par)) for par in leaves):
             continue
-        n = g.name_id(int(g.type[z, y, x]))
-        r = int(g.rot[z, y, x])
-        if (r >= 4 or n.startswith("cnt") or EXT_STEP_SKIP.search(n)
-                or g.traits(n)["kind"] != "model" or g.gd.props(n).get("BlockTag") != "Door"):
-            continue
-        normal = (0, 1) if r % 2 == 0 else (1, 0)
-        sides = [(x + normal[0], y, z + normal[1]), (x - normal[0], y, z - normal[1])]
-        if not all(g.inb(*s) for s in sides):
-            continue
-        out_sides = [s for s in sides if out[s[2], s[1], s[0]]]
-        in_sides = [s for s in sides if not out[s[2], s[1], s[0]] and g.inside[s[2], s[1], s[0]]]
-        if len(out_sides) != 1 or len(in_sides) != 1 or not g.solid(in_sides[0][0], y - 1, in_sides[0][2]):
-            continue
-        ox, oy, oz = out_sides[0]
-        if not (g.passable(ox, oy, oz, doors=False) and g.passable(ox, oy - 1, oz, doors=False)
-                and not g.solid(ox, oy - 1, oz)):
-            continue
-        drop = 0
-        while oy - 1 - drop >= 0 and g.passable(ox, oy - 1 - drop, oz, doors=False) and not g.solid(ox, oy - 1 - drop, oz):
-            drop += 1
-        if 1 <= drop <= 2 and oy - 1 - drop >= 0 and g.solid(ox, oy - 1 - drop, oz):
-            no_steps.append((x, y, z))
+        nx, nz = _door_normal(g, grp)
+        y = next(iter(grp))[1]
+        out_drop = []
+        exterior = False
+        for x, _, z in sorted(grp):
+            sides = [(x + nx, y, z + nz), (x - nx, y, z - nz)]
+            if not all(g.inb(*s) for s in sides):
+                continue
+            out_sides = [s for s in sides if out[s[2], s[1], s[0]]]
+            in_sides = [s for s in sides if not out[s[2], s[1], s[0]] and g.inside[s[2], s[1], s[0]]]
+            if len(out_sides) != 1 or len(in_sides) != 1 or not g.solid(in_sides[0][0], y - 1, in_sides[0][2]):
+                continue
+            exterior = True
+            ox, oy, oz = out_sides[0]
+            has_drop = False
+            if g.passable(ox, oy, oz, doors=False) and g.passable(ox, oy - 1, oz, doors=False) and not g.solid(ox, oy - 1, oz):
+                drop = 0
+                while oy - 1 - drop >= 0 and g.passable(ox, oy - 1 - drop, oz, doors=False) and not g.solid(ox, oy - 1 - drop, oz):
+                    drop += 1
+                has_drop = 1 <= drop <= 2 and oy - 1 - drop >= 0 and g.solid(ox, oy - 1 - drop, oz)
+            out_drop.append(has_drop)
+        if exterior and out_drop and any(out_drop):
+            no_steps.append(min(grp))
     findings = []
     if no_steps:
         findings.append(dict(check="exterior-door-no-steps", severity="warn", cells=sorted(no_steps)[:20],
@@ -1610,7 +1638,7 @@ def exterior_steps(g) -> tuple[dict, list]:
 def weak_gated_doors(g, gates: dict) -> tuple[dict, list]:
     """Key-rack / switch-gated doors made of paper-thin wood/glass/closet leaves (<= 100 HP) that break in one or
     two hits, defeating the key rack or switch."""
-    np = g.np
+    mat_hp = _material_hp(g)
     weak = []
     for x, y, z in sorted(gates):
         if not g.inb(x, y, z) or (x, y, z) in g.parent:
@@ -1621,10 +1649,16 @@ def weak_gated_doors(g, gates: dict) -> tuple[dict, list]:
             continue
         if re.search(r"atch|portaPotty|tallCabinet|bathroomStall", n, re.I):
             continue
-        try:
-            hp = int(p.get("MaxDamage") or 0)
-        except ValueError:
-            continue
+        raw_hp = p.get("MaxDamage")
+        if raw_hp is not None and str(raw_hp).strip():
+            try:
+                hp = int(raw_hp)
+            except ValueError:
+                continue
+        else:
+            hp = mat_hp.get(p.get("Material") or "")
+            if hp is None:
+                continue
         if hp <= WEAK_GATE_HP:
             weak.append((x, y, z, n, hp))
     findings = []

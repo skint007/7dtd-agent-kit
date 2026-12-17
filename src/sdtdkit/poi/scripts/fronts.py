@@ -14,11 +14,23 @@ east. A block the table doesn't know, or marks unsure, raises UnknownFront: rend
 """
 import json
 import os
+import re
 from pathlib import Path
 
 SIDES = ("south", "west", "north", "east")
 _PATH = Path(os.environ.get("SDTDKIT_FRONTS") or Path(__file__).with_name("fronts.json"))
 _DATA = None
+
+# Shared exemptions between design checks, facing table builds and furnish guards:
+# - FLOOR_EXEMPT: fixtures vanilla legitimately places at floor level in crawlspaces, windows, fences or gardens.
+# - FLOAT_EXEMPT: wall-mounted fixtures, fences, blinds and quest helpers that hang without a block underneath.
+FLOOR_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|cobweb|spiderWeb|breakerBox|recessedLight|"
+                          r"lightCeiling|lightPanelLED|lightSconce|lightWall|lightPorch|lightIndustrial|ceilingLight|"
+                          r"fluorescentLight|trackLight|sign|picture|painting|poster|calendar|wallClock|wallMirror|"
+                          r"commercialDistributionBox|pipeSmall|duct|airCondition|trapWindow|plant\w*Potted|spotlight|"
+                          r"motion[Ss]ensor)")
+FLOAT_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|bathroomStall|cntQuestRandomLootHelper|"
+                          r"cntMedicineCabinet|wallMount)")
 
 
 class UnknownFront(ValueError):
@@ -38,9 +50,6 @@ def table():
     return _data()["blocks"]
 
 
-_SUPPORT = None
-
-
 def off_floor(name):
     """For a prop vanilla (almost) never stands on the floor: {"n": placements, "floor": how many of them on the
     floor, "usual": where it is instead, e.g. "on a counter or ledge" or "1 above the floor"}. None for everything
@@ -52,10 +61,13 @@ def off_floor(name):
 def needs_support(name):
     """True when vanilla almost always rests this prop on a solid/counter/model block directly underneath it
     (standing lanterns, countertop appliances, control panel tops, shelf props — never hung over open air)."""
-    global _SUPPORT
-    if _SUPPORT is None:
-        _SUPPORT = set(_data().get("needs_support", ()))
-    return name in _SUPPORT
+    if FLOAT_EXEMPT.match(name):
+        return False
+    d = _data()
+    sup = d.get("_support")
+    if sup is None:
+        sup = d["_support"] = frozenset(d.get("needs_support", ()))
+    return name in sup
 
 
 # blocks.xml Place -> front at rotation 0, for props vanilla never places (so the table has no entry for them)

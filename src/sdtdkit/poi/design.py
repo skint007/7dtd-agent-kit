@@ -435,15 +435,7 @@ def _bathrooms(g: _Grid, toilets, doors) -> tuple[dict, list]:
 
 
 USER_DEVICES = re.compile(r"^(decoComputerMonitor|decoLaptop|radioHam|cntCashRegister|cntMicrowave|controlPanel)")
-# Props excluded from prop-on-floor / prop-floating because vanilla routinely puts them at floor level in crawlspaces,
-# windows, fences or as wall-mounted fixtures whose cell happens to sit above a sink/floor in vanilla.
-FLOOR_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|cobweb|spiderWeb|breakerBox|recessedLight|"
-                          r"lightCeiling|lightPanelLED|lightSconce|lightWall|lightPorch|lightIndustrial|ceilingLight|"
-                          r"fluorescentLight|trackLight|sign|picture|painting|poster|calendar|wallClock|wallMirror|"
-                          r"commercialDistributionBox|pipeSmall|duct|airCondition|trapWindow|plant\w*Potted|spotlight|"
-                          r"motion[Ss]ensor)")
-FLOAT_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|bathroomStall|cntQuestRandomLootHelper|"
-                          r"cntMedicineCabinet|wallMount)")
+DESK_OPEN = {0: "north", 1: "east", 2: "south", 3: "west"}
 
 
 def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
@@ -465,13 +457,14 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         x, y, z = int(x), int(y), int(z)
         n = g.name_id(int(g.type[z, y, x]))
         r = int(g.rot[z, y, x])
+        upright = r < 4 or 24 <= r <= 27                   # cardinal (0-3) and upright 45-degree diagonal (24-27)
         if (n == "terrDirt" and g.inside[z, y, x] and g.traits(g.name(x, y - 1, z))["kind"] == "solid"
                 and g.name(x, y + 1, z).startswith(("planted", "tree", "grass"))
                 and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())):
             soil.append((x, y, z))
         if g.traits(n)["kind"] != "model" and not CHAIR.match(n):     # woodChair1 and co. are block shapes
             continue
-        if (x, y, z) not in g.parent and y > 0 and r < 4 and fronts.needs_support(n) and not FLOAT_EXEMPT.match(n):
+        if (x, y, z) not in g.parent and y > 0 and upright and fronts.needs_support(n):
             tr = g.traits(n)
             if not (tr["door"] or tr["stair"] or tr["ladder"] or DEBRIS.match(n) or WALL_DECOR.match(n)):
                 bottom = [c for c in [(x, y, z), *view.children_of.get((x, y, z), ())] if c[1] == y]
@@ -482,17 +475,21 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             if sum(1 for dx, dz in STEP.values() if g.solid(x + dx, y, z + dz)
                    or g.name(x + dx, y, z + dz).startswith("cntModularCloset")) < 3:
                 in_open.append((x, y, z))
-        # the floor, not a counter top or a ledge along a wall: someone could stand beside it, level with it, and
-        # nowhere beside it is the floor a step lower (and the block underneath isn't itself a counter/cabinet/table)
-        under_n = g.name(x, y - 1, z)
-        if (r < 4 and (n.startswith(furnish.MEDICINE) or fronts.off_floor(n) and not FLOOR_EXEMPT.match(n))
-                and g.solid(x, y - 1, z) and not NOT_FLOOR.search(under_n)
-                and any(stand(x + dx, y, z + dz) for dx, dz in STEP.values())
-                and not any(stand(x + dx, y - 1, z + dz) for dx, dz in STEP.values())):
-            if n.startswith(furnish.MEDICINE):
-                low_medicine.append((x, y, z))
-            else:
-                on_floor.append((x, y, z, n))
+        # the floor, not a counter top or a ledge along a wall: someone could stand beside its footprint, level with
+        # it, and nowhere beside it is the floor a step lower (and nothing underneath is a counter/cabinet/table)
+        if (upright and (x, y, z) not in g.parent
+                and (n.startswith(furnish.MEDICINE) or fronts.off_floor(n) and not fronts.FLOOR_EXEMPT.match(n))
+                and g.solid(x, y - 1, z)):
+            foot = [(x, y, z)] + [c for c in view.children_of.get((x, y, z), ()) if c[1] == y]
+            foot_set = set(foot)
+            perim = {(cx + dx, y, cz + dz) for cx, _, cz in foot for dx, dz in STEP.values()} - foot_set
+            if (all(not NOT_FLOOR.search(g.name(cx, y - 1, cz)) for cx, _, cz in foot)
+                    and any(stand(px, y, pz) for px, _, pz in perim)
+                    and not any(stand(px, y - 1, pz) for px, _, pz in perim)):
+                if n.startswith(furnish.MEDICINE):
+                    low_medicine.append((x, y, z))
+                else:
+                    on_floor.append((x, y, z, n))
         if r > 3:
             continue
         if n == "bathroomStallDoor":
@@ -532,24 +529,25 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             wall_props += 1
             backwards.append((x, y, z, n))
             continue
+        if (n.startswith("cntMicrowave") and not back_wall and not front_wall
+                and (g.solid(x + fz, y, z - fx) or g.solid(x - fz, y, z + fx))):
+            # microwaves face east at rotation 0, so a north-assuming table turns any variant 90 deg sideways into a wall
+            wall_props += 1
+            backwards.append((x, y, z, n))
+            continue
         if v["basis"] != "wall" or (v.get("hug") or 0) < 0.9 or v.get("share", 0) < 0.9 or v.get("n", 0) < 20:
             continue                  # vanilla doesn't set it one way against a wall: nothing to judge by
         if front_wall or back_wall:
             wall_props += 1
             if front_wall and not back_wall:
                 backwards.append((x, y, z, n))
-        elif n.startswith("cntMicrowave") and (g.solid(x + fz, y, z - fx) or g.solid(x - fz, y, z + fx)):
-            # microwaves face east at rotation 0, so a north-assuming table turns them 90 deg sideways into the wall
-            wall_props += 1
-            backwards.append((x, y, z, n))
     dev_away = []
     for x, y, z, n, f in devices:
         uc = g.parent.get((x, y - 1, z), (x, y - 1, z))
         un = g.name(*uc)
         if DESK.match(un):
             dr = int(g.rot[uc[2], uc[1], uc[0]])
-            df = fronts.facing_at(un, dr) if dr < 4 else None
-            if df and f != df:
+            if dr < 4 and f != DESK_OPEN[dr]:
                 dev_away.append((x, y, z, n))
         else:
             near_seats = [s for s, (dx, dz) in STEP.items() if (x + dx, y - 1, z + dz) in seat_cells]
@@ -1730,7 +1728,7 @@ def _lights(g: _Grid) -> tuple[dict, list]:
 
 
 def _workstations(g: _Grid) -> tuple[dict, list]:
-    """Live heat-generating player workstations/collectors (cntApiary, dewCollector, workbench, chemistryStation,
+    """Live heat-generating player workstations/collectors (cntApiary, cntDewCollector, workbench, chemistryStation,
     forge, cementMixer, campfire): vanilla never places them in POIs (0 of 1,105) because they generate heatmap
     (attracting screamers) and hand out working crafting stations. Use busted/collapsed variants or custom lootable
     blocks without HeatMapStrength."""

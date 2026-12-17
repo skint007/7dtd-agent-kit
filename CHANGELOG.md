@@ -36,7 +36,7 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
     porch (0.2% in vanilla).
   - `weak-gated-door`: flags switch- or key-rack-gated doors of <= 100 HP (glass, screen, sliding or closet leaves)
     that break in one or two hits (2.5% in vanilla).
-  - `live-workstation`: flags live heat-generating player workstations/collectors (`cntApiary`, `dewCollector`,
+  - `live-workstation`: flags live heat-generating player workstations/collectors (`cntApiary`, `cntDewCollector`,
     `workbench`, `chemistryStation`, `forge`, `cementMixer`, `campfire`; 0 of 1,105 vanilla POIs) that attract
     screamers.
 - `details.gable_roof` takes an optional `inside_tex=` paint word to paint the inward face of both gable-end walls

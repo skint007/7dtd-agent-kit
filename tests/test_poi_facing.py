@@ -42,8 +42,17 @@ def test_off_floor_and_needs_support():
         assert fronts.off_floor(name) is None, f"{name} is a floor/surface prop, not off_floor"
     for name in ("lanternDecorLightRandomHelper", "lanternOld_01", "controlPanelTop01", "decoLaptop", "cntCoffeeMaker"):
         assert fronts.needs_support(name), f"{name} should need support below"
-    for name in ("lanternOld_02", "lanternOld_03", "lanternOld_04", "loudspeaker"):
+    for name in ("lanternOld_02", "lanternOld_03", "lanternOld_04", "loudspeaker",
+                 "cntMedicineCabinetClosedRandomLootHelper", "wallMountSinkCommercial"):
         assert not fronts.needs_support(name), f"{name} mounts on walls/ceilings, not resting below"
+    for name in ("semiFlatbedFront", "semiFlatbedMiddle", "semiFlatbedBack"):
+        assert fronts.off_floor(name) is None, f"{name} is a ground vehicle, not off_floor"
+
+
+def test_needs_support_refreshes_on_data_reload(monkeypatch):
+    assert fronts.needs_support("decoLaptop")
+    monkeypatch.setattr(fronts, "_DATA", {"blocks": {}, "off_floor": {}})   # legacy table without needs_support
+    assert not fronts.needs_support("decoLaptop")
 
 
 @pytest.mark.parametrize("name,front", [

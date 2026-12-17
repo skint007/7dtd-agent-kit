@@ -1647,3 +1647,84 @@ def test_lights_workstations_floating_and_device_facing(kit, tmp_path):
     for chk in ("lights-unlit", "live-workstation", "prop-floating", "prop-on-floor",
                 "desk-facing-wall", "device-facing-away", "prop-facing-wall"):
         assert chk not in found, f"unexpected {chk}: {found[chk]}"
+
+
+def test_pr66_review_round_one_regressions(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    layout = importlib.import_module("sdtdkit.poi.layout")
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    # 1. wall-mounted fixtures (medicine cabinet, wallMountSink) against a wall over air are accepted by furnish
+    b = _room(Builder, paint, sx=16, sz=16)
+    f.back_to(b, 4, 2, 1, "cntMedicineCabinetClosedRandomLootHelper", "south")
+    f.back_to(b, 6, 2, 1, "wallMountSinkCommercial", "south")
+    # 2. multi-block ground vehicles (semiFlatbed*) are accepted on flat concrete
+    b_lot = Builder(20, 6, 20)
+    b_lot.fill(0, 0, 0, 19, 0, 19, "concreteShapes:cube", 0, paint(2))
+    f.face(b_lot, 6, 1, 6, "semiFlatbedFront", "west")
+    f.face(b_lot, 6, 1, 14, "semiFlatbedBack", "west")
+
+    # 3. upright diagonal rotations (24-27) still trigger prop-floating and prop-on-floor
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.put(5, 3, 5, "lanternOld_01", 24)
+    b.put(8, 1, 8, "decoLaptop", 24)
+    g = _grid(cfg, b, tmp_path, "diag")
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "prop-floating" in found and (5, 3, 5) in [tuple(c) for c in found["prop-floating"]["cells"]]
+    assert "prop-on-floor" in found and (8, 1, 8) in [tuple(c) for c in found["prop-on-floor"]["cells"]]
+
+    # 4. double door step detection is symmetric across rot 0 and rot 2 (step on one half only warns on both)
+    for rot, px in ((0, 8), (2, 7)):
+        bd = Builder(16, 8, 16)
+        bd.props = [("PrefabSize", "16, 8, 16"), ("YOffset", "0")]
+        bd.fill(0, 0, 0, 15, 0, 15, "terrDirt")
+        bd.fill(4, 1, 4, 12, 1, 12, "concreteShapes:cube", 0, paint(2))
+        for x in range(4, 13):
+            for z in (4, 12):
+                bd.fill(x, 2, z, x, 5, z, "concreteShapes:cube", 0, paint(2))
+        for z in range(4, 13):
+            for x in (4, 12):
+                bd.fill(x, 2, z, x, 5, z, "concreteShapes:cube", 0, paint(2))
+        bd.mark_inside(5, 2, 5, 11, 5, 11)
+        bd.clear(7, 2, 4, 8, 3, 4)
+        bd.put(px, 2, 4, "commercialGlassDoorDouble", rot)
+        bd.put(7, 1, 3, "concreteShapes:cube", 0, paint(2))       # step on left half only
+        _, fs = layout.exterior_steps(_grid(cfg, bd, tmp_path, f"dbl_half_{rot}"))
+        assert len(fs) == 1 and len(fs[0]["cells"]) == 1, (rot, fs)
+        bd.put(8, 1, 3, "concreteShapes:cube", 0, paint(2))       # step on both halves -> clean
+        assert not layout.exterior_steps(_grid(cfg, bd, tmp_path, f"dbl_full_{rot}"))[1]
+
+    # 5. desk colour does not hide device-facing-away; 6. all 5 microwave variants caught sideways
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.put(12, 1, 8, "cntDeskMetalBrownRandomLootHelper", 0)       # brown desk (basis=corner in fronts.json)
+    b.put(12, 2, 8, "decoLaptop", 2)                              # faces south, desk open north
+    mws = ("cntMicrowaveOvenVer1Closed", "cntMicrowaveOvenVer1Open",
+           "cntMicrowaveOvenVer2Closed", "cntMicrowaveOvenVer2Open", "cntMicrowaveRandomLootHelper")
+    for i, mw in enumerate(mws):
+        b.put(1, 1, 3 + 2 * i, "cntCabinetBottomFiller", 0)
+        b.put(1, 2, 3 + 2 * i, mw, 1)                             # faces south, west wall at x=0 -> sideways
+    g = _grid(cfg, b, tmp_path, "desks_mws")
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "device-facing-away" in found and "decoLaptop" in found["device-facing-away"]["blocks"]
+    assert "prop-facing-wall" in found and set(mws) <= set(found["prop-facing-wall"]["blocks"])
+
+    # 7. Builder.light_on resolves child cells of multi-block lights and rejects negative coordinates
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.put(6, 4, 6, "fluorescentLight", 0)
+    child = b.children_of[(6, 4, 6)][0]
+    b.light_on(*child)
+    assert not design._lights(_grid(cfg, b, tmp_path, "fl_child"))[1]
+    with pytest.raises(AssertionError):
+        b.light_on(-1, 4, 6)
+
+    # 9. door omitting MaxDamage resolves material HP (elevatorTest -> Mwood_regular 225 HP, not 0 HP)
+    b = _room(Builder, paint, sx=14, sz=14)
+    b.fill(1, 1, 7, 12, 4, 7, "concreteShapes:cube", 0, paint(2))
+    b.clear(5, 1, 7, 6, 2, 7)
+    b.put(6, 1, 7, "elevatorTest", 0)
+    b.put(3, 2, 1, "keyRackWood01", 0)
+    b.trigger(3, 2, 1, fires=(1,), unlock=True)
+    b.trigger(6, 1, 7, fired_by=(1,))
+    g = _grid(cfg, b, tmp_path, "mat_hp")
+    _, _, gates = design._gates(g, design._trigger_records(g))
+    assert not layout.weak_gated_doors(g, gates)[1]

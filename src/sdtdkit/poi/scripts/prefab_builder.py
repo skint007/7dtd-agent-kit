@@ -403,7 +403,10 @@ class Builder:
 
     def light_on(self, x, y, z, on=True):
         """Switch a Class=Light fixture on or off (BlockLight cMetaOriginalState=1 | cMetaOn=2, meta 3).
-        Builder.put leaves meta 0 (switched off); vanilla lights ~36% of a POI's lamps and never leaves all off."""
+        Builder.put leaves meta 0 (switched off); vanilla lights ~36% of a POI's lamps and never leaves all off.
+        Accepts any cell of a multi-block light and applies the state to its parent cell."""
+        assert self.inb(x, y, z), (x, y, z)
+        x, y, z = self.reserved.get((x, y, z), (x, y, z))
         if on:
             self.blocks[z, y, x] |= np.uint32(3 << 22)
         else:
