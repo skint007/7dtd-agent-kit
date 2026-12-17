@@ -57,6 +57,16 @@ def test_needs_support_refreshes_on_data_reload(monkeypatch):
     assert not fronts.needs_support("decoLaptop")
 
 
+def test_off_floor_tie_breaker_is_order_independent():
+    from collections import Counter
+    from sdtdkit.poi import facing
+    a = Counter({"0:model": 20, "1:solid": 20, "0:floor": 3, "2:solid": 12})
+    b = Counter({"1:solid": 20, "0:model": 20, "2:solid": 12, "0:floor": 3})
+    assert facing.off_floor(a) == facing.off_floor(b)
+    assert facing.off_floor(Counter({"0:model": 20, "1:solid": 20, "0:floor": 1, "2:solid": 12})) == \
+        facing.off_floor(Counter({"1:solid": 20, "0:model": 20, "2:solid": 12, "0:floor": 1}))
+
+
 @pytest.mark.parametrize("name,front", [
     ("cntSedan01Red", "north"),             # the wall rule said west: parked cars have a kerb at their side
     ("cntMinivan01Orange", "north"),

@@ -169,7 +169,7 @@ def _top(c: Counter):
     n = sum(c.values())
     if not n:
         return None, 0, 0.0
-    side, k = max(c.items(), key=lambda kv: kv[1])
+    side, k = max(c.items(), key=lambda kv: (kv[1], kv[0]))
     return side, n, k / n
 
 
@@ -178,7 +178,7 @@ def _corner(c: Counter):
     n = sum(c.values())
     if n < MIN_N:
         return None
-    (a, ka), (b, kb) = (sorted(c.items(), key=lambda kv: -kv[1]) + [(None, 0), (None, 0)])[:2]
+    (a, ka), (b, kb) = (sorted(c.items(), key=lambda kv: (-kv[1], kv[0])) + [(None, 0), (None, 0)])[:2]
     if a and b and (SIDES.index(a) - SIDES.index(b)) % 2 and ka / n >= 0.3 and kb / n >= 0.3 and (ka + kb) / n >= 0.8:
         return sorted((a, b), key=SIDES.index)
     return None
@@ -221,7 +221,7 @@ def off_floor(under: Counter) -> dict | None:
     if n < OFF_FLOOR_N:
         return None
     floor = under.get("0:floor", 0) + under.get("0:solid", 0) + under.get("0:terrain", 0)
-    gap, kind = max(under.items(), key=lambda kv: kv[1])[0].split(":")
+    gap, kind = max(under.items(), key=lambda kv: (kv[1], kv[0]))[0].split(":")
     # countertop/tabletop props (usual: on a counter or another prop) show up on floors ~3-6% in ruined vanilla rooms;
     # wall/ceiling fixtures use a tighter cutoff so strip lights and recessed lights laid on walls/steps don't trip it
     limit = OFF_FLOOR_COUNTER_SHARE if (gap == "0" and kind in ("counter", "model")) else OFF_FLOOR_WALL_SHARE
