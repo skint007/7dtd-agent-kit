@@ -61,7 +61,7 @@ WALL_DECOR = re.compile(r"^(conduit|pipe|sign(?!Letter)|wallClock|wallMirror|pic
                         r"spiderWeb|fireExtinguisher|bulletin)", re.I)
 AGAINST_WALL = re.compile(r"^(cntFileCabinet|cntBookShelfSingle|cntBookShelf(?!Double)|cntFridge|cntCupboard|cntLocker|"
                           r"cntGunSafe|cntDresser|cntWardrobe|cntMedicineCabinet)", re.I)
-DESK = re.compile(r"^(cntDesk|officeDesk|deskOffice|cntDeskWood)", re.I)
+DESK = re.compile(r"^(cntDesk(?!Safe)|officeDesk|deskOffice|cntDeskWood)", re.I)
 CHAIR = re.compile(r"^(officeChair|oldChair|chairWood|woodChair|chair\d|diningChair|metalChair)", re.I)
 # Paints with a horizontal pattern (bands, boards, panels). Measured on all v3.4 vanilla prefabs: each runs as a
 # 1-tall band along a wall hundreds of times and as a 1-wide vertical strip 0-6% of the time, so on a pillar or
@@ -464,12 +464,18 @@ def _facing(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             soil.append((x, y, z))
         if g.traits(n)["kind"] != "model" and not CHAIR.match(n):     # woodChair1 and co. are block shapes
             continue
-        if (x, y, z) not in g.parent and y > 0 and upright and fronts.needs_support(n):
-            tr = g.traits(n)
-            if not (tr["door"] or tr["stair"] or tr["ladder"] or DEBRIS.match(n) or WALL_DECOR.match(n)):
-                bottom = [c for c in [(x, y, z), *view.children_of.get((x, y, z), ())] if c[1] == y]
-                if all(g.traits(g.name(cx, y - 1, cz))["kind"] == "air" for cx, _, cz in bottom):
+        if (x, y, z) not in g.parent and y > 0 and upright:
+            if n.startswith("controlPanelTop"):
+                # controlPanelTop01..07 sit on a base/counter or mount against a wall, never floating in mid-air
+                if (g.traits(g.name(x, y - 1, z))["kind"] == "air"
+                        and not any(g.solid(x + dx, y, z + dz) for dx, dz in STEP.values())):
                     floating.append((x, y, z, n))
+            elif fronts.needs_support(n):
+                tr = g.traits(n)
+                if not (tr["door"] or tr["stair"] or tr["ladder"] or DEBRIS.match(n) or WALL_DECOR.match(n)):
+                    bottom = [c for c in [(x, y, z), *view.children_of.get((x, y, z), ())] if c[1] == y]
+                    if all(g.traits(g.name(cx, y - 1, cz))["kind"] == "air" for cx, _, cz in bottom):
+                        floating.append((x, y, z, n))
         if n.startswith("cntModularCloset"):               # the inside of a reach-in closet: walls or more of it round it
             closets += 1
             if sum(1 for dx, dz in STEP.values() if g.solid(x + dx, y, z + dz)

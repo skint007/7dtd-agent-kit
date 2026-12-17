@@ -1556,7 +1556,7 @@ def counters_and_umbrellas(g) -> tuple[dict, list]:
     if missing_corners:
         findings.append(dict(check="missing-corner-cabinet", severity="warn", cells=sorted(missing_corners)[:20],
                              message=f"{len(missing_corners)} inside room corners between perpendicular cabinet runs "
-                                     "are left empty (vanilla: 0 across all POIs). Fill the corner with a cabinet "
+                                     "are left empty (vanilla: 1 of 487 quest POIs, 0.2%). Fill the corner with a cabinet "
                                      "(cntCabinetBottomFiller / cntCabinetOldBottom) so the counter wraps cleanly."))
     if bad_umbrellas:
         findings.append(dict(check="umbrella-without-table", severity="warn", cells=sorted(bad_umbrellas)[:20],

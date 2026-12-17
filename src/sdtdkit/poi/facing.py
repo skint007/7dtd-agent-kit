@@ -243,6 +243,21 @@ def needs_support(under: Counter) -> bool:
     return in_air / n <= SUPPORT_AIR_SHARE
 
 
+# Sibling appliance families whose rare variants (e.g. Ver1Open, cntCashRegister, decoLaptopScreen2) use distinct
+# model prefabs placed < OFF_FLOOR_N times in vanilla, so they inherit their family's pooled floor statistics.
+OFF_FLOOR_FAMILIES = (
+    ("cntMicrowave", "cntMicrowaveRandomLootHelper"),
+    ("cntCashRegister", "cntCashRegisterRandomLootHelper"),
+    ("decoLaptop", "decoLaptop"),
+    ("decoComputerMonitor", "decoComputerMonitorKeyboardMouse"),
+    ("cntCoffeeMaker", "cntCoffeeMaker"),
+    ("cntChemPile", "cntChemPileSmall"),
+    ("cntgasRange", "cntgasRangeGrey"),
+    ("controlPanelTop", "controlPanelTop01"),
+    ("umbrellaTable", "umbrellaTableUpRed"),
+)
+
+
 def build(cfg: Config, out: Path = FRONTS) -> dict:
     """Measure vanilla and write the fronts table the builder scripts read."""
     gd = _gamedata(cfg)
@@ -274,6 +289,13 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
                     pv = off_floor(pooled[m]["under"])
                     if pv:
                         v, mine = pv, False
+            if v is None and (own_n < OFF_FLOOR_N and (m not in pooled or sum(pooled[m]["under"].values()) < OFF_FLOOR_N)):
+                for prefix, rep in OFF_FLOOR_FAMILIES:
+                    if n.startswith(prefix) and not n.endswith("_Player") and rep in model_of:
+                        pv = off_floor(pooled[model_of[rep]]["under"])
+                        if pv:
+                            v, mine = pv, False
+                        break
             if v:
                 lifted[n] = v if mine else dict(v, pooled=True)    # figures of every block drawn with its model
         if not FLOAT_EXEMPT.match(n):

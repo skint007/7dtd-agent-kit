@@ -407,6 +407,9 @@ class Builder:
         Accepts any cell of a multi-block light and applies the state to its parent cell."""
         assert self.inb(x, y, z), (x, y, z)
         x, y, z = self.reserved.get((x, y, z), (x, y, z))
+        name = self.name(x, y, z)
+        if self.game.props(name).get("Class") != "Light":
+            raise ValueError(f"{name} at {(x, y, z)} is not a Class=Light block")
         if on:
             self.blocks[z, y, x] |= np.uint32(3 << 22)
         else:

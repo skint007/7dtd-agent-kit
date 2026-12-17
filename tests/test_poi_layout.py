@@ -1728,3 +1728,61 @@ def test_pr66_review_round_one_regressions(kit, tmp_path):
     g = _grid(cfg, b, tmp_path, "mat_hp")
     _, _, gates = design._gates(g, design._trigger_records(g))
     assert not layout.weak_gated_doors(g, gates)[1]
+
+
+def test_pr66_review_round_two_regressions(kit, tmp_path):
+    cfg, Builder, paint, f, _ = kit
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    # 1. floating controlPanelTop* caught uniformly across all colours, while wall-mounted is allowed
+    b = _room(Builder, paint, sx=16, sz=16)
+    panels = ("controlPanelTop03Grey", "controlPanelTop03White", "controlPanelTop03",
+              "controlPanelTop04", "controlPanelTop05", "controlPanelTop06")
+    for i, nm in enumerate(panels):
+        with pytest.raises(ValueError, match="float"):
+            f.face(b, 3 + 2 * i, 3, 8, nm, "north")
+        b.put(3 + 2 * i, 3, 8, nm, 0)                         # floating in mid-air
+    # wall-mounted over air (against south wall z=0) is allowed in both furnish and poi design
+    f.back_to(b, 4, 3, 1, "controlPanelTop03Grey", "south")
+    f.back_to(b, 6, 3, 1, "controlPanelTop03White", "south")
+    g = _grid(cfg, b, tmp_path, "cp_float")
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "prop-floating" in found
+    assert set(panels) <= set(found["prop-floating"]["blocks"])
+    assert (4, 3, 1) not in [tuple(c) for c in found["prop-floating"]["cells"]]
+    assert (6, 3, 1) not in [tuple(c) for c in found["prop-floating"]["cells"]]
+
+    # 2. rare countertop appliance variants caught on the floor in both furnish and poi design
+    b = _room(Builder, paint, sx=16, sz=16)
+    rare = ("cntMicrowaveOvenVer1Open", "cntMicrowaveOvenVer1Closed", "cntMicrowaveOvenVer2Open",
+            "cntCashRegister", "decoLaptopScreen2")
+    for i, nm in enumerate(rare):
+        with pytest.raises(ValueError, match="floor"):
+            f.face(b, 3 + 2 * i, 1, 8, nm, "north")
+        b.put(3 + 2 * i, 1, 8, nm, 0)
+    g = _grid(cfg, b, tmp_path, "rare_floor")
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "prop-on-floor" in found and set(rare) <= set(found["prop-on-floor"]["blocks"])
+
+    # 3. Builder.light_on refuses non-Light blocks (such as a powered door's child cell) without changing meta
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.clear(6, 1, 0, 6, 2, 0)
+    b.put(6, 1, 0, "vaultDoor01_Powered", 0)
+    before = int(b.blocks[0, 1, 6])
+    with pytest.raises(ValueError, match="Light"):
+        b.light_on(6, 2, 0)
+    assert int(b.blocks[0, 1, 6]) == before
+
+    # 4. cntDeskSafe* is not treated as a desk for desk-facing-wall or device-facing-away
+    b = _room(Builder, paint, sx=16, sz=16)
+    b.put(6, 1, 1, "cntDeskSafe", 2)                          # safe pushed against south wall
+    b.put(6, 2, 1, "decoLaptop", 0)                           # facing north (away from safe's rot 2)
+    g = _grid(cfg, b, tmp_path, "desksafe")
+    assert not design._furniture(g)[1]
+    found = {x["check"]: x for x in design._facing(g, design._WalkView(g))[1]}
+    assert "device-facing-away" not in found
+
+    # 5. umbrellaTable* refused at y=0 as well as y>0
+    b = Builder(8, 6, 8)
+    with pytest.raises(ValueError, match="table"):
+        f.face(b, 4, 0, 4, "umbrellaTableUpWhite", "north")

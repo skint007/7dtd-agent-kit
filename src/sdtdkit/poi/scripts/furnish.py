@@ -604,11 +604,15 @@ def matching_appliance(b, x, y, z, name, rot):
 def _not_floating(b, x, y, z, name, cells):
     """Raise when a resting prop (standing lantern, countertop appliance, control panel top, shelf prop) would
     float over empty air, or a table umbrella would sit without a table underneath."""
-    if name.startswith("umbrellaTable") and y > 0:
-        under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
+    if name.startswith("umbrellaTable"):
+        under = "air" if y == 0 else b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
         if under == "air" or under.startswith("terr") or under.endswith(":cube"):
             raise ValueError(f"{name} at {(x, y, z)} needs a table underneath (such as decoTableRound or decoPicnicTable), "
                              f"found {under}")
+    if name.startswith("controlPanelTop") and y > 0:
+        if b.is_air(x, y - 1, z) and not any(solid(b, x + dx, y, z + dz) for dx, dz in STEP.values()):
+            raise ValueError(f"{name} at {(x, y, z)} would float over empty air: rest it on a controlPanelBase / "
+                             "counter or mount it against a wall")
     if fronts.needs_support(name) and y > 0:
         bottom = [c for c in cells if c[1] == y]
         if all(b.is_air(cx, y - 1, cz) for cx, _, cz in bottom):

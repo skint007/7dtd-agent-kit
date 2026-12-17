@@ -30,7 +30,7 @@ FLOOR_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|co
                           r"commercialDistributionBox|pipeSmall|duct|airCondition|trapWindow|plant\w*Potted|spotlight|"
                           r"motion[Ss]ensor)")
 FLOAT_EXEMPT = re.compile(r"^(chainlinkFence|curtain|miniblind|verticalBlinds|bathroomStall|cntQuestRandomLootHelper|"
-                          r"cntMedicineCabinet|wallMount)")
+                          r"cntMedicineCabinet|wallMount|controlPanelTop)")
 
 
 class UnknownFront(ValueError):
