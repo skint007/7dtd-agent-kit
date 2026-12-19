@@ -90,7 +90,8 @@ If `configured` is false or `problems` names a path:
 
 1. `7dtd-kit xml-check <mod>`: seconds, offline. Every xpath matches, names exist, Localization.csv.
 2. `7dtd-kit mod load-check <mod>`: boots a throwaway dedicated server with only that mod (~30 s) and reports
-   load errors, patches that did not apply and exceptions naming the mod or what it adds.
+   load errors, patches that did not apply and exceptions naming the mod or what it adds. Any config file the game
+   failed to load (`game_data_failed`) fails it too.
 3. Behaviour: `7dtd-kit server create <name>` then `server start <name> --mod <folder>` and drive it with
    `server console` or the AgentBridge (`7dtd-kit bridge call <name> help`). See `references/testing.md`.
 4. Client-only things (UI, input, camera, rendering) need a game client. Drive the agent's own hidden client:

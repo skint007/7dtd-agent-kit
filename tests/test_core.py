@@ -85,6 +85,33 @@ def test_log_parse_noise_and_mod_report():
     assert rep["mods"]["MyMod"]["loaded"]
     assert rep["xml_patches_not_applied"][0]["file"] == "items.xml"
     assert len(rep["errors_mentioning_mod"]) == 1
+    assert rep["game_data_failed"] == []
+
+
+def test_failed_config_load_is_one_entry_and_reported():
+    # Captured from a server log (#83). Unity prints the rest of an exception's message and its managed trace
+    # unindented, then a blank line; all of it belongs to the EXC, or the line naming the mod is lost.
+    text = "\n".join([
+        "2026-12-19T19:44:41 16.248 EXC [WorldStaticData] XMLFailedToLoad: XML loader: Loading and parsing "
+        "'blocks.xml' failed",
+        "Model with name #@modfolder(ShapeTestBad):Resources/ShapeTest.unity3d?NoSuchPrefab not found",
+        "  at BlockShapeNew.Init (Block _block) [0x000d7] in <30ed65ae8afe468ab2221064b736c17f>:0 ",
+        "UnityEngine.StackTraceUtility:ExtractStringFromException(Object)",
+        "Log:Exception(Exception, String, LoggerData&)",
+        "",
+        "WARNING: Shader Unsupported: '7DTD_Unity5/WaterInBucket' - All subshaders removed",
+        "2026-12-19T19:44:42 16.960 EXC [WorldStaticData] XMLFailedToLoad: XML loader: Loading and parsing "
+        "'recipes.xml' failed",
+        "No item/block with name 'resourceScrapPolymers' existing",
+        "",
+    ])
+    entries = logs.parse(text)
+    assert [e.level for e in entries] == ["EXC", "RAW", "EXC"]
+    assert len(entries[0].extra) == 4
+    rep = logs.mod_report(entries, ["ShapeTestBad"], ["ShapeTestBad"])
+    assert len(rep["errors_mentioning_mod"]) == 1
+    assert [d["file"] for d in rep["game_data_failed"]] == ["blocks.xml", "recipes.xml"]
+    assert rep["game_data_failed"][1]["error"] == ["No item/block with name 'resourceScrapPolymers' existing"]
 
 
 def test_set_properties_ignores_commented_copies():

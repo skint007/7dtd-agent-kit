@@ -427,7 +427,9 @@ def log(cfg: Config, name: str, tail: int = 80, problems_only: bool = False, gre
     if grep:
         rx = re.compile(grep, re.I)
         entries = [e for e in entries if rx.search(e.message) or any(rx.search(x) for x in e.extra)]
-    return {"log": str(path), "lines": [e.text() for e in entries[-tail:]], "total_entries": len(entries)}
+    # A grep hit is shown whole: the matching line may be deep in an exception's trace.
+    lines = [e.text(len(e.extra)) if grep else e.text() for e in entries[-tail:]]
+    return {"log": str(path), "lines": lines, "total_entries": len(entries)}
 
 
 # --- install ----------------------------------------------------------------------------------
