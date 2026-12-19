@@ -119,10 +119,10 @@ paints and props vanilla uses in each part of a building, with shares. What it s
 | Part | Plain cubes | What vanilla puts there |
 |---|---|---|
 | Outside walls (`wall_out`) | 41% houses, 38% shops, 27% industry | Houses: wood or brick, `windowTrim` + `windowTrimBottom` round windows, half blocks, poles. Shops: brick or concrete, half blocks, plates, `doorTrim1m`. Industry: plates, poles, I-beams, rust paint |
-| Their top course (`wall_out_top`) | 1-5% | Never left as cubes. Houses: the eaves (`wedge60Tip`, `wedge60TipHalf`). Shops: a parapet of `cubeHalf`, `cubeQuarter`, plates |
+| Their top course (`wall_out_top`) | 1-6% | Never left as cubes. Houses: the eaves (`wedge60Tip`, `wedge60TipHalf`). Shops: a parapet of `cubeHalf`, `cubeQuarter`, plates |
 | Their bottom course (`wall_out_base`) | 29-39% | `cubeTrimHalfSplit`, `cubeBaseboard`, half blocks, ramps and wedges for steps |
-| Inside walls at the ceiling (`wall_in_top`) | 33-40% | `crown` (10% of those cells in houses, paint 121 Crown_oak), half-block bulkheads, floor joists, trusses |
-| Inside walls at the floor (`wall_in_base`) | 31-40% | `cubeBaseboard` (also 4Sided, ChairRail), half blocks, plates |
+| Inside walls at the ceiling (`wall_in_top`) | 34-41% | `crown` (10% of those cells in houses, paint 121 Crown_oak), half-block bulkheads, floor joists, trusses |
+| Inside walls at the floor (`wall_in_base`) | 33-41% | `cubeBaseboard` (also 4Sided, ChairRail), half blocks, plates |
 | Ceilings | 49% houses, 62% shops | Houses: paint 62 Drywall_ceiling, wedges under a pitched roof. Shops: paint 106 Drop_ceiling01, half blocks and plates |
 | Roofs | 11% houses, 41% shops | Houses: `wedge60Tip` 26%, `wedge60Incline` 12%, `wedge60` 11%, ramps; paint 66 Shingles_asphalt or 47 Clay_roof. Shops: flat, paint 148 Tarpaper, half blocks, plates |
 | Floors | 64-85% | Mostly cubes; the paint does the work (75 polished wood, 36 carpet, 114 / 37 tile) |
@@ -219,8 +219,8 @@ sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on
 The outside is the first thing a player sees, and grey concrete with some brick and broken parts is the look players
 complain about: every POI of a pack reads as the same building. Vanilla v3.5 outside walls (body and bottom
 course) were measured, counting only faces that look at outdoor air. The median house or farm shows 0-4% bare
-concrete, the median shop or factory 9-11%, and downtown 17%. Nine in ten POIs of a theme stay under 23-31%
-(wilderness 35%, downtown 41%, oldwest 2%). The first scripted pack ran 27-96%, with a median of 64%.
+concrete, the median shop or factory 10-11%, and downtown 18%. Nine in ten POIs of a theme stay under 24-30%
+(wilderness 34%, downtown 42%, oldwest 2%). The first scripted pack ran 27-96%, with a median of 64%.
 
 **Choose the scheme before the first `fill`.** `7dtd-kit poi schemes <theme>` lists each vanilla POI's outside walls,
 finishes most used first (material, paint, share of the wall faces), with its bottom course and roof.

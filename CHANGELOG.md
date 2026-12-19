@@ -9,6 +9,23 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.1 (2026-12-19)
+
+- `poi design`, `poi schemes` and `poi pack` read more buildings' outside walls. Bars, railings, chain-link and
+  other screens you can see through no longer hide the wall behind them: a bare-concrete building wrapped in bars
+  read 29% bare concrete and now reads 100%, like the same building without them. Open-front sheds, carports, gas
+  station canopies and parking decks now have outside walls (a roofed shed with no front wall had none). A wall
+  built on the prefab's edge now has a bottom course where it meets the ground (`YOffset`), so wood siding over a
+  brick plinth reports `base: brickShapes` instead of none.
+- The vanilla figures moved a little. 857 vanilla POIs now have enough outside wall to grade, up from 842. Bare
+  concrete on outside walls: downtown median 18% (was 17%), shops and factories 10-11% (was 9-11%), nine in ten
+  POIs of a theme under 24-30% (was 23-31%). Plain cubes in the top course of outside walls rose to 1-6% of cells
+  (was 1-5%), and in inside walls at the ceiling and floor to 34-41% and 33-41%. `poi design` flags a plain top
+  course a little less readily: that line (nine in ten vanilla POIs of the tier) fell 1-8 points, to 86% at tier 1,
+  since open sheds and parking decks with plainer parapets now count. Its other per-part lines moved by 3 points or
+  less. Run `7dtd-kit install-skill <agent>` after updating. The
+  vanilla cache is measured again on first use (about 30 s).
+
 ## 0.14.0 (2026-12-16)
 
 - New `poi design` checks from player walkthroughs (counters, lighting, appliances, props, doors, roofs):
