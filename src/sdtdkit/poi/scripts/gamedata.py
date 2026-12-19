@@ -100,7 +100,7 @@ class _Def(NamedTuple):
 
 
 class _Meta(NamedTuple):
-    """What decides how the game builds from an element: its first Extends as (block name, excluded properties)
+    """What decides how the game builds from an element: its first Extends as (block name, raw param1)
     (BlocksFromXml.ParseExtendedBlock), the value of its last Extends (the one the drop copy reads), and whether it
     has a <dropextendsoff/> or a <drop>."""
     ext: tuple | None
@@ -114,23 +114,29 @@ NO_META = _Meta(None, None, False, False)
 
 def _meta(el):
     """The _Meta of an element (NO_META for none, or one with no Extends and no drop elements)."""
-    ext = last = None
+    if el is None:
+        return NO_META
+    props = el.findall("property")
+    ext = [p for p in props if p.get("name") == "Extends"]
     dropoff = drop = False
-    for c in () if el is None else el:
-        if c.tag == "property" and c.get("name") == "Extends":
-            last = c.get("value", "")
-            if ext is None:
-                ext = last, frozenset(s.strip() for s in (c.get("param1") or "").split(",") if s.strip())
-        elif c.tag == "dropextendsoff":
-            dropoff = True
-        elif c.tag == "drop":
-            drop = True
-    return _Meta(ext, last, dropoff, drop) if ext or dropoff or drop else NO_META
+    if len(props) < len(el):        # something besides properties
+        dropoff, drop = el.find("dropextendsoff") is not None, el.find("drop") is not None
+    if not (ext or dropoff or drop):
+        return NO_META
+    if not ext:
+        return _Meta(None, None, dropoff, drop)
+    return _Meta((ext[0].get("value", ""), ext[0].get("param1")), ext[-1].get("value", ""), dropoff, drop)
+
+
+def _skip(param1):
+    """The properties an Extends' param1 excludes."""
+    return frozenset(s.strip() for s in (param1 or "").split(",") if s.strip())
 
 
 def _extends(el):
     """(block name, excluded properties) from an element's first Extends, or None (also for no element)."""
-    return _meta(el).ext
+    ext = _meta(el).ext
+    return ext and (ext[0], _skip(ext[1]))
 
 
 def _own(el):
@@ -292,7 +298,7 @@ class GameData:
         if ext is None:
             return None, frozenset(), None
         base = self._find(ext[0], False, before)
-        return base, ext[1], None if base else ext[0]
+        return base, _skip(ext[1]), None if base else ext[0]
 
     def _ok(self, fm, sm):
         """Whether the game builds it (as for _base, against what's been read so far). It throws when the base isn't
@@ -304,7 +310,8 @@ class GameData:
             return True
         if self._where(ext[0], False) is None:
             return False
-        return fm.dropoff or sm.dropoff or sm.drop or self._where(sm.last or fm.last, False) is not None
+        last = sm.last or fm.last
+        return fm.dropoff or sm.dropoff or sm.drop or last == ext[0] or self._where(last, False) is not None
 
     def exists(self, name):
         """Whether the game registers a block by this name (see _register). A family such as woodShapes is not a block
