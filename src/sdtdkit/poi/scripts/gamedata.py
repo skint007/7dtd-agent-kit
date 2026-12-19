@@ -1,7 +1,7 @@
 """Looks up block and shape definitions (with `Extends` inheritance) from the game's config, plus the blocks that mods
 add. Mods come from SDTDKIT_MODS (mod folders, separated by os.pathsep); 7dtd-kit adds the mod a prefab lives in."""
+import functools
 import os
-import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -18,30 +18,38 @@ def mod_dirs():
 
 
 def stamp(mods=None, game=None):
-    """The game (or `game`) and the mods in use (or `mods`), with each config file's mtime, size and inode: a
-    GameData read before any of them changed, appeared, was renamed or replaced (even keeping its mtime) is stale."""
+    """The game (or `game`) and the mods in use (or `mods`), with each config file (and each file a mod's config
+    includes) and its mtime, size and inode: a GameData read before any of them changed, appeared, was renamed or
+    replaced (even keeping its mtime) is stale. Costs a stat per file once the includes are known."""
     game = game or GAME
     files = [os.path.join(game, "Data", "Config", f) for f in ("blocks.xml", "shapes.xml")]
     files += [os.path.join(d, f) for m in (mod_dirs() if mods is None else mods)
               for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml")]
-    seen = set(files)
-    i = 2
-    while i < len(files):               # files a mod's config pulls in from elsewhere (and theirs), as _patch_blocks does
+    seen, out = set(files), [game]
+    for i, f in enumerate(files):        # grows as includes turn up, so includes of includes are followed too
         try:
-            with open(files[i], encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
+            st = os.stat(f)
         except OSError:
-            text = ""
-        for inc in _INCLUDE.findall(text):
-            inc = os.path.normpath(os.path.join(os.path.dirname(files[i]), inc))
-            if inc not in seen and os.path.isfile(inc):
+            continue
+        key = (st.st_mtime_ns, st.st_size, st.st_ino)
+        out.append((f, *key))
+        for inc in _includes(f, key) if i >= 2 else ():
+            if inc not in seen:
                 seen.add(inc)
                 files.append(inc)
-        i += 1
-    return (game, *((f, st.st_mtime_ns, st.st_size, st.st_ino) for f in files if os.path.isfile(f) for st in [os.stat(f)]))
+    return tuple(out)
 
 
-_INCLUDE = re.compile(r"""<include\b[^>]*?\bfilename\s*=\s*["']([^"']+)["']""", re.I)
+@functools.lru_cache(maxsize=1024)
+def _includes(path, key):
+    """The files `path` pulls in with <include filename=...>, resolved as _patch_blocks does. `key` (its mtime, size
+    and inode) only keys the cache, so each version of a file is parsed once."""
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        return ()
+    return tuple(os.path.normpath(os.path.join(os.path.dirname(path), el.get("filename"))) for el in root.iter()
+                 if isinstance(el.tag, str) and el.tag.lower() == "include" and el.get("filename"))
 
 
 def _patch_blocks(path, depth=0):
