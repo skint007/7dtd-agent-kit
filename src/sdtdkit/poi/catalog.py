@@ -298,10 +298,11 @@ class Scan:
         the open by something three cells wide, so a doorway, a broken window or the strip under an eave doesn't
         turn a room into the outdoors, while an open shed or a collapsed front does.
 
-        Upright screens a player sees through (bars, railings, chain-link: Names see_through) open to the sky or next
-        to outdoor air are outdoor air too, so the wall behind them still faces the outdoors. They take no part in
-        finding the indoors, so they never open a room. open_air is the outdoor air without them; solid is the structure less the outdoor screens; roofed is
-        what stands under a roof (not just terrain) somewhere above it."""
+        Upright screens a player sees through (bars, railings, chain-link: Names see_through) standing against a wall
+        or a block and open to the sky or next to outdoor air are outdoor air too, so the wall behind them still faces
+        the outdoors. They take no part in finding the indoors, so they never open a room. open_air is the outdoor
+        air without them; solid is the structure less the outdoor screens; roofed is what stands under a roof (not
+        just terrain) somewhere above it."""
         if self._zones is not None:
             return self._zones
         np = self.np
@@ -335,9 +336,10 @@ class Scan:
         open_air = space & (fat | ~covered)
         thin = a["see_through"][self.gid]
         see = self.struct & _upright()[thin, self.rot]     # screens standing upright as placed
-        # screens open to the sky or next to open air (past the edge too); one step, so a run of bars into a
-        # building doesn't carry the outdoors in with it
-        screens = see & (~covered | _beside(open_air, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
+        # screens standing against something (bars round a cage are its walls), open to the sky or next to open
+        # air (past the edge too); one step, so a run of bars into a building doesn't carry the outdoors in with it
+        screens = see & _beside(self.struct & ~see) & (~covered | _beside(open_air, fill=True) | _shift(open_air, dy=1)
+                                                       | _shift(open_air, dy=-1))
         out_air = open_air | screens
         self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, open_air=open_air,
                            solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain)
