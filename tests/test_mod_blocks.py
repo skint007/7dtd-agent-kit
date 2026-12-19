@@ -171,9 +171,10 @@ def test_concurrent_calls_keep_their_own_mods(mod, tmp_path):
         async with anyio.create_task_group() as tg:
             for name in prefabs:
                 tg.start_soon(one, name)
-        out["after"] = await call()                   # a later call starts from the user's list, not a leftover
+        out["after"] = await call()                   # a call starts from the user's list, not a leftover
         return out
 
+    find(cfg, prefabs["modA"])                         # an earlier call in this context left modA behind
     out = anyio.run(main)
     assert out["modA"] == ("TowardsPlacer", "TowardsPlacer")
     assert out["modB"] == ("TowardsPlacer90", "TowardsPlacer90")

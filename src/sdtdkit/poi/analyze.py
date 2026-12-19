@@ -43,7 +43,7 @@ def active_mods() -> str:
 
 @functools.lru_cache(maxsize=4)
 def _load(game: str, mods: tuple[str, ...], stamp: tuple):
-    """GameData for one game and mod set. `stamp` (the mods' config mtimes) only keys the cache, so an edit reloads."""
+    """GameData for one game and mod set. `stamp` (game and mod config mtimes) only keys the cache, so an edit reloads."""
     from .scripts import gamedata
     return gamedata.GameData(game, mods=list(mods))
 
