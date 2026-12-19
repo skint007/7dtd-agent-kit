@@ -26,13 +26,13 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   `perishton_tunnel_*`, `culvert_01`) are left out of vanilla's building figures and `poi design`'s tier bands, and
   `poi design` says it doesn't grade their parts or outside finish (#73). A capped canopy's roof and wide parapets
   on an open deck still read as before.
-- The vanilla figures moved a little. 849 vanilla POIs have enough outside wall to grade (was 862: 16 road
-  structures left out, 3 new). Bare concrete on outside walls: the median shop or factory 11% (was 10-12%),
+- The vanilla figures moved a little. 852 vanilla POIs have enough outside wall to grade (was 862: 16 road
+  structures left out, 6 new). Bare concrete on outside walls: the median shop or factory 11-12% (was 10-12%),
   downtown 18% (was 17%), and nine in ten POIs of a theme stay under 23-33% (wilderness 31%, was 35%; downtown 42%,
-  was 41%). The lot shrank 4% as roof trim and upper-floor façade pieces past the rooms joined the walls. At tiers
-  1-5 the `poi design` lines moved by under 2 points. Tier 0 moved more because `culvert_01` left it: nine in ten
-  POIs use 49 shapes or more (was 19). In `poi pack`, `cabin_*` (35% in common) is no longer flagged as alike. The
-  vanilla cache is measured again on first use (about 30 s).
+  was 41%). The lot shrank 5% as roof trim, upper-floor facade pieces and decals moved between the walls and the
+  lot. At tiers 1-5 the `poi design` lines moved by under 3 points. Tier 0 moved more because `culvert_01` left it:
+  nine in ten POIs use 49 shapes or more (was 19). In `poi pack`, `utility_*` (36% in common) is now flagged as alike
+  and `cabin_*` (35%) no longer is. The vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.12 (2026-12-19)
 
