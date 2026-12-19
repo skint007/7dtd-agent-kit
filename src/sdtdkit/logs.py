@@ -28,6 +28,10 @@ NOISE = [
     r"^Command line argument 'crossplatform' is not a configfile property",
     r"requires EOS as the cross-platform provider",
     r"^\[Discord\] Full Discord integration only available when running with EOS",
+    # EOS on a fresh instance: no title-storage cache yet, and a slow HTTP response. Every load-check prints them.
+    r"^\[EOS\] \[LogEOSTitleStorage - Warning\] (?:CacheRegistry: could not open registry file|"
+    r"Deleting local invalid cache file)",
+    r"^\[EOS\] \[LogHttp - Warning\] Payload is incomplete\. Response still processing",
 ]
 _NOISE_RE = re.compile("|".join(f"(?:{n})" for n in NOISE))
 
@@ -130,30 +134,40 @@ DATA_FAILED = re.compile(r"XML loader: (?:(?:Loading and parsing|Executing post 
                          r"Compressing XML data for) '(.+?)' failed|XML is missing: (\S+))")
 
 
-# A stack frame: `  at Type.Method (...)`, Unity's `Type:Method(...)` or `(wrapper ...)`.
-FRAME = re.compile(r"^\s*(?:at |\(wrapper |[\w.`<>+|$]+:[\w.`<>|$]+ ?\()")
+# A stack frame line: `  at Ns.Type.Method (...)`, Unity's `Ns.Type:Method(...)`, maybe after `(wrapper ...)`.
+# Group 1 is the method's full name, without its arguments.
+FRAME = re.compile(r"^\s*(?:at )?(?:\(wrapper [^)]*\) )?([^\s(]*[.:][^\s(]*) ?\(")
+# Unity's own logging frames, which follow every exception: `Log:Exception(...)`, `UnityEngine.Debug:LogError(...)`.
+UNITY_LOG_FRAME = re.compile(r"^(?:Log|UnityEngine\.\w+):")
 
 
 def mod_mentions(names: list[str], folders: list[str] | None = None, assemblies: list[str] | None = None,
                  defined: list[str] | None = None) -> Callable[[Entry], bool]:
     """Build the test for "this log entry is about one of these mods" (#88).
 
-    A name counts only as a whole name: `Block` matches `Block "x"` and `#@modfolder(Block)` but not
-    `BlocksFromXml.ParseBlock` or `brickShapes:Block`. Stack frames are matched on the mods' assembly names (their
-    code's namespaces) only, so a mod called `Log` or `Block` never matches vanilla `Log:Exception(...)` or
-    `Block.Init` frames. A path under `Mods/<folder>` counts anywhere."""
-    def whole(words: list[str]) -> re.Pattern[str] | None:
+    In the message and other text lines a name counts only as a whole name: `Block` matches `Block "x"` and
+    `#@modfolder(Block)` but not `BlocksFromXml.ParseBlock` or `brickShapes:Block`. A stack frame counts only when its
+    method lives under one of the mods' assembly names (their code's namespaces, `Acme.MyMod.Patch.Prefix` too), never
+    on its arguments or on Unity's logging frames, so a mod called `Log` or `Block` never claims `Log:Exception(...)`
+    or `BlockShapeNew.Init (Block _block)`. A path under `Mods/<folder>/` counts anywhere."""
+    def whole(words: list[str], after: str) -> re.Pattern[str] | None:
         words = sorted({w for w in words if w}, key=len, reverse=True)
-        return re.compile(rf"(?<![\w.:])(?:{'|'.join(map(re.escape, words))})(?!\w)") if words else None
+        return re.compile(rf"(?<![\w{after}])(?:{'|'.join(map(re.escape, words))})(?!\w)") if words else None
 
-    in_text = whole([*names, *(assemblies or []), *(defined or [])])
-    in_frame = whole(assemblies or [])
+    in_text = whole([*names, *(assemblies or []), *(defined or [])], ".:")
+    in_frame = whole(assemblies or [], "")
     paths = [p for f in folders or [] if f for p in (f"Mods/{f}/", f"Mods\\{f}\\")]
 
     def mentions(e: Entry) -> bool:
-        for line in (e.message, *e.extra):
-            pat = in_frame if FRAME.match(line) else in_text
-            if (pat and pat.search(line)) or any(p in line for p in paths):
+        for i, line in enumerate((e.message, *e.extra)):
+            if any(p in line for p in paths):
+                return True
+            frame = FRAME.match(line) if i else None   # the message itself is never a frame
+            if frame:
+                method = frame.group(1)
+                if in_frame and not UNITY_LOG_FRAME.match(method) and in_frame.search(method):
+                    return True
+            elif in_text and in_text.search(line):
                 return True
         return False
     return mentions

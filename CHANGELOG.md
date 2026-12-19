@@ -15,7 +15,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   matched the mod's name anywhere in an error, so a mod named `Log` failed on the EOS warnings every server prints
   (`LogEOSTitleStorage`) and on Unity's `Log:Exception` frame, and one named `Block` on `BlocksFromXml.ParseBlock`.
   The name, its DLL names and the names its XML adds now count only as whole names, a stack frame counts only
-  when it names one of the mod's DLLs, and a path under `Mods/<folder>/` counts too. `errors_mentioning_mod` and
+  when its method is in one of the mod's DLLs (never Unity's logging frames), and a path under `Mods/<folder>/`
+  counts too. The three EOS warnings every fresh server prints are now known noise. `errors_mentioning_mod` and
   `other_problems_in_log` now come from the same test, so an error lands in exactly one of them. The check now also
   catches an error that names an added block at the end of a line, such as `Could not find Extends block myBlock`.
 
