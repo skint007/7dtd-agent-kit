@@ -65,7 +65,7 @@ VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 
 
 # Paints that read as bare concrete, and unpainted concrete blocks. Measured on v3.5 vanilla outside walls (the
 # faces of the body and bottom course looking at outdoor air): the median house and farm shows 0-4%, the median shop
-# 11%, downtown 18%, and nine in ten POIs of a theme stay under 24-30% (downtown 41%). The first scripted pack ran
+# 11%, downtown 18%, and nine in ten POIs of a theme stay under 25-30% (downtown 40%). The first scripted pack ran
 # 27-96% (median 64%): concrete boxes.
 WALLS = ("wall_out", "wall_out_base")       # the outside walls a player walks past: the body and the bottom course
 MIN_WALL_FACES = 60                         # fewer outside wall faces than this: a kiosk or a ruin, not graded
@@ -299,9 +299,8 @@ class Scan:
         turn a room into the outdoors, while an open shed or a collapsed front does.
 
         Upright screens a player sees through (bars, railings, chain-link: Names see_through) open to the sky or next
-        to outdoor air are outdoor air too, so the wall behind them still faces the outdoors, and so is a one-cell
-        walkway between such a screen and a wall. They take no part in finding the indoors, so they never open a
-        room. open_air is the outdoor air without them; solid is the structure less the outdoor screens; roofed is
+        to outdoor air are outdoor air too, so the wall behind them still faces the outdoors. They take no part in
+        finding the indoors, so they never open a room. open_air is the outdoor air without them; solid is the structure less the outdoor screens; roofed is
         what stands under a roof (not just terrain) somewhere above it."""
         if self._zones is not None:
             return self._zones
@@ -340,10 +339,6 @@ class Scan:
         # building doesn't carry the outdoors in with it
         screens = see & (~covered | _beside(open_air, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
         out_air = open_air | screens
-        wall = self.struct & ~screens
-        for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):  # a one-cell walkway between such a screen and a wall
-            out_air |= (space & _shift(screens, dz=-dz, dx=-dx) & _shift(open_air, dz=-2 * dz, dx=-2 * dx, fill=True)
-                        & _shift(wall, dz=dz, dx=dx))
         self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, open_air=open_air,
                            solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain)
         return self._zones
@@ -387,11 +382,9 @@ class Scan:
         rooms = round_it(in_air.any(axis=1), 2)
         sheltered = out_air & z["roofed"]
         footprint = rooms | round_it(sheltered.any(axis=1), 1)
-        # away from the rooms, a slab with the sky above and sheltered air below is a roof too (near them it is
-        # an eave: the top course), unless it stands free with outdoor air on two sides, like a parapet
-        sides = sum(_shift(out_air, dz=dz, dx=dx, fill=True).astype(np.int8) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-        roof |= (s & ~rooms & (sides < 2) & _shift(out_air & ~z["covered"], dy=1, fill=True)
-                 & _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1))
+        # away from the rooms, a slab with the sky above and sheltered air right under it is a roof too (near them
+        # it is an eave: the top course); a parapet standing on it is not
+        roof |= s & ~rooms & _shift(out_air & ~z["covered"], dy=1, fill=True) & _shift(sheltered, dy=-1)
         wall_out = s & _beside(out_air, fill=True) & ~roof & footprint      # past the prefab's edge is outdoors
         # past the edge is outdoor ground at the world's ground level, so a wall built on the edge has a bottom course
         edge = _beside(np.zeros_like(s), fill=True)

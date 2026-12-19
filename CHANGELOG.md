@@ -12,21 +12,19 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 ## 0.14.1 (2026-12-19)
 
 - `poi design`, `poi schemes` and `poi pack` read more buildings' outside walls. Bars, railings, chain-link and
-  other screens you can see through no longer hide the wall behind them, or a walkway between them and the wall:
-  a bare-concrete building wrapped in bars read 29% bare concrete and now reads 100%, like the same building
-  without them. Open-front sheds, carports, gas
+  other screens you can see through no longer hide the wall behind them: a bare-concrete building wrapped in bars
+  read 29% bare concrete and now reads 100%, like the same building without them. Open-front sheds, carports, gas
   station canopies and parking decks now have outside walls (a roofed shed with no front wall had none). A wall
   built on the prefab's edge now has a bottom course where it meets the ground (`YOffset`), so wood siding over a
   brick plinth reports `base: brickShapes` instead of none.
 - The vanilla figures moved a little. 851 vanilla POIs now have enough outside wall to grade, up from 842. Bare
   concrete on outside walls: downtown median 18% (was 17%), shops and factories 10-11% (was 9-11%), nine in ten
-  POIs of a theme under 24-30% (was 23-31%). Plain cubes in the top course of outside walls rose to 1-6% of cells
+  POIs of a theme under 25-30% (was 23-31%). Plain cubes in the top course of outside walls rose to 1-6% of cells
   (was 1-5%), and in inside walls at the ceiling and floor to 34-41% and 32-41%. `poi design` flags a plain top
   course a little less readily: that line (nine in ten vanilla POIs of the tier) fell 1-6 points, to 88% at tier 1,
-  since open sheds and parking decks with plainer parapets now count. Canopy and shed roofs now count as roof, so
-  the roof line rose up to 5 points (tier 1: 42% to 47%). Its other per-part lines moved by 3 points or less.
-  Run `7dtd-kit install-skill <agent>` after updating. The vanilla cache is measured again on first use (about
-  30 s).
+  since open sheds and parking decks with plainer parapets now count. Canopy and shed roofs now count as roof.
+  The other per-part lines moved by 3 points or less. Run `7dtd-kit install-skill <agent>` after updating. The
+  vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.0 (2026-12-16)
 
