@@ -173,7 +173,7 @@ class GameData:
         return props
 
     def props(self, name):
-        if ":" in name:
+        if ":" in name and name not in self.blocks:     # a shape variant, not a block a mod named with a ':'
             base, shape = name.split(":", 1)
             if shape == "VariantHelper":        # the game's helper extends the family's first variant
                 shape = next(iter(self.variant_shapes(base)), shape)

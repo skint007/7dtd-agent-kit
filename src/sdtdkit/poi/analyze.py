@@ -116,7 +116,8 @@ def find(cfg: Config, name_or_path: str) -> Path:
 
 # --- reading ----------------------------------------------------------------------------------
 
-_PROPERTY_TAG = re.compile(r'<property\b((?:[^<>"]|"[^"]*")*)')     # a tag missing its '>' ends at the next '<'
+# A tag missing its '>', or a value missing its closing quote, ends at the next '<' instead of eating the next tag.
+_PROPERTY_TAG = re.compile(r'<property\b((?:[^<>"]|"[^<"]*")*)')
 _ATTRIBUTE = re.compile(r'([\w:.-]+)\s*=\s*"([^"]*)"')
 
 
@@ -131,7 +132,7 @@ def xml_props(base: Path) -> dict[str, str]:
         return {}
     try:
         tags = [p.attrib for p in ET.parse(f).getroot().findall("property") if "class" not in p.attrib]
-    except (ET.ParseError, LookupError):       # LookupError: an unknown encoding= declaration
+    except (ET.ParseError, LookupError, ValueError):   # the last two: an encoding= Python can't or expat won't read
         text = f.read_text(encoding="utf-8", errors="replace")
         tags = [{k: html.unescape(v) for k, v in _ATTRIBUTE.findall(m)} for m in _PROPERTY_TAG.findall(text)]
     return {a["name"]: a["value"] for a in tags if a.get("name") and "value" in a}

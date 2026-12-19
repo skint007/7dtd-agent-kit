@@ -20,7 +20,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   only gets the shapes its `shapes=` attribute allows, so `bulletproofShapes:cube`, or `cube` on a mod family with
   `shapes="Trim"`, used to export a prefab with a block the game can't find. A bare family name like `woodShapes`
   is refused too, since the game only registers its `family:shape` variants. Mods' patches to the attribute and
-  to shape tags count.
+  to shape tags count. `brickShapes:VariantHelper` and the other helpers are now accepted, so stamping a
+  vanilla prefab that uses one (`fire_station_03`, `office_02`) no longer skips it as unknown.
 
 ## 0.14.5 (2026-12-19)
 
