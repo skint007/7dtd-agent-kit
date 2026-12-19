@@ -302,7 +302,7 @@ class Names:
         elif shape == "New":
             vol = g.get("vol") if g else None
             row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
-            row["plain"] = key == "cube" and g is self.geo.get(key)     # a cube a mod gave another model is not one
+            row["plain"] = key == "cube" and row["kind"] == FULL      # a cube a mod made a half block is not one
             # roofing, per own axis (x, y, z) as it may point up: whether it keeps the sky off the air under it. A
             # sloped roof plate fills a tenth of its cell and covers neither its top nor its bottom face, but blocks
             # the whole view up; turned on its side it blocks next to none.
