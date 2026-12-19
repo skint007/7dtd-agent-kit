@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.11 (2026-12-19)
+## 0.14.10 (2026-12-19)
 
 - Fixed: `mod load-check` no longer blames a mod for vanilla errors because its name is a common word (#88). It
   matched the mod's name anywhere in an error, so a mod named `Log` failed on the EOS warnings every server prints
