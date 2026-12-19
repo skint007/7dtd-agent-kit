@@ -19,9 +19,9 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   brick plinth reports `base: brickShapes` instead of none.
 - The vanilla figures moved a little. 854 vanilla POIs now have enough outside wall to grade, up from 842. Bare
   concrete on outside walls: downtown median 18% (was 17%), shops and factories 10-11% (was 9-11%), nine in ten
-  POIs of a theme under 24-31% (was 23-31%). The per-part lines `poi design` grades against moved by 2 points or
-  less, except the roof line at tier 0 (8 POIs), which rose from 25% to 54%. Run `7dtd-kit install-skill <agent>`
-  after updating. The vanilla cache is measured again on first use (about 30 s).
+  POIs of a theme under 24-31% (was 23-31%). The per-part lines `poi design` grades against moved by about 2
+  points or less, except the roof line at tier 0 (8 POIs), which rose from 25% to 54%. Run `7dtd-kit
+  install-skill <agent>` after updating. The vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.2 (2026-12-19)
 

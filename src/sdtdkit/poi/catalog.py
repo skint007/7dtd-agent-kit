@@ -99,11 +99,12 @@ def _upright():
     if _UPRIGHT is None:
         import numpy as np
         slots = _face_slots()
-        _UPRIGHT = np.zeros((3, 32), np.int8)
+        table = np.zeros((3, 32), np.int8)
         for axis, faces in ((1, ("east", "west")), (2, ("north", "south"))):
             for r in range(24):
                 world = next(w for w in SIX if SIX[slots[r][w]] in faces)     # where its thin side ends up
-                _UPRIGHT[axis, r] = {"east": 1, "west": 1, "north": 2, "south": 2}.get(world, 0)
+                table[axis, r] = {"east": 1, "west": 1, "north": 2, "south": 2}.get(world, 0)
+        _UPRIGHT = table                                  # whole, so a scan on another thread never sees it half built
     return _UPRIGHT
 
 
