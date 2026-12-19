@@ -242,7 +242,7 @@ class GameData:
             if shape == "VariantHelper" and el is not None and "shapes" in el.attrib:   # its first variant
                 first = next(iter(self._shape_filter(el.get("shapes").lower())), None)
                 if first:
-                    return self.props(f"{family}:{first}", _seen)
+                    return self.props(f"{family}:{first}", (*_seen, name))
         ext = _extends(el) or _extends(shape_el)
         props = {}
         if ext and ext[0] not in _seen:         # unregistered names can extend each other in a loop
