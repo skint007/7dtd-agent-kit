@@ -147,15 +147,15 @@ def mod_mentions(names: list[str], folders: list[str] | None = None, assemblies:
 
     In the message and other text lines a name counts only as a whole name: `Block` matches `Block "x"` and
     `#@modfolder(Block)` but not `BlocksFromXml.ParseBlock` or `brickShapes:Block`. A stack frame counts only when its
-    method lives under one of the mods' assembly names (their code's namespaces, `Acme.MyMod.Patch.Prefix` too), never
-    on its arguments or on Unity's logging frames, so a mod called `Log` or `Block` never claims `Log:Exception(...)`
-    or `BlockShapeNew.Init (Block _block)`. A path under `Mods/<folder>/` counts anywhere."""
+    method's full name has a mod's name or assembly name as a whole part (`Acme.MyMod.Patch.Prefix`), never on its
+    arguments or on Unity's logging frames, so a mod called `Log` or `Block` never claims `Log:Exception(...)` or
+    `BlockShapeNew.Init (Block _block)`. A path under `Mods/<folder>/` counts anywhere."""
     def whole(words: list[str], after: str) -> re.Pattern[str] | None:
         words = sorted({w for w in words if w}, key=len, reverse=True)
         return re.compile(rf"(?<![\w{after}])(?:{'|'.join(map(re.escape, words))})(?!\w)") if words else None
 
     in_text = whole([*names, *(assemblies or []), *(defined or [])], ".:")
-    in_frame = whole(assemblies or [], "")
+    in_frame = whole([*names, *(assemblies or [])], "")
     paths = [p for f in folders or [] if f for p in (f"Mods/{f}/", f"Mods\\{f}\\")]
 
     def mentions(e: Entry) -> bool:
