@@ -506,7 +506,7 @@ for cell, name in swapped.items():
     old, new = e.changes[cell]
     assert old.endswith(":cube") and new.partition(":")[0] == old.partition(":")[0], (cell, old, new)
     if "cubeTrimDestroyed" in name:
-        assert game.props(name).get("Path") == "solid" and game.shapes[name.partition(":")[2]].find("property[@name='MaterialHitpointMultiplier']") is None
+        assert game.props(name).get("Path") == "solid" and "MaterialHitpointMultiplier" not in game._props(game.shapes, name.partition(":")[2])
     else:
         out = rotate(FACES[NORTH], p.rot(*cell))
         assert e.name_at(*step(cell, tuple(-c for c in out))).endswith(":cube"), f"crumble at {cell} has no whole cube behind it"

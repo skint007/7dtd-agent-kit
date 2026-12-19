@@ -98,11 +98,19 @@ class _Def(NamedTuple):
 
 
 def _extends(el):
-    """(block name, excluded properties) from an element's first Extends (BlocksFromXml.ParseExtendedBlock), or None."""
-    ext = next((p for p in el.findall("property") if p.get("name") == "Extends"), None)
+    """(block name, excluded properties) from an element's first Extends (BlocksFromXml.ParseExtendedBlock), or None
+    (also for no element)."""
+    ext = None if el is None else next((p for p in el.findall("property") if p.get("name") == "Extends"), None)
     if ext is None:
         return None
     return ext.get("value", ""), frozenset(s.strip() for s in (ext.get("param1") or "").split(",") if s.strip())
+
+
+def _own(el):
+    """An element's own named properties except Extends, each keeping its last value ({} for no element)."""
+    if el is None:
+        return {}
+    return {p.get("name"): p.get("value") for p in el.findall("property") if p.get("name") and p.get("name") != "Extends"}
 
 
 class GameData:
@@ -134,9 +142,9 @@ class GameData:
         family:VariantHelper (ShapesFromXml.CreateShapeVariants). A name registered again takes the latest definition
         (Block.Init: "found multiple times, overriding"), so a family defined twice keeps the variants of both and a
         plain block keeps its name when a family by that name follows. Each Extends names the block registered under
-        that name at that point, so a child read before a parent's redefinition keeps the earlier parent. The game
-        stops loading blocks.xml at an Extends that names no registered block ("Could not find Extends block");
-        load-check reports that, and here only that element's names are left out."""
+        that name at that point, so a child read before a parent's redefinition keeps the earlier parent. At an Extends
+        that names no registered block the game throws ("Could not find Extends block") and stops reading blocks.xml,
+        so nothing after it is registered; this stops there too."""
         self._defs = {}
         self._families = {}
         by_filter = {}
@@ -144,8 +152,9 @@ class GameData:
             name = el.get("name")
             if "shapes" not in el.attrib:
                 d = self._def(el, None)
-                if d:
-                    self._defs[name] = d
+                if not d:
+                    return
+                self._defs[name] = d
                 continue
             allowed = el.get("shapes").lower()
             if allowed not in by_filter:
@@ -154,8 +163,8 @@ class GameData:
             first = None
             for shape in by_filter[allowed]:
                 d = self._def(el, self.shapes[shape])
-                if not d:
-                    continue
+                if not d:       # the variants made before this one stay registered
+                    return
                 self._defs[f"{name}:{shape}"] = d
                 made[shape] = None
                 first = first or d
@@ -166,7 +175,7 @@ class GameData:
         """The _Def for a plain block, or for `el`'s variant with `shape`, against the blocks registered so far. A
         variant's base is the family's Extends, else the shape's (ShapesFromXml.CreateShapeMaterialCombination); it
         names a block either way. None when that block isn't registered."""
-        ext = _extends(el) or (_extends(shape) if shape is not None else None)
+        ext = _extends(el) or _extends(shape)
         if ext is None:
             return _Def(el, shape, None, frozenset())
         base = self._defs.get(ext[0])
@@ -189,33 +198,37 @@ class GameData:
         order it registers them. Empty for a name never defined as a family."""
         return self._families.get(family, {}).keys()
 
-    def _props(self, d):
+    def _build(self, d):
         """Properties of a _Def as the game builds them: the base's (less those its Extends' param1 excludes),
-        then the element's own, then the shape's, each keeping a property's last value."""
+        then the element's own, then the shape's."""
         props = {}
         if d.base is not None:
-            props = {k: v for k, v in self._props(d.base).items() if k not in d.skip}
+            props = {k: v for k, v in self._build(d.base).items() if k not in d.skip}
         for el in (d.element, d.shape):
-            if el is not None:
-                props.update((p.get("name"), p.get("value")) for p in el.findall("property")
-                             if p.get("name") and p.get("name") != "Extends")
+            props.update(_own(el))
         return props
+
+    def _props(self, table, name):
+        """One element's own properties from `table` (self.shapes, self.blocks), without its Extends. Scripts read a
+        shape's model and settings this way."""
+        return _own(table.get(name))
 
     def props(self, name):
         """A block's properties as the game registers it. A name the game doesn't register (a family, a variant its
-        filter leaves out, a block whose Extends is missing) is built from its last definition as if it were, so a
-        stale name in a prefab still gets its family's texture; its Extends resolves against every registered block."""
+        filter leaves out or whose family is missing, a block whose Extends is missing) is built from what is defined
+        under its name, or its family and shape, as if it were, so a stale name in a prefab still gets its family's
+        texture and its shape's size. Its Extends resolves against every registered block."""
         d = self._defs.get(name)
         if d is None:
             family, _, shape = name.partition(":")
             el, shape_el = self.blocks.get(name), None
             if el is None and shape:
                 el, shape_el = self.blocks.get(family), self.shapes.get(shape)
-            if el is None:
+            if el is None and shape_el is None:
                 return {}
-            ext = _extends(el) or (_extends(shape_el) if shape_el is not None else None)
+            ext = _extends(el) or _extends(shape_el)
             d = _Def(el, shape_el, ext and self._defs.get(ext[0]), ext[1] if ext else frozenset())
-        return self._props(d)
+        return self._build(d)
 
     def multidim(self, name):
         dim = self.props(name).get("MultiBlockDim")
