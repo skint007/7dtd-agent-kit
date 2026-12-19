@@ -145,22 +145,23 @@ def mod_mentions(names: list[str], folders: list[str] | None = None, assemblies:
                  defined: list[str] | None = None) -> Callable[[Entry], bool]:
     """Build the test for "this log entry is about one of these mods" (#88).
 
-    In the message and other text lines a name counts only as a whole name: `Block` matches `Block "x"` and
-    `#@modfolder(Block)` but not `BlocksFromXml.ParseBlock` or `brickShapes:Block`. A stack frame counts only when its
-    method's full name has a mod's name or assembly name as a whole part (`Acme.MyMod.Patch.Prefix`), never on its
-    arguments or on Unity's logging frames, so a mod called `Log` or `Block` never claims `Log:Exception(...)` or
-    `BlockShapeNew.Init (Block _block)`. A path under `Mods/<folder>/` counts anywhere."""
-    def whole(words: list[str], after: str) -> re.Pattern[str] | None:
+    A name counts only as a whole name, never inside an identifier: `Block` matches `Block "x"`,
+    `#@modfolder(Block)` and `Acme.Block::Prefix`, but not `BlocksFromXml.ParseBlock`. In the message and other text
+    lines that goes for the mod's name, its assembly names and the names its XML adds (`brickShapes:myShape` too). A
+    stack frame counts only when its method's full name has the mod's name or an assembly name as a part
+    (`Acme.MyMod.Patch.Prefix`), never on its arguments or on Unity's logging frames, so a mod called `Log` or `Block`
+    never claims `Log:Exception(...)` or `BlockShapeNew.Init (Block _block)`. `Mods/<folder>` counts anywhere."""
+    def whole(words: list[str], prefix: str = "", tail: str = r"\w") -> re.Pattern[str] | None:
         words = sorted({w for w in words if w}, key=len, reverse=True)
-        return re.compile(rf"(?<![\w{after}])(?:{'|'.join(map(re.escape, words))})(?!\w)") if words else None
+        return re.compile(rf"(?<!\w){prefix}(?:{'|'.join(map(re.escape, words))})(?!{tail})") if words else None
 
-    in_text = whole([*names, *(assemblies or []), *(defined or [])], ".:")
-    in_frame = whole([*names, *(assemblies or [])], "")
-    paths = [p for f in folders or [] if f for p in (f"Mods/{f}/", f"Mods\\{f}\\")]
+    in_text = whole([*names, *(assemblies or []), *(defined or [])])
+    in_frame = whole([*names, *(assemblies or [])])
+    in_path = whole(folders or [], r"Mods[/\\]", r"[\w.-]")
 
     def mentions(e: Entry) -> bool:
         for i, line in enumerate((e.message, *e.extra)):
-            if any(p in line for p in paths):
+            if in_path and in_path.search(line):
                 return True
             frame = FRAME.match(line) if i else None   # the message itself is never a frame
             if frame:
