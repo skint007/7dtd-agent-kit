@@ -487,16 +487,15 @@ class Scan:
         fat[[0, -1], :, :] = True                         # beyond the prefab's sides is the open too
         fat[:, :, [0, -1]] = True
         open_air = space & (fat | ~covered)
-        # shapes lying flat on the ground outdoors: on something with nothing but structure and terrain under it,
-        # with no indoor air over it unless open air is beside it, and beside air standing on such ground at most a
+        # shapes lying flat on the lot outdoors: on structure or terrain at the world's ground level or a kerb above
+        # it, with no indoor air over it unless open air is beside it, and beside air standing at that level or a
         # block lower (a kerb), or the world's ground past the prefab's edge, or joined to one that is through
-        # others: paving, a slab on the ground; not a wall top, a roof deck or a room's floor
+        # others: paving, a slab on the ground (over a cellar too); not a wall top, a roof deck or a room's floor
         flat = self.struct & ((a["flat"][self.gid] >> _down_face()[self.rot]) & 1 > 0)
         level = self._ground_level()                      # 0: the prefab's bottom layer stands on the world's ground
-        on_ground = _shift((terrain | self.struct) & ~np.logical_or.accumulate(space, axis=1), dy=-1, fill=level == 0)
-        lying = flat & on_ground & (~_shift(space & ~open_air, dy=1) | _beside(open_air, fill=True))
-        if level is not None:                             # on the lot: at the world's ground level or a kerb above it
-            lying &= np.arange(self.sy)[None, :, None] <= level + 1
+        on_ground = _shift(terrain | self.struct, dy=-1, fill=level == 0)
+        lot_level = np.arange(self.sy)[None, :, None] <= (-1 if level is None else level + 1)
+        lying = flat & on_ground & lot_level & (~_shift(space & ~open_air, dy=1) | _beside(open_air, fill=True))
         street = space & on_ground
         decals = lying & _beside(street | (space & _shift(street, dy=-1)))
         if level is not None:
@@ -515,14 +514,14 @@ class Scan:
                    | (((facing & 2) > 0) & (_shift(block, dz=1) | _shift(block, dz=-1))))
         # a screen one cell in front of a block with open air beyond it: the cell between is a walkway when the
         # screen is not in a wall's own line (a railing between posts, not a barred window in a wall with a corridor
-        # behind): screens outnumber blocks within four cells along its line, and no wall closes the screen above
-        # where the air behind it goes on (a window's lintel; a railing's curb below is no sill)
+        # behind): screens outnumber blocks within four cells along its line or open air is over it, and no wall
+        # closes the screen above where the air behind it goes on (a window's lintel; a railing's curb is no sill)
         walk = np.zeros_like(space)
         for bit, (az, ax) in ((1, (0, 1)), (2, (1, 0))):       # seen through along x: the line runs along z; and so on
             seen = (facing & bit) > 0
             line = sum(_shift(seen.astype(np.int8), dz=k * ax, dx=k * az) - _shift(block.astype(np.int8), dz=k * ax, dx=k * az)
                        for k in range(-4, 5))
-            front = seen & (line > 0)
+            front = seen & ((line > 0) | _shift(open_air, dy=1))    # open air over it: a railing, not a window
             for d in (1, -1):
                 look = front & _shift(open_air | decals, dz=d * az, dx=d * ax, fill=True)   # open air past the screen
                 hit = (space & ~open_air & _shift(look, dz=d * az, dx=d * ax)
@@ -588,32 +587,11 @@ class Scan:
                                   if dz or dy or dx], axis=0)
         footprint = rooms | round_it(sheltered.any(axis=1), 1) | round_it(joined.any(axis=1), 0)
         # away from the rooms, a slab with the sky above is a roof too (near them it is an eave: the top course)
-        # when sheltered air is right under it, or further up when it is a layer laid over that roof (a cap) rather
-        # than one standing on it (a parapet): a parapet has sky over the same slab beside it (not a lower
-        # canopy's), and the rest of it lies within three cells of that, corners too (a parapet three wide; a roof
-        # that steps down keeps the rest of its upper layer)
-        sky = out_air & ~z["covered"]
-        top = s & ~rooms & _shift(sky, dy=1, fill=True)
-        slab = s & _shift(sheltered, dy=-1)
-        first = top & slab
-        layer = top & over & ~first
-        while True:                       # and on across the structure joined to it (a cap over the posts or piers)
-            grow = top & ~first & joined & _beside(layer) & ~layer
-            if not grow.any():
-                break
-            layer |= grow
-        ys = np.arange(s.shape[1])[None, :, None]
-        below = np.maximum.accumulate(np.where(slab, ys, -1), axis=1)             # the highest slab at or below
-        stands_on = _shift(below, dy=-1, fill=-1)
-        stands_on = np.where(stands_on < 0, ys - 1, stands_on)          # over a post or pier: what is right under it
-        deck = np.where(sky & over, below, -2)                          # sky over a roof: that roof's slab
-        stand = layer & np.any([_shift(deck, dz=dz, dx=dx, fill=-2) == stands_on
-                                for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1))], axis=0)
-        for _ in range(3):
-            stand |= layer & np.any([_shift(stand, dz=dz, dx=dx) for dz in (-1, 0, 1) for dx in (-1, 0, 1)], axis=0)
-        roof |= first | (layer & ~stand)
-        capped = s & ~rooms & _shift(layer & ~stand, dy=1)              # the slab under a canopy's cap: no wall
-        wall_out = s & _beside(out_air, fill=True) & ~roof & ~capped & footprint   # past the prefab's edge is outdoors
+        # when sheltered air is right under it, or further down with no outdoor air beside it (a second layer); a
+        # parapet standing on it has outdoor air beside it
+        roof |= s & ~rooms & _shift(out_air & ~z["covered"], dy=1, fill=True) & (_shift(sheltered, dy=-1) | (
+            over & ~_beside(out_air, fill=True)))
+        wall_out = s & _beside(out_air, fill=True) & ~roof & footprint      # past the prefab's edge is outdoors
         # past the edge is outdoor ground at the world's ground level, so a wall built on the edge has a bottom course
         edge = _beside(np.zeros_like(s), fill=True)
         edge[:, np.arange(self.sy) != self._ground_level(), :] = False      # all False when there is no such layer

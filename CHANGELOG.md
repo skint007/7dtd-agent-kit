@@ -22,11 +22,10 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 - Fixed: a walkway between a railing and a wall under an overhang is outdoors (#68). The wall behind it counts as an
   outside wall again, as it does without the railing. A corridor behind barred windows in an outside wall stays
   indoors.
-- Fixed: a narrow canopy with a plate cap over its slab has a roof again, and its slab is no longer outside wall. A
-  parapet up to three blocks wide on an open deck is no longer roof (#73).
 - Bridges, tunnels and culverts (`bridge_*`, `rwg_bridge_*`, `departure_bridge_*`, `perishton_bridge`,
   `perishton_tunnel_*`, `culvert_01`) are left out of vanilla's building figures and `poi design`'s tier bands, and
-  `poi design` says it doesn't grade their parts or outside finish (#73).
+  `poi design` says it doesn't grade their parts or outside finish (#73). A capped canopy's roof and wide parapets
+  on an open deck still read as before.
 - The vanilla figures moved a little. 849 vanilla POIs have enough outside wall to grade (was 862: 16 road
   structures left out, 3 new). Bare concrete on outside walls: the median shop or factory 11% (was 10-12%),
   downtown 18% (was 17%), and nine in ten POIs of a theme stay under 23-33% (wilderness 31%, was 35%; downtown 42%,
