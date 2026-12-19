@@ -467,14 +467,15 @@ class Scan:
         """Per cell (z, y, x arrays) of block g at turn r: whether the game drops its slot mesh with this occlusion
         letter next to the neighbour on a world side, as build_scene.hidden does. Rules that match the neighbour's own
         letter are read from the block alone: A (two faces that both carry it, a field of farm plots) as the same
-        block, P and C as a full block. Past the prefab's edge and the other cells of a multi-block hide nothing."""
+        block, P and C as a full block or terrain. Past the prefab's edge and the other cells of a multi-block hide nothing."""
         np = self.np
         dx, dy, dz = VEC[side]
         z, y, x = cell[0] + dz, cell[1] + dy, cell[2] + dx
         inside = (z >= 0) & (z < self.sz) & (y >= 0) & (y < self.sy) & (x >= 0) & (x < self.sx)
         ng, nr = np.zeros(len(z), np.int64), np.zeros(len(z), np.int64)
         ng[inside], nr[inside] = self.gid[z[inside], y[inside], x[inside]], self.rot[z[inside], y[inside], x[inside]]
-        full = self.names.arrays()["kind"][ng] == FULL
+        kind = self.names.arrays()["kind"][ng]
+        full = (kind == FULL) | (kind == TERRAIN)                  # build_scene's is_solid: terrain closes a face too
         same = (ng == g) & (nr == r)
         return {"Y": ng != 0, "O": ng == g, "A": ng == g, "H": same, "F": full, "C": full, "P": full | same}.get(letter, np.zeros(len(z), bool))
 
@@ -902,7 +903,7 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
              "(T B N W S E, M the unpaintable middle one) with each one's percent of what shows looking straight at it "
              "(B50N50; one letter: that slot alone), for faces not drawn from their own slot alone (a trim line, a window's "
              "frame and glass, a roof slope), hide for those slots the game's rule for dropping one next to a neighbour "
-             "(EO: slot E, rule O; Y next to anything, O and A the same block, H the same block and turn, F P C a full block), "
+             "(EO: slot E, rule O; Y next to anything, O and A the same block, H the same block and turn, F P C a full block or terrain), "
              "cat the game's shape categories, edges the sides (S W N E) where a thin "
              "shape stands upright (a catwalk's rails), front the side it faces, ends the sixteenths of each cell "
              "face it closes (16-bit masks in cover order; left out for full cubes and shapes that touch no face), n "
