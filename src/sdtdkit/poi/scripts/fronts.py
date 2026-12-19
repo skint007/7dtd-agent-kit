@@ -12,6 +12,7 @@ Sides are "north", "east", "south", "west" (prefab z+ is north, x+ east). Rotati
 east. A block the table doesn't know, or marks unsure, raises UnknownFront: render it (7dtd-kit poi facing <block>
 --render out.png) and pass the rotation to Builder.put yourself.
 """
+import functools
 import json
 import os
 import re
@@ -85,7 +86,13 @@ def needs_support(name):
 
 # blocks.xml Place -> front at rotation 0, for props vanilla never places (so the table has no entry for them)
 PLACE_FRONT = {"TowardsPlacer": "south", "TowardsPlacerInverted": "north", "TowardsPlacer90": "east"}
-_GAME = None
+
+
+@functools.lru_cache(maxsize=4)
+def _game(game, mods, stamp):
+    """GameData for one game and mod set; `stamp` (game and mod config files) only keys the cache, so an edit reloads."""
+    from gamedata import GameData
+    return GameData(game, mods=list(mods))
 
 
 def info(name):
@@ -93,11 +100,10 @@ def info(name):
     vanilla count n and share. Props missing from the table fall back to their blocks.xml Place."""
     v = table().get(name)
     if v is None and os.environ.get("SEVEN_DAYS_TO_DIE"):
-        global _GAME
-        from gamedata import GameData, stamp
-        if _GAME is None or _GAME[0] != stamp():  # read again when the mods in use, or their config, change
-            _GAME = (stamp(), GameData())
-        place = _GAME[1].props(name).get("Place")
+        from gamedata import mod_dirs, stamp
+        game = os.environ["SEVEN_DAYS_TO_DIE"]      # in 7dtd-kit, the install the current config names
+        mods = tuple(mod_dirs())
+        place = _game(game, mods, stamp(mods, game)).props(name).get("Place")
         if place in PLACE_FRONT:
             v = {"front": PLACE_FRONT[place], "basis": "place", "n": 0, "place": place}
     return v

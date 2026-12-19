@@ -37,12 +37,15 @@ def _cfg():
 
 
 def tool(fn):
-    """Register a blocking function as an MCP tool that runs in a worker thread. Failures are raised as
-    ToolError, so clients see them as errors (isError) with a plain-language message."""
+    """Register a blocking function as an MCP tool that runs in a worker thread, with its own copy of the context
+    (anyio.to_thread), so per-call state such as the active mod list can't leak between calls. Failures are raised
+    as ToolError, so clients see them as errors (isError) with a plain-language message."""
 
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
         def call():
+            from .poi.analyze import MODS
+            MODS.set(None)    # start from the user's SDTDKIT_MODS; the worker's copied context keeps this call's own
             try:
                 return fn(*args, **kwargs), None
             except cfgmod.NotConfigured as e:

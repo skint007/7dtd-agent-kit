@@ -1,6 +1,8 @@
 """Looks up block and shape definitions (with `Extends` inheritance) from the game's config, plus the blocks that mods
 add. Mods come from SDTDKIT_MODS (mod folders, separated by os.pathsep); 7dtd-kit adds the mod a prefab lives in."""
+import functools
 import os
+import sys
 import xml.etree.ElementTree as ET
 
 GAME = os.environ.get("SEVEN_DAYS_TO_DIE") or exit("Set SEVEN_DAYS_TO_DIE to the game folder (7dtd-kit does this for you).")
@@ -8,14 +10,59 @@ MODFOLDER = "@modfolder:"
 
 
 def mod_dirs():
-    """The mod folders named in SDTDKIT_MODS that exist, in order."""
-    return [p for p in os.environ.get("SDTDKIT_MODS", "").split(os.pathsep) if p and os.path.isdir(p)]
+    """The mod folders in use that exist, in order: SDTDKIT_MODS when run on its own; inside 7dtd-kit, the current
+    call's list (sdtdkit.poi.analyze.MODS), which concurrent calls keep apart."""
+    kit = sys.modules.get("sdtdkit.poi.analyze")
+    mods = kit.active_mods() if kit else os.environ.get("SDTDKIT_MODS", "")
+    return [p for p in mods.split(os.pathsep) if p and os.path.isdir(p)]
 
 
-def stamp():
-    """The mods in use and when their config last changed: a GameData read before either changed is stale."""
-    return tuple((m, os.path.getmtime(os.path.join(d, f))) for m in mod_dirs()
-                 for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml"))
+def stamp(mods=None, game=None):
+    """The game (or `game`) and the mods in use (or `mods`), with each config file (and each file a mod's blocks.xml
+    includes) and its mtime, ctime, size and inode: a GameData read before any of them changed, appeared, was renamed,
+    replaced (even keeping its mtime) or had its permissions changed is stale. Costs a stat per file once the includes are known."""
+    game = game or GAME
+    mods = mod_dirs() if mods is None else mods
+    out = {}
+
+    def add(f, depth=None):
+        try:
+            st = os.stat(f)
+        except OSError:
+            return
+        key = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+        out[f] = key
+        if depth is not None and depth < 8:          # the includes _patch_blocks follows, joined the same way
+            try:
+                incs = _includes(f, key)
+            except OSError:                          # not cached: a read that fails now may work next call
+                incs = ()
+            for inc in incs:
+                add(inc, depth + 1)
+
+    for f in ("blocks.xml", "shapes.xml"):
+        add(os.path.join(game, "Data", "Config", f))
+    for m in mods:
+        for d, _, fs in os.walk(os.path.join(m, "Config")):
+            for f in sorted(fs):
+                if f.endswith(".xml"):
+                    add(os.path.join(d, f))
+        add(os.path.join(m, "Config", "blocks.xml"), 0)
+    return (game, *out.items())
+
+
+@functools.lru_cache(maxsize=1024)
+def _includes(path, key):
+    """The files `path` pulls in with <include filename=...>, as _patch_blocks finds them. `key` (its mtime, ctime,
+    size and inode) only keys the cache, so each version of a file is parsed once."""
+    try:
+        root = ET.parse(path).getroot()
+    except OSError:
+        raise                            # a read error isn't cached (lru_cache keeps only results)
+    except Exception:                    # content GameData can't parse either: nothing to follow in this version
+        return ()
+    return tuple(os.path.join(os.path.dirname(path), el.get("filename")) for el in root.iter()
+                 if isinstance(el.tag, str) and el.tag.lower() == "include" and el.get("filename"))
 
 
 def _patch_blocks(path, depth=0):
