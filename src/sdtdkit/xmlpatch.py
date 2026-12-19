@@ -319,9 +319,9 @@ def _apply_one(tree, el, op: str, src_file: Path, mod_root: Path, run: PatchRun,
         return False
     try:
         _ops(tree, el, op, found)
-    except PatchThrow as e:
+    except (PatchThrow, ValueError, TypeError) as e:         # lxml refuses what the game throws on (a bad name)
         record(len(found), "error", f"{e} (the game stops this file here)")
-        raise
+        raise e if isinstance(e, PatchThrow) else PatchThrow(str(e)) from e
     record(len(found))
     return True
 
@@ -401,7 +401,7 @@ def resolve_conditionals(tree, when) -> None:
             _remove_keep_tail(el)
 
 
-_TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|'((?:[^'\\]|\\.)*)'|([A-Za-z_]\w*)|(&&|\|\||==|!=|<>|<=|>=|[=<>!+\-*/%(),]))")
+_TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|'((?:[^'\\]|\\.)*)'|([A-Za-z_]\w*)|(&&|\|\||==|!=|<>|<=|>=|[=<>!+\-*/%(),?:]))")
 _KEYWORDS = {"and": "&&", "or": "||", "not": "!"}
 # The game's own functions (XmlPatchConditionEvaluator.NCalcEvaluateFunction) that need a running game.
 RUNTIME = frozenset({"serverinfo", "gamepref", "event", "time_minutes", "game_loaded", "has_entitlement"})
@@ -421,8 +421,8 @@ class Conditions:
     mod_loaded and mod_version read `mods` (ModInfo Name -> Version tuple or None), game_version() calls `game`
     (the installed build as (release, major, minor, build), or None when unknown), version() and xpath() work as in
     game, as do NCalc's if() and in(). A bare name is a parameter, so null (`xpath('...') != null`). The RUNTIME functions depend on a running game or server, so an expression
-    that needs one gives None ("can't tell"), as do NCalc's maths built-ins, syntax the kit doesn't parse (ternaries,
-    [params]) and comparisons between mismatched types. Errors the game itself throws on (an unknown function, wrong argument
+    that needs one gives None ("can't tell"), as do NCalc's maths built-ins, syntax the kit doesn't parse ([params],
+    bitwise operators) and comparisons between mismatched types. Errors the game itself throws on (an unknown function, wrong argument
     count, a non-boolean result) raise PatchThrow. Versions compare like System.Version: missing parts are -1."""
 
     def __init__(self, mods: dict[str, tuple | None], game: Callable[[], tuple | None]):
@@ -586,9 +586,21 @@ class _Parser:
         self.i = 0
 
     def parse(self):
-        node = self._level(0)
+        node = self._ternary()
         if self.i != len(self.toks):
             raise ValueError("trailing input")
+        return node
+
+    def _ternary(self):
+        """test ? then : else, NCalc's loosest operator."""
+        node = self._level(0)
+        if self._peek("?"):
+            self._take()
+            then = self._ternary()
+            if not self._peek(":"):
+                raise ValueError("missing :")
+            self._take()
+            node = ("call", "if", [node, then, self._ternary()])
         return node
 
     def _peek(self, *ops):
@@ -620,7 +632,7 @@ class _Parser:
         if kind == "lit":
             return ("lit", val)
         if kind == "op" and val == "(":
-            node = self._level(0)
+            node = self._ternary()
             if not self._peek(")"):
                 raise ValueError("missing )")
             self._take()
@@ -629,10 +641,10 @@ class _Parser:
             self._take()
             args = []
             if not self._peek(")"):
-                args.append(self._level(0))
+                args.append(self._ternary())
                 while self._peek(","):
                     self._take()
-                    args.append(self._level(0))
+                    args.append(self._ternary())
             if not self._peek(")"):
                 raise ValueError("missing )")
             self._take()

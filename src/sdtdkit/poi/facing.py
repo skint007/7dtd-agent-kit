@@ -22,7 +22,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata
+from .analyze import MODS, PrefabError, _game, _gamedata, vanilla_only
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 FRONTS = SCRIPTS / "fronts.json"
@@ -88,6 +88,7 @@ _cfg = None
 def _init(cfg):
     global _cfg
     _cfg = cfg
+    MODS.set("")                    # measure vanilla with the game's own config
 
 
 def _one(base: str) -> dict:
@@ -257,6 +258,7 @@ OFF_FLOOR_FAMILIES = (
 )
 
 
+@vanilla_only()
 def build(cfg: Config, out: Path = FRONTS) -> dict:
     """Measure vanilla and write the fronts table the builder scripts read."""
     gd = _gamedata(cfg)

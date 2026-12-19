@@ -126,8 +126,9 @@ class GameData:
                 skip = {s.strip() for s in (p.get("param1") or "").split(",") if s.strip()}
             elif p.get("name"):
                 own[p.get("name")] = p.get("value")
-        if parent and parent != name:
-            inherited = self._props(table, parent, self._pinned.get(id(node)))
+        pinned = self._pinned.get(id(node))
+        if parent and (parent != name or pinned is not None):      # Extends its own name: the earlier definition
+            inherited = self._props(table, parent, pinned)
             props.update({k: v for k, v in inherited.items() if k not in skip})
         props.update(own)
         return props
