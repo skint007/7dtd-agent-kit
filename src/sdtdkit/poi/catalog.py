@@ -191,7 +191,7 @@ class Names:
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
         self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False,
-                          see_through=0, door=None, tex=(0,) * 7, slots=_slots(None))]
+                          see_through=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
 
     def gid(self, name: str) -> int:
@@ -210,6 +210,7 @@ class Names:
         alt = str(p.get("ShapeAltTexture") or "").replace(" ", "").split(",")              # a shape's own face textures
         row["tex"] = tuple(int(a) if i < len(alt) and alt[i].isdigit() else t for i, (t, a) in enumerate(zip(tex, alt + [""] * 7)))
         row["slots"] = _slots(g if shape == "New" else None)
+        row["hide"] = {SLOT_LETTERS.index(k): v for k, v in re.findall(r"(.)(.)", (g or {}).get("hide", "") if shape == "New" else "")}
         if p.get("BlockTag") == "Door" and not name.startswith("cnt"):       # armoires are tagged Door too
             row["door"] = self.gd.multidim(name) or (1, 1, 1)
         if name.startswith("terr") or shape == "Terrain":
@@ -425,9 +426,10 @@ class Scan:
     def faces(self, cells, side: str) -> Counter:
         """(gid, paint slot, paint id) -> how many of these cells' faces on a world side show it. A face drawn from
         several slots (a trim line, a window's frame and glass, a corner roof's two slopes: shapes.json slots) counts
-        each by its share, so the counts add up to the number of faces. Slots belong to the block's own faces, so
-        which ones these are depends on its rotation (45-degree turns are left out). The middle slot takes no paint
-        (paint id 0)."""
+        each by its share, so the counts add up to the number of faces. A slot the game drops next to the neighbour
+        on its side (shapes.json hide: the edges between panels in a run) gives its share to the others. Slots
+        belong to the block's own faces, so which ones these are depends on its rotation (45-degree turns are left
+        out). The middle slot takes no paint (paint id 0)."""
         np = self.np
         found = Counter()
         rows = self.names.rows
@@ -435,16 +437,45 @@ class Scan:
             if r >= 24:
                 continue
             sel = cells & (self.rot == r)
-            face = _face_slots()[int(r)][side]                  # the block's own face that looks that way
-            words, gids = self.textures[sel], self.gid[sel]
+            own = _face_slots()[int(r)]
+            face = own[side]                                    # the block's own face that looks that way
+            toward = {slot: world for world, slot in own.items()}    # where each of its slots looks
+            at, words, gids = np.nonzero(sel), self.textures[sel], self.gid[sel]
             for g in np.unique(gids):
-                w = words[gids == g]
-                for slot, share in rows[int(g)]["slots"][face]:
+                one = gids == g
+                row, w = rows[int(g)], words[one]
+                parts = row["slots"][face]
+                weight = np.array([[share] * len(w) for _slot, share in parts])
+                hide = [i for i, (slot, _s) in enumerate(parts) if slot != face and slot in row["hide"]]
+                if hide and len(parts) > 1:
+                    cell = tuple(c[one] for c in at)
+                    for i in hide:
+                        slot = parts[i][0]
+                        weight[i] *= ~self._hidden(row["hide"][slot], int(g), int(r), cell, toward[slot])
+                    total = weight.sum(0)
+                    base = np.array([[share] for _slot, share in parts])
+                    weight = np.where(total > 0, weight / np.where(total > 0, total, 1), base)   # all hidden: as drawn
+                for (slot, _share), wt in zip(parts, weight):
                     paint = (w >> (8 * slot)) & 0xFF if slot < 6 else np.zeros(len(w), np.int64)
-                    v, n = np.unique(paint, return_counts=True)
-                    for p, k in zip(v, n):
-                        found[(int(g), slot, int(p))] += share * int(k)
+                    v, inv = np.unique(paint, return_inverse=True)
+                    for p, k in zip(v, np.bincount(inv.ravel(), weights=wt)):
+                        if k:
+                            found[(int(g), slot, int(p))] += float(k)
         return found
+
+    def _hidden(self, letter: str, g: int, r: int, cell: tuple, side: str):
+        """Per cell (z, y, x arrays) of block g at turn r: whether the game drops its slot mesh with this occlusion
+        letter next to the neighbour on a world side (build_scene.hidden, less the rules that read the neighbour's
+        own letters). Past the prefab's edge and the other cells of a multi-block hide nothing."""
+        np = self.np
+        dx, dy, dz = VEC[side]
+        z, y, x = cell[0] + dz, cell[1] + dy, cell[2] + dx
+        inside = (z >= 0) & (z < self.sz) & (y >= 0) & (y < self.sy) & (x >= 0) & (x < self.sx)
+        ng, nr = np.zeros(len(z), np.int64), np.zeros(len(z), np.int64)
+        ng[inside], nr[inside] = self.gid[z[inside], y[inside], x[inside]], self.rot[z[inside], y[inside], x[inside]]
+        full = self.names.arrays()["kind"][ng] == FULL
+        same = (ng == g) & (nr == r)
+        return {"Y": ng != 0, "O": ng == g, "H": same, "F": full, "C": full, "P": full | same}.get(letter, np.zeros(len(z), bool))
 
     def finishes(self, parts=WALLS, roles: dict | None = None) -> Counter:
         """(material, paint id, texture shown) -> how many faces of these parts of the building show it to the
@@ -854,7 +885,7 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
         if front:
             g["front"] = front
         g.pop("split", None)                                # measure-time only: read by _front above
-        for k in ("slots", "edges"):
+        for k in ("slots", "hide", "edges"):
             if not g.get(k):
                 g.pop(k, None)
         if g["ends"] == ([0xFFFF] * 6 if min(g["cover"]) == 1 else [0] * 6):
@@ -867,9 +898,11 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
     about = ("Every block shape at rotation 0, from the game's meshes: lo/hi bounding box in the unit cell (x east, y "
              "up, z north), vol share of the cell filled (null: open mesh), cen centre of mass, cover share of each cell "
              "face covered (top, bottom, north, west, south, east), slots per cell face the paint slots it is drawn from "
-             "(T B N W S E, M the unpaintable middle one) with each one's percent of the area facing that side (B50N50; "
-             "one letter: that slot alone), for faces not drawn from their own slot alone (a trim line, a window's "
-             "frame and glass, a roof slope), cat the game's shape categories, edges the sides (S W N E) where a thin "
+             "(T B N W S E, M the unpaintable middle one) with each one's percent of what shows looking straight at it "
+             "(B50N50; one letter: that slot alone), for faces not drawn from their own slot alone (a trim line, a window's "
+             "frame and glass, a roof slope), hide for those slots the game's rule for dropping one next to a neighbour "
+             "(EO: slot E, rule O; Y next to anything, O the same block, H the same block and turn, F P C a full block), "
+             "cat the game's shape categories, edges the sides (S W N E) where a thin "
              "shape stands upright (a catwalk's rails), front the side it faces, ends the sixteenths of each cell "
              "face it closes (16-bit masks in cover order; left out for full cubes and shapes that touch no face), n "
              "placements in vanilla POIs and pois using it. "

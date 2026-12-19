@@ -12,8 +12,12 @@ destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
   cover    how much of each cell face it covers, in the order top, bottom, north, west, south, east
   slots    per cell face, the paint slots (T B N W S E, M the middle one) a player looking straight at it sees, each
            with its percent of what shows, where that is not just the face's own slot: "B50N50" for cubeTrimHalfSplit's
-           north face (half its trim line), "M88E12" for a window's glass and frame, "N50E50" for wedge60TipCorner's
+           north face (half its trim line), "M85E15" for a window's glass and frame, "N50E50" for wedge60TipCorner's
            top (its two slopes), "N" for a pole drawn from its north slot all round. Slots under 2% are left out.
+  hide     for the slots slots lists on another face than their own, as slot and letter pairs ("EOWO"): the game's
+           rule for dropping that slot's mesh next to a neighbour (the last occlusion letter of its mesh name,
+           BlockShapeNew). Y: next to anything; O: next to the same block; H: the same block at the same turn; F, P,
+           C: next to a full block. A run of panels or crown shows no ends between its pieces, nor their paint.
   split    cell faces with a flat part on the face drawn from more than one slot (a baseboard, a trim line): read by
            catalog.build to find a full cube's front, not written to shapes.json
   edges    sides (S W N E) of the cell where a thin shape stands upright: a catwalk's rails, a railing, a pane
@@ -37,7 +41,9 @@ FACING = np.array([(0, 1, 0), (0, -1, 0), (0, 0, 1), (-1, 0, 0), (0, 0, -1), (1,
 SLOTS = "TBNWSEM"
 
 
-RAYS = (np.arange(32) + 0.5) / 32                              # a 32 x 32 grid of sight lines per cell face
+RAYS = (np.arange(128) + 0.5) / 128                            # a 128 x 128 grid of sight lines per cell face
+GRID = np.stack([g.ravel() for g in np.meshgrid(RAYS, RAYS)], 1)
+HIDE = "FPACYOHT"                                              # BlockShapeNew's occlusion letters, as build_scene reads them
 
 
 def face_slots(tri, cross, slot):
@@ -56,16 +62,20 @@ def face_slots(tri, cross, slot):
         (x0, y0), (x1, y1), (x2, y2) = (t[:, i][:, [u, v]].T for i in range(3))
         det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
         det = np.where(np.abs(det) < 1e-12, np.nan, det)
-        px, py = (g.ravel()[:, None] for g in np.meshgrid(RAYS, RAYS))
-        l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / det
-        l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / det
-        l2 = 1 - l0 - l1
-        inside = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
-        near = np.where(inside, (l0 * t[:, 0, axis] + l1 * t[:, 1, axis] + l2 * t[:, 2, axis]) * sign, -np.inf)
-        hit = np.isfinite(near.max(1))
-        if not hit.any():
+        flat = t[:, :, [u, v]].reshape(-1, 2)                    # only sight lines that can meet something
+        pts = GRID[((GRID >= flat.min(0) - 1e-9) & (GRID <= flat.max(0) + 1e-9)).all(1)]
+        seen = np.zeros(7, np.int64)
+        for at in range(0, len(pts), 2048):                     # in batches: a mesh can have thousands of triangles
+            px, py = pts[at:at + 2048, :1], pts[at:at + 2048, 1:]
+            l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / det
+            l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / det
+            l2 = 1 - l0 - l1
+            inside = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
+            near = np.where(inside, (l0 * t[:, 0, axis] + l1 * t[:, 1, axis] + l2 * t[:, 2, axis]) * sign, -np.inf)
+            hit = np.isfinite(near.max(1))
+            seen += np.bincount(ts[near[hit].argmax(1)], minlength=7)
+        if not seen.any():
             continue
-        seen = np.bincount(ts[near[hit].argmax(1)], minlength=7)
         pct = {SLOTS[i]: 100 * int(n) / int(seen.sum()) for i, n in enumerate(seen) if 100 * n >= 2 * seen.sum()}
         total = sum(pct.values())
         pct = {k: round(100 * v / total) for k, v in sorted(pct.items(), key=lambda kv: -kv[1])}
@@ -128,9 +138,17 @@ def measure(model, offset):
         for letter, near in (("S", mid[:, 2] < 0.12), ("W", mid[:, 0] < 0.12), ("N", mid[:, 2] > 0.88), ("E", mid[:, 0] > 0.88)):
             if float(area[up & near].sum()) >= 0.15:
                 edges += letter
+    slots = face_slots(tri, cross, np.array([faces[i][0] for i in group]))
+    letters = {}                                                # paint slot -> the occlusion letter its mesh carries
+    for face, occ, *_ in faces:
+        letter = next((c for c in reversed(occ) if c in HIDE), "")
+        if face < 6 and letter:
+            letters.setdefault(SLOTS[face], letter)
+    used = {c for f, v in slots.items() for c in v if c in SLOTS and c != f}
+    hide = "".join(k + letters[k] for k in SLOTS if k in used and k in letters)       # "EOWO": E and W, rule O
     return {"lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
             "vol": round(vol, 3) if closed else None, "cen": [round(float(c), 3) for c in cen],
-            "cover": cover, "slots": face_slots(tri, cross, np.array([faces[i][0] for i in group])),
+            "cover": cover, "slots": slots, "hide": hide,
             "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
             "ends": ends}
 
