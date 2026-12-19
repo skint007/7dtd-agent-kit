@@ -153,4 +153,4 @@ class GameData:
         if not mod:
             return None
         # the game drops leading slashes after the mod folder; a prefab may be named by its asset path
-        return os.path.join(mod, m[2]), os.path.splitext(os.path.basename(m[3]))[0]
+        return os.path.join(mod, m[2].lstrip("/\\")), os.path.splitext(os.path.basename(m[3]))[0]

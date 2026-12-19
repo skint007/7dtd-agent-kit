@@ -389,16 +389,25 @@ def active_branch(tree, el, when: Callable[[str, object], bool | None]):
 
 def resolve_conditionals(tree, when) -> None:
     """Replace each <conditional> left in a patched config file with its active branch's contents, as the game does
-    at world load (XmlPatcher.ApplyConditionalXmlBlocks). One that errors is dropped."""
-    while found := tree.xpath("//conditional[not(ancestor::conditional)]"):
-        for el in found:
-            try:
-                branch = active_branch(tree, el, when)
-            except PatchThrow:
-                branch = None
-            for kid in reversed(_children(branch) if branch is not None else []):
-                el.addnext(copy.deepcopy(kid))
-            _remove_keep_tail(el)
+    at world load (XmlPatcher.ApplyConditionalXmlBlocks): the host's first, then the client's, with the game's own
+    XPaths. One that errors is dropped."""
+    host = ("//conditional[(@evaluator='host' or not(@evaluator)) and "
+            "not(ancestor::conditional[@evaluator='host' or not(@evaluator)])]")
+    client = "//conditional[@evaluator='client' and not(ancestor::conditional)]"
+    for xpath in (host, client):
+        while found := tree.xpath(xpath):
+            _resolve(tree, found, when)
+
+
+def _resolve(tree, found, when) -> None:
+    for el in found:
+        try:
+            branch = active_branch(tree, el, when)
+        except PatchThrow:
+            branch = None
+        for kid in reversed(_children(branch) if branch is not None else []):
+            el.addnext(copy.deepcopy(kid))
+        _remove_keep_tail(el)
 
 
 _TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|'((?:[^'\\]|\\.)*)'|([A-Za-z_]\w*)|(&&|\|\||==|!=|<>|<=|>=|[=<>!+\-*/%(),?:]))")
