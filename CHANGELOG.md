@@ -9,6 +9,16 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.10 (2026-12-19)
+
+- Fixed: the POI tools build a mod's shape variants the way the game does (#84). A variant starts from the block
+  its family's `Extends` names, or else the block its shape's `Extends` names, then takes the family's properties
+  and then the shape's. Before, a mod shape extending a two-wide block read as one cell wide, so `Builder.put`
+  reserved no room for its other half and could export a prefab where it overwrites a neighbour. The tools also
+  keep every definition of a repeated name now, as the game does. A family a mod defines twice has the variants of
+  both, and a plain block keeps its name when a family by that name follows. Where two definitions make the same
+  name, the later one wins. Vanilla blocks read exactly as before.
+
 ## 0.14.7 (2026-12-19)
 
 - Fixed: the POI tools read a prefab's .xml properties in any attribute order (#69). `<property value="-2"

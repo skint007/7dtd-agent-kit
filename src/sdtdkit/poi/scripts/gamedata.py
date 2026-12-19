@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from typing import NamedTuple
 
 GAME = os.environ.get("SEVEN_DAYS_TO_DIE") or exit("Set SEVEN_DAYS_TO_DIE to the game folder (7dtd-kit does this for you).")
 FILES = ("blocks.xml", "shapes.xml", "painting.xml")
@@ -86,16 +87,34 @@ def current():
     return _load(folder, tuple(os.stat(config_file(f, folder)).st_mtime_ns for f in FILES))
 
 
+class _Def(NamedTuple):
+    """How the game builds one block it registers: the <block> element (the family's, for a shape variant), the variant's
+    shape, the definition the Extends named when the game read the element, and the properties that Extends excludes
+    (its param1). A family's VariantHelper has neither element, only its first variant as base."""
+    element: ET.Element | None
+    shape: ET.Element | None
+    base: "_Def | None"
+    skip: frozenset
+
+
+def _extends(el):
+    """(block name, excluded properties) from an element's first Extends (BlocksFromXml.ParseExtendedBlock), or None."""
+    ext = next((p for p in el.findall("property") if p.get("name") == "Extends"), None)
+    if ext is None:
+        return None
+    return ext.get("value", ""), frozenset(s.strip() for s in (ext.get("param1") or "").split(",") if s.strip())
+
+
 class GameData:
     def __init__(self, mods=None, folder=None):
         """The game's blocks, shapes and paints with `mods` (default: the mods in use) loaded, or as read from the
         config `folder` config_dir() gave."""
         folder = folder or config_dir(mods)
-        self._pinned = {}           # id(element) -> the parent it extends, where that parent's name is defined again later
-        self._variants = {}         # family -> the shapes it has variants for (variant_shapes)
         # the game reads only the root's own <block> and <shape> elements; one a patch nests elsewhere is ignored
-        self.blocks = self._table(ET.parse(config_file("blocks.xml", folder)).getroot().findall("block"))
-        self.shapes = self._table(ET.parse(config_file("shapes.xml", folder)).getroot().findall("shape"))
+        elements = ET.parse(config_file("blocks.xml", folder)).getroot().findall("block")
+        self.blocks = {el.get("name"): el for el in elements}      # name -> its last <block> element, family or not
+        self.shapes = {s.get("name"): s for s in ET.parse(config_file("shapes.xml", folder)).getroot().findall("shape")}
+        self._register(elements)
         self.paints = {int(p.get("id")): p for p in ET.parse(config_file("painting.xml", folder)).getroot().iter("paint")}
         self.paint_texture = {}     # paint id -> the TextureId it shows
         for pid, p in self.paints.items():
@@ -108,79 +127,95 @@ class GameData:
         except (OSError, ValueError, KeyError):
             self.mod_paths = {}
 
-    def _table(self, elements):
-        """name -> element. A name defined twice keeps its last definition, as the game does ("found multiple times,
-        overriding"), but an element read in between keeps the parent it extended then: the game copies a parent's
-        properties into the child as it reads it."""
-        elements = list(elements)
-        names = [e.get("name") for e in elements]
-        twice = {n for n in names if names.count(n) > 1} if len(set(names)) < len(names) else set()
-        table = {}
+    def _register(self, elements):
+        """Fill self._defs (name -> _Def for every block the game registers) and self._families (family -> the shapes
+        it has variants for), reading every <block> element in order as BlocksFromXml.CreateBlocks does. A plain block
+        registers its name. A family (one with `shapes`) registers family:shape for each shape its filter allows and
+        family:VariantHelper (ShapesFromXml.CreateShapeVariants). A name registered again takes the latest definition
+        (Block.Init: "found multiple times, overriding"), so a family defined twice keeps the variants of both and a
+        plain block keeps its name when a family by that name follows. Each Extends names the block registered under
+        that name at that point, so a child read before a parent's redefinition keeps the earlier parent. The game
+        stops loading blocks.xml at an Extends that names no registered block ("Could not find Extends block");
+        load-check reports that, and here only that element's names are left out."""
+        self._defs = {}
+        self._families = {}
+        by_filter = {}
         for el in elements:
-            ext = next((p.get("value") for p in el.findall("property") if p.get("name") == "Extends"), None)
-            if ext in twice and ext in table:
-                self._pinned[id(el)] = table[ext]
-            table[el.get("name")] = el
-        return table
+            name = el.get("name")
+            if "shapes" not in el.attrib:
+                d = self._def(el, None)
+                if d:
+                    self._defs[name] = d
+                continue
+            allowed = el.get("shapes").lower()
+            if allowed not in by_filter:
+                by_filter[allowed] = self._shape_filter(allowed)
+            made = self._families.setdefault(name, {})
+            first = None
+            for shape in by_filter[allowed]:
+                d = self._def(el, self.shapes[shape])
+                if not d:
+                    continue
+                self._defs[f"{name}:{shape}"] = d
+                made[shape] = None
+                first = first or d
+            if first:       # CreateMaterialHelper: extends this element's first variant
+                self._defs[f"{name}:VariantHelper"] = _Def(None, None, first, frozenset())
+
+    def _def(self, el, shape):
+        """The _Def for a plain block, or for `el`'s variant with `shape`, against the blocks registered so far. A
+        variant's base is the family's Extends, else the shape's (ShapesFromXml.CreateShapeMaterialCombination); it
+        names a block either way. None when that block isn't registered."""
+        ext = _extends(el) or (_extends(shape) if shape is not None else None)
+        if ext is None:
+            return _Def(el, shape, None, frozenset())
+        base = self._defs.get(ext[0])
+        return base and _Def(el, shape, base, ext[1])
+
+    def _shape_filter(self, allowed):
+        """The shape names a family's `shapes` attribute (lowercased) makes variants for: every shape for "all", else
+        the shapes whose `tag` equals it, ignoring case (a shape with no tag counts as ""), in shapes.xml order."""
+        if allowed == "all":
+            return list(self.shapes)
+        return [n for n, s in self.shapes.items() if s.get("tag", "").lower() == allowed]
 
     def exists(self, name):
-        """Whether the game registers a block by this name. A family with a `shapes` attribute (woodShapes) is not a
-        block itself: the game makes `family:shape` for each shape variant_shapes() allows, plus family:VariantHelper
-        when there is at least one (BlocksFromXml.CreateBlocks). Vanilla prefabs use the helper too."""
-        block = self.blocks.get(name)
-        if block is not None:
-            return "shapes" not in block.attrib
-        family, _, shape = name.partition(":")
-        variants = self.variant_shapes(family)
-        return shape in variants or (shape == "VariantHelper" and bool(variants))
+        """Whether the game registers a block by this name (see _register). A family such as woodShapes is not a block
+        itself, only its family:shape variants and family:VariantHelper are. Vanilla prefabs use the helper too."""
+        return name in self._defs
 
     def variant_shapes(self, family):
-        """The shape names the game makes a `family:shape` block for (ShapesFromXml.CreateShapeVariants): every shape
-        when the family's `shapes` attribute is "All", else the shapes whose `tag` equals it, ignoring case (a shape
-        with no tag counts as ""), in shapes.xml order. Empty for anything that isn't a block with that attribute."""
-        if family not in self._variants:
-            allowed = self.blocks[family].get("shapes") if family in self.blocks else None
-            if allowed is None:
-                found = ()
-            elif allowed.lower() == "all":
-                found = self.shapes
-            else:
-                found = (n for n, s in self.shapes.items() if s.get("tag", "").lower() == allowed.lower())
-            self._variants[family] = dict.fromkeys(found).keys()      # ordered, with set-speed lookups
-        return self._variants[family]
+        """The shape names the game makes a `family:shape` block for, across every definition of `family`, in the
+        order it registers them. Empty for a name never defined as a family."""
+        return self._families.get(family, {}).keys()
 
-    def _props(self, table, name, node=None):
-        """Properties of a block or shape, parents first, honouring param1 exclusions on Extends."""
-        node = table.get(name) if node is None else node
-        if node is None:
-            return {}
+    def _props(self, d):
+        """Properties of a _Def as the game builds them: the base's (less those its Extends' param1 excludes),
+        then the element's own, then the shape's, each keeping a property's last value."""
         props = {}
-        own = {}
-        parent, skip = None, set()
-        for p in node.findall("property"):
-            if p.get("name") == "Extends":
-                if parent is not None:          # the game reads the first Extends (BlocksFromXml.ParseExtendedBlock)
-                    continue
-                parent = p.get("value")
-                skip = {s.strip() for s in (p.get("param1") or "").split(",") if s.strip()}
-            elif p.get("name"):
-                own[p.get("name")] = p.get("value")
-        pinned = self._pinned.get(id(node))
-        if parent and (parent != name or pinned is not None):      # Extends its own name: the earlier definition
-            inherited = self._props(table, parent, pinned)
-            props.update({k: v for k, v in inherited.items() if k not in skip})
-        props.update(own)
+        if d.base is not None:
+            props = {k: v for k, v in self._props(d.base).items() if k not in d.skip}
+        for el in (d.element, d.shape):
+            if el is not None:
+                props.update((p.get("name"), p.get("value")) for p in el.findall("property")
+                             if p.get("name") and p.get("name") != "Extends")
         return props
 
     def props(self, name):
-        if ":" in name and name not in self.blocks:     # a shape variant, not a block a mod named with a ':'
-            base, shape = name.split(":", 1)
-            if shape == "VariantHelper":        # the game's helper extends the family's first variant
-                shape = next(iter(self.variant_shapes(base)), shape)
-            merged = dict(self._props(self.blocks, base))
-            merged.update(self._props(self.shapes, shape))
-            return merged
-        return self._props(self.blocks, name)
+        """A block's properties as the game registers it. A name the game doesn't register (a family, a variant its
+        filter leaves out, a block whose Extends is missing) is built from its last definition as if it were, so a
+        stale name in a prefab still gets its family's texture; its Extends resolves against every registered block."""
+        d = self._defs.get(name)
+        if d is None:
+            family, _, shape = name.partition(":")
+            el, shape_el = self.blocks.get(name), None
+            if el is None and shape:
+                el, shape_el = self.blocks.get(family), self.shapes.get(shape)
+            if el is None:
+                return {}
+            ext = _extends(el) or (_extends(shape_el) if shape_el is not None else None)
+            d = _Def(el, shape_el, ext and self._defs.get(ext[0]), ext[1] if ext else frozenset())
+        return self._props(d)
 
     def multidim(self, name):
         dim = self.props(name).get("MultiBlockDim")
