@@ -9,6 +9,18 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.11 (2026-12-19)
+
+- Fixed: `poi design` and `poi pack` read a mod's shapes by the model the mod gives them (#77). A mod that points
+  `cube` at the half-cube model no longer has its cubes counted as plain full cubes. A mod block with `Shape="New"`
+  and its own `#@modfolder:` model used to have no geometry at all, so a mod railing hid the wall behind it and a
+  mod cube read as part of a block. Now the railing is a screen and the cube a full block. A model one of vanilla's
+  shapes draws reuses that shape's figures. Any other model is measured the first time a prefab uses it (a couple
+  of seconds, through uv like `poi render`) and cached in `<cache_dir>/poi/mod-shapes.json` until its bundle
+  changes. Calls without mods measure nothing and give the same output as before.
+- Fixed: `poi pack` names the paints a mod adds. One showed as `paint 250 ?` and now shows its `painting.xml`
+  name. The bare-concrete finding in `poi design` names them too.
+
 ## 0.14.10 (2026-12-19)
 
 - Fixed: `mod load-check` no longer blames a mod for vanilla errors because its name is a common word (#88). It

@@ -3,6 +3,10 @@
 Usage (needs UnityPy, so run it through uv; `7dtd-kit poi shapes --rebuild` does):
   uv run -q --python 3.12 --with UnityPy --with numpy --with pillow --with lz4 --with texture2ddecoder \
       python -I shape_geometry.py <out.json> [extra block names, one per line, in a file]
+  ... python -I shape_geometry.py --models <models.json> <out.json>
+The second form measures the models a call's mods draw (catalog.Names): models.json is a list of
+[Model, [ModelOffset x, y, z], [bundle file, prefab] or null for a vanilla model], out.json gets one geometry per model
+(null: no mesh to read).
 
 Covers every shape in shapes.xml plus the named blocks that carry their own shape model (window01, the
 destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
@@ -120,8 +124,9 @@ def blocks(tri):
     return out
 
 
-def measure(model, offset):
-    _solid, faces = bs.shape_model(model, offset)
+def measure(model, offset, mod=None):
+    """The geometry of one shape model. mod: (bundle file, prefab name) for a mod's "#@modfolder:" model."""
+    _solid, faces = bs.shape_model(model, offset, mod)
     if not faces:
         return None
     tris, group = [], []
@@ -189,7 +194,22 @@ def measure(model, offset):
             "ends": ends, "blocks": blocks(tri)}
 
 
+def models(jobs, out):
+    """Measure the models in jobs (see the module's usage) and write their geometries to `out`, in order."""
+    result = []
+    for model, offset, mod in json.load(open(jobs, encoding="utf-8")):
+        try:
+            g = measure(model, tuple(offset), tuple(mod) if mod else None)
+        except Exception as ex:                     # one unreadable mesh must not lose the rest
+            print("  unreadable:", model, ex)
+            g = None
+        result.append(g)
+    json.dump(result, open(out, "w"))
+
+
 def main():
+    if sys.argv[1] == "--models":
+        return models(sys.argv[2], sys.argv[3])
     out = sys.argv[1]
     extra = [n.strip() for n in open(sys.argv[2], encoding="utf-8")] if len(sys.argv) > 2 else []
     game = GameData()
