@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.8 (2026-12-19)
+## 0.14.7 (2026-12-19)
 
 - Fixed: the POI tools read a prefab's .xml properties in any attribute order (#69). `<property value="-2"
   name="YOffset"/>` was skipped before, so `poi info`, `poi design`, the scan and the lint read no YOffset, Tags,
