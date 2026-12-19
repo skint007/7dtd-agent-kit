@@ -9,13 +9,19 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.1 (2026-12-19)
+## 0.14.2 (2026-12-19)
 
 - Fixed: two MCP tool calls running at once on prefabs from different mods could read each other's blocks (#62).
   The mod a prefab lives in now stays with the call that opened it, so `poi info`, `poi design`, `poi pack`, renders
   and edits no longer report wrong roles or unknown blocks when another call runs alongside. The kit no longer
   rewrites `SDTDKIT_MODS` in its own environment, and it keeps up to four mod sets loaded instead of reloading on
   every switch.
+
+## 0.14.1 (2026-12-19)
+
+- `poi pack` is fast on large packs. It used to recompute every pair of POIs in each of its 1,000 random vanilla
+  packs, so a 349-POI pack took 159 s and an MCP client gave up at 60. It now works out every vanilla pair once
+  and looks pairs up: the same pack takes 12.5 s, and the results are exactly the same as before.
 
 ## 0.14.0 (2026-12-16)
 
