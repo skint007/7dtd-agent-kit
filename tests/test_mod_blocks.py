@@ -99,7 +99,7 @@ def test_mod_blocks_review_round_one(mod, tmp_path):
     (folder / "Config" / "more.xml").write_text('<configs><append xpath="/blocks"><block name="testPropMore">'
                                                 '<property name="Model" value="#@modfolder:/Resources/More.unity3d?'
                                                 'assets/more/testMore.prefab"/></block></append></configs>')
-    addon = tmp_path / "addon"
+    addon = tmp_path / "test-mod-addon"         # loads after test-mod (folder order): its block extends one there
     (addon / "Config").mkdir(parents=True)
     (addon / "Config" / "blocks.xml").write_text('<configs><append xpath="/blocks"><block name="testPropChild">'
                                                  '<property name="Extends" value="testPropSlot"/></block></append></configs>')
