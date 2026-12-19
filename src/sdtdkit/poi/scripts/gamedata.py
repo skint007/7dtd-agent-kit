@@ -16,13 +16,14 @@ def mod_dirs():
     return [p for p in mods.split(os.pathsep) if p and os.path.isdir(p)]
 
 
-def stamp(mods=None):
-    """The game and the mods in use (or `mods`), and when their config last changed: a GameData read before any of
-    them changed is stale."""
-    game = tuple((f, os.path.getmtime(os.path.join(GAME, "Data", "Config", f))) for f in ("blocks.xml", "shapes.xml")
-                 if os.path.isfile(os.path.join(GAME, "Data", "Config", f)))
-    return (GAME, game) + tuple((m, os.path.getmtime(os.path.join(d, f))) for m in (mod_dirs() if mods is None else mods)
-                                for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml"))
+def stamp(mods=None, game=None):
+    """The game (or `game`) and the mods in use (or `mods`), with each config file and when it last changed: a
+    GameData read before any of them changed, appeared or was renamed is stale."""
+    game = game or GAME
+    files = [os.path.join(game, "Data", "Config", f) for f in ("blocks.xml", "shapes.xml")]
+    files += [os.path.join(d, f) for m in (mod_dirs() if mods is None else mods)
+              for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml")]
+    return (game, *((f, os.path.getmtime(f)) for f in files if os.path.isfile(f)))
 
 
 def _patch_blocks(path, depth=0):

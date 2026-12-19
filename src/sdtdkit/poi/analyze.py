@@ -55,7 +55,7 @@ def _gamedata(cfg: Config):
     from .scripts import gamedata
     gamedata.GAME = game
     mods = tuple(p for p in active_mods().split(os.pathsep) if p and os.path.isdir(p))
-    return _load(game, mods, gamedata.stamp(mods))
+    return _load(game, mods, gamedata.stamp(mods, game))
 
 
 def use_mod_of(base: Path) -> Path | None:
