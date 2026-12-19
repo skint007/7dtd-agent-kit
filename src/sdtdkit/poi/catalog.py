@@ -419,10 +419,10 @@ class Scan:
         # prefab's edge) or joined to one that is through others: paving, a slab on the ground; not a wall top, a
         # roof deck or a room's floor
         flat = self.struct & ((a["flat"][self.gid] >> _down_face()[self.rot]) & 1 > 0)
-        on_ground = _shift((terrain | self.struct) & ~np.logical_or.accumulate(space, axis=1), dy=-1)
+        level = self._ground_level()                      # 0: the prefab's bottom layer stands on the world's ground
+        on_ground = _shift((terrain | self.struct) & ~np.logical_or.accumulate(space, axis=1), dy=-1, fill=level == 0)
         lying = flat & on_ground & ~_shift(space & ~open_air, dy=1)
         decals = lying & _beside(space & on_ground)
-        level = self._ground_level()
         if level is not None:
             decals[:, level, :] |= lying[:, level, :] & _beside(np.zeros_like(space), fill=True)[:, level, :]
         while True:
@@ -507,9 +507,9 @@ class Scan:
         sheltered = out_air & z["roofed"]
         over = _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1)      # sheltered air somewhere under it
         joined = s & over
-        for _ in range(2):                                  # diagonals too: the outer corner of a two-thick wall
-            joined |= s & (_beside(joined) | _shift(joined, 1, 0, 1) | _shift(joined, 1, 0, -1)
-                           | _shift(joined, -1, 0, 1) | _shift(joined, -1, 0, -1))
+        for _ in range(2):                  # any way, diagonals too: a two-thick wall's corner, an eave stepping down
+            joined |= s & np.any([_shift(joined, dz, dy, dx) for dz in (-1, 0, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+                                  if dz or dy or dx], axis=0)
         footprint = rooms | round_it(sheltered.any(axis=1), 1) | round_it(joined.any(axis=1), 0)
         # away from the rooms, a slab with the sky above is a roof too (near them it is an eave: the top course)
         # when sheltered air is right under it, or further up when it is a layer laid over that roof (a cap) rather
@@ -528,6 +528,7 @@ class Scan:
         ys = np.arange(s.shape[1])[None, :, None]
         under = np.maximum.accumulate(np.where(s, ys, -1), axis=1)                  # the highest structure at or below
         stands_on = _shift(np.maximum.accumulate(np.where(slab, ys, -1), axis=1), dy=-1, fill=-1)   # slab below
+        stands_on = np.where(stands_on < 0, ys - 1, stands_on)          # over a post or pier: what is right under it
         deck = np.where(sky & over, under, -2)                                       # sky over a roof: the roof's level
         stand = layer & np.any([_shift(deck, dz=dz, dx=dx, fill=-2) >= stands_on
                                 for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1))], axis=0)
