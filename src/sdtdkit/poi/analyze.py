@@ -4,10 +4,12 @@ a POI mod for the mistakes that keep it out of world generation or out of the ga
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import re
 import statistics
+import xml.etree.ElementTree as ET
 from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -114,14 +116,24 @@ def find(cfg: Config, name_or_path: str) -> Path:
 
 # --- reading ----------------------------------------------------------------------------------
 
+_PROPERTY_TAG = re.compile(r'<property\b((?:[^>"]|"[^"]*")*)>')
+_ATTRIBUTE = re.compile(r'([\w:.-]+)\s*=\s*"([^"]*)"')
+
+
 def xml_props(base: Path) -> dict[str, str]:
+    """A prefab's .xml properties, name -> value, read the way the game does (DynamicProperties.Load): only the
+    root's own <property> elements, attributes in any order, a missing value reads "", a repeated name keeps its last
+    value, and the `class` groups (Stats, IndexedBlockOffsets) are not properties. A file ElementTree can't parse
+    falls back to reading every <property> tag, so a broken prefab still reports what it can."""
     f = base.with_name(base.name + ".xml")
     if not f.is_file():
         return {}
-    out = {}
-    for m in re.finditer(r'<property\s+name="([^"]+)"\s+value="([^"]*)"', f.read_text(encoding="utf-8", errors="replace")):
-        out[m.group(1)] = m.group(2)
-    return out
+    try:
+        tags = [p.attrib for p in ET.parse(f).getroot().findall("property") if "class" not in p.attrib]
+    except ET.ParseError:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        tags = [{k: html.unescape(v) for k, v in _ATTRIBUTE.findall(m)} for m in _PROPERTY_TAG.findall(text)]
+    return {a["name"]: a.get("value", "") for a in tags if a.get("name")}
 
 
 def _sleepers(props: dict) -> dict:

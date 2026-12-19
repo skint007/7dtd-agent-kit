@@ -149,7 +149,10 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
     <else><append xpath="/blocks"><block name="testCabinet"><property name="Model" value="SD"/></block></append></else>
   </conditional>
   <insertAfter xpath="/blocks/block[@name='noSuchBlock']"><block name="testOrphan"/></insertAfter>
+  <append xpath="/blocks"><block name="testTrimShapes" shapes="trim"/></append>
 </configs>""")
+    (folder / "Config" / "shapes.xml").write_text('<configs><setattribute xpath="/shapes/shape[@name='
+                                                   '\'cubeQuarterCornerInsideTrim\']" name="tag">Trim</setattribute></configs>')
     (folder / "Config" / "painting.xml").write_text('<configs><append xpath="/paints"><paint id="250" name="x">'
                                                      '<property name="TextureId" value="7"/></paint></append></configs>')
     addon = tmp_path / "addon2"
@@ -160,6 +163,10 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
     assert g.paint_texture[250] == 7
     assert g.props("testCabinet")["Model"] == "SD"
     assert not g.exists("testOrphan")
+    # the game makes a variant only for the shapes a family's shapes= allows, tag matched ignoring case (#79)
+    assert g.exists("testTrimShapes:cubeQuarterCornerInsideTrim") and g.exists("testTrimShapes:VariantHelper")
+    assert not g.exists("testTrimShapes:cube") and not g.exists("testTrimShapes")
+    assert not g.exists("bulletproofShapes:cube") and g.exists("concreteShapes:cube")
     assert GameData(mods=[str(folder), str(addon)]).props("testCabinet")["Model"] == "HD"   # game_loaded(): can't tell
 
 
