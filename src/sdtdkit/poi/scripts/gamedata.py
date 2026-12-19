@@ -152,28 +152,31 @@ class _Family:
 
     `order` is the shapes its filter allows, in shapes.xml order, and `index` their positions. `how` is (base,
     excluded properties, Extends naming no block yet, whether the game builds it) for a shape with no Extends or drops
-    of its own; `special` holds it for the shapes that have some. The game registers the first `upto` variants: all
-    of them, fewer when one throws, none when it had stopped before this element."""
-    __slots__ = ("pos", "el", "order", "index", "how", "special", "upto", "shapes", "made")
+    of its own; `special` holds it for the other shapes. `seen` is how many variants it has made so far (all of them
+    once it's read). The game registers the first `upto`: all of them, fewer when one throws, none when it had
+    stopped before this element. The helper (shape None) comes last, once every variant is made."""
+    __slots__ = ("pos", "el", "order", "index", "how", "special", "seen", "upto", "shapes", "made")
 
-    def __init__(self, pos, el, order, index, how, special, upto, shapes):
-        self.pos, self.el, self.order, self.index = pos, el, order, index
-        self.how, self.special, self.upto, self.shapes = how, special, upto, shapes
-        self.made = {}
+    def __init__(self, pos, el, order, index, how, shapes):
+        self.pos, self.el, self.order, self.index, self.how, self.shapes = pos, el, order, index, how, shapes
+        self.special, self.made = {}, {}
+        self.seen = 0
+        self.upto = len(order)
 
     def has(self, shape, game):
-        """Whether this element makes a variant for `shape` (or its VariantHelper); with `game`, one the game registers.
-        CreateMaterialHelper runs once every variant is made."""
-        if shape == "VariantHelper":
-            return bool(self.order) and not (game and self.upto < len(self.order))
+        """Whether this element has made a variant for `shape` (None: its VariantHelper); with `game`, one the game
+        registers."""
+        if shape is None:
+            n = len(self.order)
+            return n > 0 and self.seen == n and not (game and self.upto < n)
         i = self.index.get(shape)
-        return i is not None and not (game and i >= self.upto)
+        return i is not None and i < self.seen and not (game and i >= self.upto)
 
     def variant(self, shape):
-        """The _Def of a variant has() reports. The helper extends the first variant."""
+        """The _Def of a variant has() reports. The helper extends the first variant (CreateMaterialHelper)."""
         d = self.made.get(shape)
         if d is None:
-            if shape == "VariantHelper":
+            if shape is None:
                 d = _Def(None, None, self.variant(self.order[0]), frozenset())
             else:
                 base, skip, later, _ = self.special.get(shape, self.how)
@@ -223,11 +226,12 @@ class GameData:
         self._stop = len(elements)
         # "All" takes every shape, else the shapes whose tag equals the family's shapes= ignoring case (no tag counts
         # as ""), in shapes.xml order
-        by_tag, indexes, special_shapes = {"all": list(self.shapes)}, {}, {}
+        by_tag, indexes, special_shapes = {}, {}, {}
         for n, sh in self.shapes.items():
             by_tag.setdefault(sh.get("tag", "").lower(), []).append(n)
             if (m := _meta(sh)) is not NO_META:
                 special_shapes[n] = m
+        by_tag["all"] = list(self.shapes)
         for pos, el in enumerate(elements):
             name, fm = el.get("name"), _meta(el)
             stopped = self._stop < len(elements)
@@ -243,36 +247,57 @@ class GameData:
             if allowed not in indexes:
                 indexes[allowed] = {n: i for i, n in enumerate(order)}
             index = indexes[allowed]
-            how = (*self._base(fm, NO_META), self._ok(fm, NO_META))
-            special = {n: (*self._base(fm, m), self._ok(fm, m)) for n, m in special_shapes.items() if n in index}
-            upto = 0
-            if not stopped:     # the game stops at the first variant it can't build
-                fails = [index[n] for n, h in special.items() if not h[3]]
-                if not how[3]:
-                    fails.append(next((i for i, n in enumerate(order) if n not in special), len(order)))
-                upto = min(fails, default=len(order))
-                if upto < len(order):
+            fam = _Family(pos, el, order, index, (*self._base(fm, NO_META), self._ok(fm, NO_META)), self.shapes)
+            self._fams.setdefault(name, []).append(fam)
+            # Shapes with Extends or drops of their own are worked out one by one, in order, each seeing the variants
+            # made before it. So is every shape when the family's own Extends may name one of its variants.
+            mine = name + ":"
+            if any(r is not None and r.startswith(mine) for r in (fm.ext and fm.ext[0], fm.last)):
+                todo = order
+            else:
+                todo = [n for n in special_shapes if n in index]
+            for n in todo:
+                fam.seen = index[n]
+                m = special_shapes.get(n, NO_META)
+                fam.special[n] = (*self._base(fm, m), self._ok(fm, m))
+            fam.seen = len(order)
+            if stopped:
+                fam.upto = 0
+            else:               # the game stops at the first variant it can't build
+                fails = [index[n] for n, h in fam.special.items() if not h[3]]
+                if not fam.how[3]:
+                    fails.append(next((i for i, n in enumerate(order) if n not in fam.special), len(order)))
+                fam.upto = min(fails, default=len(order))
+                if fam.upto < len(order):
                     self._stop = pos
-            self._fams.setdefault(name, []).append(_Family(pos, el, order, index, how, special, upto, self.shapes))
 
     def _where(self, name, game, before=None):
         """Where `name` is registered as of element position `before` (default: everything read so far): (None,
-        position) for a plain block, (_Family, shape) for a variant, or None. With `game`, only what the game
-        registers; else as if it had gone on. The latest of a plain block and a variant by that name wins."""
+        position) for a plain block, (_Family, shape) for a variant (shape None: the VariantHelper), or None. With
+        `game`, only what the game registers; else as if it had gone on. The latest registration by that name wins."""
         end = len(self._elements) if before is None else before
         limit = min(end, self._stop) if game else end
         p = self._plain.get(name)
         while p is not None and p >= limit:
             p = self._older.get(p)
-        family, colon, shape = name.partition(":")
-        for fam in reversed(self._fams.get(family, ())) if colon else ():
-            if fam.pos >= end:
-                continue
-            if p is not None and fam.pos < p:
+        best = None if p is None else (p, None, p)
+        at = name.find(":")
+        while at >= 0:          # a family's name may have a ':' of its own
+            family, shape = name[:at], name[at + 1:]
+            for fam in reversed(self._fams.get(family, ())):
+                if fam.pos >= end:
+                    continue
+                if best and fam.pos < best[0]:
+                    break
+                if shape == "VariantHelper" and fam.has(None, game):    # made after a shape by that name
+                    best = fam.pos, fam, None
+                elif fam.has(shape, game):
+                    best = fam.pos, fam, shape
+                else:
+                    continue
                 break
-            if fam.has(shape, game):
-                return fam, shape
-        return None if p is None else (None, p)
+            at = name.find(":", at + 1)
+        return best and best[1:]
 
     def _find(self, name, game, before=None):
         """The _Def _where() finds, or None."""
@@ -310,7 +335,7 @@ class GameData:
             return True
         if self._where(ext[0], False) is None:
             return False
-        last = sm.last or fm.last
+        last = sm.last if sm.last is not None else fm.last
         return fm.dropoff or sm.dropoff or sm.drop or last == ext[0] or self._where(last, False) is not None
 
     def exists(self, name):
