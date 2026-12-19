@@ -360,7 +360,6 @@ class Scan:
         np = self.np
         z = self.zones()
         s, in_air, out_air = z["solid"], z["in_air"], z["out_air"]
-        up_s = _shift(s, dy=1)
         ground = s | z["terrain"]
         in_floor = in_air & _shift(ground, dy=-1)          # indoor air standing on something
         in_ceil = in_air & _shift(s, dy=1)                 # indoor air with something overhead
@@ -382,9 +381,11 @@ class Scan:
         rooms = round_it(in_air.any(axis=1), 2)
         sheltered = out_air & z["roofed"]
         footprint = rooms | round_it(sheltered.any(axis=1), 1)
-        # away from the rooms, a slab with the sky above and sheltered air right under it is a roof too (near them
-        # it is an eave: the top course); a parapet standing on it is not
-        roof |= s & ~rooms & _shift(out_air & ~z["covered"], dy=1, fill=True) & _shift(sheltered, dy=-1)
+        # away from the rooms, a slab with the sky above is a roof too (near them it is an eave: the top course)
+        # when sheltered air is right under it, or further down with no outdoor air beside it (a second layer); a
+        # parapet standing on it has outdoor air beside it
+        roof |= s & ~rooms & _shift(out_air & ~z["covered"], dy=1, fill=True) & (_shift(sheltered, dy=-1) | (
+            _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1) & ~_beside(out_air, fill=True)))
         wall_out = s & _beside(out_air, fill=True) & ~roof & footprint      # past the prefab's edge is outdoors
         # past the edge is outdoor ground at the world's ground level, so a wall built on the edge has a bottom course
         edge = _beside(np.zeros_like(s), fill=True)
@@ -393,7 +394,8 @@ class Scan:
         r["wall_in_base"] = wall_in & _beside(in_floor)
         r["wall_in_top"] = wall_in & _beside(in_ceil) & ~r["wall_in_base"]
         r["wall_in"] = wall_in & ~r["wall_in_base"] & ~r["wall_in_top"]
-        r["wall_out_top"] = wall_out & ~up_s & ~_beside(up_s)       # nothing above it or above what it hangs on
+        up = _shift(self.struct, dy=1)                               # a screen standing on a wall is above it
+        r["wall_out_top"] = wall_out & ~up & ~_beside(up)           # nothing above it or above what it hangs on
         r["wall_out_base"] = wall_out & (_beside(out_ground) | edge) & ~r["wall_out_top"]
         r["wall_out"] = wall_out & ~r["wall_out_top"] & ~r["wall_out_base"]
         r["lot"] = self.struct & ~footprint & ~z["covered"]

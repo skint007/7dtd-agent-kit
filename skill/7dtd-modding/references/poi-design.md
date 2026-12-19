@@ -118,7 +118,7 @@ paints and props vanilla uses in each part of a building, with shares. What it s
 
 | Part | Plain cubes | What vanilla puts there |
 |---|---|---|
-| Outside walls (`wall_out`) | 41% houses, 38% shops, 27% industry | Houses: wood or brick, `windowTrim` + `windowTrimBottom` round windows, half blocks, poles. Shops: brick or concrete, half blocks, plates, `doorTrim1m`. Industry: plates, poles, I-beams, rust paint |
+| Outside walls (`wall_out`) | 41% houses, 38% shops, 28% industry | Houses: wood or brick, `windowTrim` + `windowTrimBottom` round windows, half blocks, poles. Shops: brick or concrete, half blocks, plates, `doorTrim1m`. Industry: plates, poles, I-beams, rust paint |
 | Their top course (`wall_out_top`) | 1-6% | Never left as cubes. Houses: the eaves (`wedge60Tip`, `wedge60TipHalf`). Shops: a parapet of `cubeHalf`, `cubeQuarter`, plates |
 | Their bottom course (`wall_out_base`) | 29-39% | `cubeTrimHalfSplit`, `cubeBaseboard`, half blocks, ramps and wedges for steps |
 | Inside walls at the ceiling (`wall_in_top`) | 34-41% | `crown` (10% of those cells in houses, paint 121 Crown_oak), half-block bulkheads, floor joists, trusses |

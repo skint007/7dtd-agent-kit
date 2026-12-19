@@ -21,8 +21,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   concrete on outside walls: downtown median 18% (was 17%), shops and factories 10-11% (was 9-11%), nine in ten
   POIs of a theme under 25-30% (was 23-31%). Plain cubes in the top course of outside walls rose to 1-6% of cells
   (was 1-5%), and in inside walls at the ceiling and floor to 34-41% and 32-41%. `poi design` flags a plain top
-  course a little less readily: that line (nine in ten vanilla POIs of the tier) fell 1-6 points, to 88% at tier 1,
-  since open sheds and parking decks with plainer parapets now count. Canopy and shed roofs now count as roof.
+  course a little less readily: that line (nine in ten vanilla POIs of the tier) fell 1-6 points (tier 5: 72% to
+  66%), since open sheds and parking decks with plainer parapets now count. Canopy and shed roofs now count as roof.
   The other per-part lines moved by 3 points or less. Run `7dtd-kit install-skill <agent>` after updating. The
   vanilla cache is measured again on first use (about 30 s).
 
