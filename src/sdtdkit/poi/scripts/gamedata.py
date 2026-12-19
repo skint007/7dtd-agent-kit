@@ -83,7 +83,7 @@ class GameData:
         self.paint_texture = {}     # paint id -> the TextureId it shows
         for pid, p in self.paints.items():
             tid = p.findall("property[@name='TextureId']")       # the game keeps a property's last value
-            if tid and str(tid[-1].get("value", "")).isdigit():
+            if tid and str(tid[-1].get("value", "")).strip().isdigit():
                 self.paint_texture[pid] = int(tid[-1].get("value"))
         try:                        # ModInfo Name -> mod folder, for "#@modfolder(Name):" models
             with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as f:

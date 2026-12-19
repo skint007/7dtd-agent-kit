@@ -90,6 +90,34 @@ def read_patch(path: Path, run: PatchRun):
     return etree.ElementTree(etree.fromstring(text, PARSER, base_url=str(path)))
 
 
+def from_document(xp: str) -> str:
+    """`xp` as the game evaluates it, from the document node (XDocument.XPathEvaluate), where lxml starts from the
+    root element: each relative location path in a union ("blocks/block", "./blocks") becomes absolute."""
+    parts, depth, quote, start = [], 0, None, 0
+    for i, ch in enumerate(xp):
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "[(":
+            depth += 1
+        elif ch in "])":
+            depth -= 1
+        elif ch == "|" and depth == 0:
+            parts.append(xp[start:i])
+            start = i + 1
+    parts.append(xp[start:])
+    out = []
+    for part in parts:
+        body = part.lstrip()
+        if body.startswith("./"):
+            body = body[1:]
+        elif re.match(r"[A-Za-z_*@]", body) and not re.match(r"[\w.-]+\s*\(", body):   # a step, not a function call
+            body = "/" + body
+        out.append(part[:len(part) - len(part.lstrip())] + body)
+    return "|".join(out)
+
+
 def _first_text(el) -> str | None:
     """The game reads `_patchSourceElement.FirstNode as XText`: text before any child element."""
     if el.text is not None and (el.text.strip() or len(el) == 0):
@@ -309,7 +337,7 @@ def _apply_one(tree, el, op: str, src_file: Path, mod_root: Path, run: PatchRun,
         record(0, "error", "patch element has no xpath attribute (the game stops this file here)")
         raise PatchThrow("no xpath")
     try:
-        res = tree.xpath(xp)
+        res = tree.xpath(from_document(xp))
     except etree.XPathError as e:
         record(0, "error", f"XPath evaluation failed: {e} (the game stops this file here)")
         raise PatchThrow(str(e)) from e
@@ -531,7 +559,7 @@ class Conditions:
         if fn == "mod_version":
             return _version(self.mods.get(arg) or (0, 0))
         try:
-            found = tree.xpath(args[0])
+            found = tree.xpath(from_document(args[0]))
         except etree.XPathError as e:
             raise PatchThrow(f"xpath() in a conditional failed: {e}") from e
         found = found if isinstance(found, list) else []
