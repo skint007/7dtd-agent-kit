@@ -226,7 +226,7 @@ class GameData:
         props = {}
         base = d.base
         if base is None and d.later and d.later not in _seen:      # such names can extend each other in a loop
-            base, _seen = self._all.get(d.later), (*_seen, d.later)
+            base, _seen = self._lookup(d.later), (*_seen, d.later)
         if base is not None:
             props = {k: v for k, v in self._build(base, _seen).items() if k not in d.skip}
         for el in (d.element, d.shape):
@@ -239,10 +239,14 @@ class GameData:
         return _own(table.get(name))
 
     def props(self, name):
-        """A block's properties as the game registers it. A name the game doesn't register is built as if it did: one
-        after a missing Extends as the game would have gone on (self._all), and a family, a variant its filter leaves
-        out or whose family is missing from what is defined under its name, or its family and shape. So a stale name in
-        a prefab still gets its family's texture and its shape's size."""
+        """A block's properties as the game registers it, or for a name it doesn't, as _lookup builds it."""
+        return self._build(self._lookup(name))
+
+    def _lookup(self, name):
+        """The _Def for a name: the game's, else as the game would have gone on past a missing Extends (self._all).
+        A name it never registers (a family, a variant its filter leaves out or whose family is missing) is built from
+        what is defined under it, or its family and shape, so a stale name in a prefab still gets its family's texture
+        and its shape's size."""
         d = self._defs.get(name) or self._all.get(name)
         if d is None:
             family, colon, shape = name.partition(":")
@@ -251,7 +255,7 @@ class GameData:
                 el, shape_el = self.blocks.get(family), self.shapes.get(shape)
             ext = _extends(el) or _extends(shape_el)
             d = _Def(el, shape_el, None, ext[1], ext[0]) if ext else _Def(el, shape_el, None, frozenset())
-        return self._build(d)
+        return d
 
     def multidim(self, name):
         dim = self.props(name).get("MultiBlockDim")
