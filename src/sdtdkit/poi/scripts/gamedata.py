@@ -18,37 +18,44 @@ def mod_dirs():
 
 
 def stamp(mods=None, game=None):
-    """The game (or `game`) and the mods in use (or `mods`), with each config file (and each file a mod's config
+    """The game (or `game`) and the mods in use (or `mods`), with each config file (and each file a mod's blocks.xml
     includes) and its mtime, size and inode: a GameData read before any of them changed, appeared, was renamed or
     replaced (even keeping its mtime) is stale. Costs a stat per file once the includes are known."""
     game = game or GAME
-    files = [os.path.join(game, "Data", "Config", f) for f in ("blocks.xml", "shapes.xml")]
-    files += [os.path.join(d, f) for m in (mod_dirs() if mods is None else mods)
-              for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml")]
-    seen, out = set(files), [game]
-    for i, f in enumerate(files):        # grows as includes turn up, so includes of includes are followed too
+    mods = mod_dirs() if mods is None else mods
+    out = {}
+
+    def add(f, depth=None):
         try:
             st = os.stat(f)
         except OSError:
-            continue
+            return
         key = (st.st_mtime_ns, st.st_size, st.st_ino)
-        out.append((f, *key))
-        for inc in _includes(f, key) if i >= 2 else ():
-            if inc not in seen:
-                seen.add(inc)
-                files.append(inc)
-    return tuple(out)
+        out[f] = key
+        if depth is not None and depth < 8:          # the includes _patch_blocks follows, joined the same way
+            for inc in _includes(f, key):
+                add(inc, depth + 1)
+
+    for f in ("blocks.xml", "shapes.xml"):
+        add(os.path.join(game, "Data", "Config", f))
+    for m in mods:
+        for d, _, fs in os.walk(os.path.join(m, "Config")):
+            for f in sorted(fs):
+                if f.endswith(".xml"):
+                    add(os.path.join(d, f))
+        add(os.path.join(m, "Config", "blocks.xml"), 0)
+    return (game, *out.items())
 
 
 @functools.lru_cache(maxsize=1024)
 def _includes(path, key):
-    """The files `path` pulls in with <include filename=...>, resolved as _patch_blocks does. `key` (its mtime, size
+    """The files `path` pulls in with <include filename=...>, as _patch_blocks finds them. `key` (its mtime, size
     and inode) only keys the cache, so each version of a file is parsed once."""
     try:
         root = ET.parse(path).getroot()
-    except (ET.ParseError, OSError):
+    except Exception:                    # unreadable here means GameData can't read it either; nothing to follow
         return ()
-    return tuple(os.path.normpath(os.path.join(os.path.dirname(path), el.get("filename"))) for el in root.iter()
+    return tuple(os.path.join(os.path.dirname(path), el.get("filename")) for el in root.iter()
                  if isinstance(el.tag, str) and el.tag.lower() == "include" and el.get("filename"))
 
 
