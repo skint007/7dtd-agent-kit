@@ -198,10 +198,10 @@ def _slots(g: dict | None) -> tuple:
 
 
 def _drawn(pr: dict, mod: tuple | None = None) -> tuple:
-    """The model a Shape=New block or shape draws: (Model, ModelOffset as numbers, its mod's (bundle, prefab) or None
-    for a vanilla model). The offset defaults to the renderer's (build_scene.model_offset), so "1,0,1" and none are
-    one model."""
-    return pr.get("Model"), tuple(float(c) for c in (pr.get("ModelOffset") or "1,0,1").split(",")), mod
+    """The model a Shape=New block or shape draws: (Model in lower case, ModelOffset as numbers, its mod's (bundle,
+    prefab) or None for a vanilla model). As the renderer reads them (build_scene.shape_model, model_offset): paths
+    ignore case and the offset defaults to 1,0,1, so "@:Shapes/CUBE.fbx" at "1, 0, 1" is vanilla's cube."""
+    return (pr.get("Model") or "").lower(), tuple(float(c) for c in (pr.get("ModelOffset") or "1,0,1").split(",")), mod
 
 
 class Names:
@@ -259,14 +259,17 @@ class Names:
         if todo:
             self._measured.update(mod_geometry(sorted(todo, key=str)))
 
-    def _geometry(self, name: str, key: str, p: dict) -> dict | None:
-        """The geometry a block draws: the vanilla table's for its shape, or for a mod-changed model (see Names; None
-        when prepare() didn't measure it: a name the prefab's block map lists but never places)."""
+    def _geometry(self, name: str, key: str, p: dict) -> tuple[dict | None, bool]:
+        """The geometry a block draws: the vanilla table's for its shape, or for a mod-changed model (see Names), and
+        whether it is final. Not for a mod model prepare() hasn't measured (a name one prefab's block map lists but
+        never places): gid() doesn't keep that row, so a later prefab that places the block gets it measured."""
         m = self._model(name, p)
         if m is None:
-            return self.geo.get(key)
+            return self.geo.get(key), True
         k = self._vanilla_key(m)
-        return self.geo[k] if k is not None else self._measured.get(m)
+        if k is not None:
+            return self.geo[k], True
+        return self._measured.get(m), m in self._measured
 
     def gid(self, name: str) -> int:
         i = self.ids.get(name)
@@ -275,7 +278,7 @@ class Names:
         p = self.gd.props(name)
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
-        g = self._geometry(name, key, p)
+        g, final = self._geometry(name, key, p)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3, window=False, trim=False,
                    see_through=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
@@ -308,10 +311,11 @@ class Names:
         else:
             row["kind"] = OTHER
         row["window"] = row["kind"] in (PART, FULL, MODEL) and bool(WINDOW.search(key)) and not NOT_WINDOW.search(key)
-        self.ids[name] = len(self.rows)
+        if final:
+            self.ids[name] = len(self.rows)
         self.rows.append(row)
         self._arrays = None
-        return self.ids[name]
+        return len(self.rows) - 1
 
     def arrays(self) -> dict:
         if self._arrays is None:
