@@ -174,12 +174,26 @@ class GameData:
     def _def(self, el, shape):
         """The _Def for a plain block, or for `el`'s variant with `shape`, against the blocks registered so far. A
         variant's base is the family's Extends, else the shape's (ShapesFromXml.CreateShapeMaterialCombination); it
-        names a block either way. None when that block isn't registered."""
+        names a block either way. None when the game throws building it: that block isn't registered, or the block
+        it copies drops from isn't (see _drops_found)."""
         ext = _extends(el) or _extends(shape)
         if ext is None:
             return _Def(el, shape, None, frozenset())
         base = self._defs.get(ext[0])
-        return base and _Def(el, shape, base, ext[1])
+        if base is None or not self._drops_found(el, shape):
+            return None
+        return _Def(el, shape, base, ext[1])
+
+    def _drops_found(self, el, shape):
+        """Whether the block BlocksFromXml.LoadExtendedItemDrops copies drops from is registered. It reads the last
+        Extends the block loaded (a shape's over its family's) and throws when that names no block. The game skips
+        it for a <dropextendsoff/> on either element, or when a variant's shape has its own <drop>."""
+        children = [c.tag for e in (el, shape) if e is not None for c in e]
+        if "dropextendsoff" in children or (shape is not None and shape.find("drop") is not None):
+            return True
+        names = [p.get("value", "") for e in (el, shape) if e is not None
+                 for p in e.findall("property") if p.get("name") == "Extends"]
+        return not names or names[-1] in self._defs
 
     def _shape_filter(self, allowed):
         """The shape names a family's `shapes` attribute (lowercased) makes variants for: every shape for "all", else
