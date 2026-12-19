@@ -151,8 +151,9 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
   <insertAfter xpath="/blocks/block[@name='noSuchBlock']"><block name="testOrphan"/></insertAfter>
   <append xpath="/blocks"><block name="testTrimShapes" shapes="trim"/></append>
 </configs>""")
-    (folder / "Config" / "shapes.xml").write_text('<configs><setattribute xpath="/shapes/shape[@name='
-                                                   '\'cubeQuarterCornerInsideTrim\']" name="tag">Trim</setattribute></configs>')
+    (folder / "Config" / "shapes.xml").write_text("""<configs>
+  <setattribute xpath="/shapes/shape[@name='cubeQuarterCornerInsideTrim']" name="tag">Trim</setattribute>
+</configs>""")
     (folder / "Config" / "painting.xml").write_text('<configs><append xpath="/paints"><paint id="250" name="x">'
                                                      '<property name="TextureId" value="7"/></paint></append></configs>')
     addon = tmp_path / "addon2"

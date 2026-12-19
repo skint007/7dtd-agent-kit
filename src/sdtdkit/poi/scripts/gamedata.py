@@ -93,8 +93,9 @@ class GameData:
         folder = folder or config_dir(mods)
         self._pinned = {}           # id(element) -> the parent it extends, where that parent's name is defined again later
         self._variants = {}         # family -> the shapes it has variants for (variant_shapes)
-        self.blocks = self._table(ET.parse(config_file("blocks.xml", folder)).getroot().iter("block"))
-        self.shapes = self._table(ET.parse(config_file("shapes.xml", folder)).getroot().iter("shape"))
+        # the game reads only the root's own <block> and <shape> elements; one a patch nests elsewhere is ignored
+        self.blocks = self._table(ET.parse(config_file("blocks.xml", folder)).getroot().findall("block"))
+        self.shapes = self._table(ET.parse(config_file("shapes.xml", folder)).getroot().findall("shape"))
         self.paints = {int(p.get("id")): p for p in ET.parse(config_file("painting.xml", folder)).getroot().iter("paint")}
         self.paint_texture = {}     # paint id -> the TextureId it shows
         for pid, p in self.paints.items():
@@ -125,7 +126,7 @@ class GameData:
     def exists(self, name):
         """Whether the game registers a block by this name. A family with a `shapes` attribute (woodShapes) is not a
         block itself: the game makes `family:shape` for each shape variant_shapes() allows, plus family:VariantHelper
-        when there is at least one (BlocksFromXml.CreateBlocks)."""
+        when there is at least one (BlocksFromXml.CreateBlocks). Vanilla prefabs use the helper too."""
         block = self.blocks.get(name)
         if block is not None:
             return "shapes" not in block.attrib
@@ -136,7 +137,7 @@ class GameData:
     def variant_shapes(self, family):
         """The shape names the game makes a `family:shape` block for (ShapesFromXml.CreateShapeVariants): every shape
         when the family's `shapes` attribute is "All", else the shapes whose `tag` equals it, ignoring case (a shape
-        with no tag counts as ""). Empty for anything that isn't a block with that attribute."""
+        with no tag counts as ""), in shapes.xml order. Empty for anything that isn't a block with that attribute."""
         if family not in self._variants:
             allowed = self.blocks[family].get("shapes") if family in self.blocks else None
             if allowed is None:
@@ -145,7 +146,7 @@ class GameData:
                 found = self.shapes
             else:
                 found = (n for n, s in self.shapes.items() if s.get("tag", "").lower() == allowed.lower())
-            self._variants[family] = frozenset(found)
+            self._variants[family] = dict.fromkeys(found).keys()      # ordered, with set-speed lookups
         return self._variants[family]
 
     def _props(self, table, name, node=None):
@@ -174,6 +175,8 @@ class GameData:
     def props(self, name):
         if ":" in name:
             base, shape = name.split(":", 1)
+            if shape == "VariantHelper":        # the game's helper extends the family's first variant
+                shape = next(iter(self.variant_shapes(base)), shape)
             merged = dict(self._props(self.blocks, base))
             merged.update(self._props(self.shapes, shape))
             return merged
