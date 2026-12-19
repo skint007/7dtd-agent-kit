@@ -16,8 +16,8 @@ destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
            top (its two slopes), "N" for a pole drawn from its north slot all round. Slots under 2% are left out.
   hide     for the slots slots lists on another face than their own, as slot and letter pairs ("EOWO"): the game's
            rule for dropping that slot's mesh next to a neighbour (the last occlusion letter of its mesh name,
-           BlockShapeNew). Y: next to anything; O: next to the same block; H: the same block at the same turn; F, P,
-           C: next to a full block. A run of panels or crown shows no ends between its pieces, nor their paint.
+           BlockShapeNew). Y: next to anything; O, A: next to the same block; H: the same block at the same turn;
+           F, P, C: next to a full block. A run of panels or crown shows no ends between its pieces, nor their paint.
   split    cell faces with a flat part on the face drawn from more than one slot (a baseboard, a trim line): read by
            catalog.build to find a full cube's front, not written to shapes.json
   edges    sides (S W N E) of the cell where a thin shape stands upright: a catwalk's rails, a railing, a pane
