@@ -90,7 +90,7 @@ PLACE_FRONT = {"TowardsPlacer": "south", "TowardsPlacerInverted": "north", "Towa
 
 @functools.lru_cache(maxsize=4)
 def _game(mods, stamp):
-    """GameData for one mod set; `stamp` (game and mod config mtimes) only keys the cache, so an edit reloads."""
+    """GameData for one mod set; `stamp` (game and mod config files) only keys the cache, so an edit reloads."""
     from gamedata import GameData
     return GameData(mods=list(mods))
 

@@ -17,13 +17,13 @@ def mod_dirs():
 
 
 def stamp(mods=None, game=None):
-    """The game (or `game`) and the mods in use (or `mods`), with each config file and when it last changed: a
-    GameData read before any of them changed, appeared or was renamed is stale."""
+    """The game (or `game`) and the mods in use (or `mods`), with each config file's mtime, size and inode: a
+    GameData read before any of them changed, appeared, was renamed or replaced (even keeping its mtime) is stale."""
     game = game or GAME
     files = [os.path.join(game, "Data", "Config", f) for f in ("blocks.xml", "shapes.xml")]
     files += [os.path.join(d, f) for m in (mod_dirs() if mods is None else mods)
               for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml")]
-    return (game, *((f, os.path.getmtime(f)) for f in files if os.path.isfile(f)))
+    return (game, *((f, st.st_mtime_ns, st.st_size, st.st_ino) for f in files if os.path.isfile(f) for st in [os.stat(f)]))
 
 
 def _patch_blocks(path, depth=0):
