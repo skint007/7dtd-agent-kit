@@ -65,7 +65,7 @@ VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 
 
 # Paints that read as bare concrete, and unpainted concrete blocks. Measured on v3.5 vanilla outside walls (the
 # faces of the body and bottom course looking at outdoor air): the median house and farm shows 0-4%, the median shop
-# 11%, downtown 18%, and nine in ten POIs of a theme stay under 25-30% (downtown 40%). The first scripted pack ran
+# 11%, downtown 18%, and nine in ten POIs of a theme stay under 24-31% (downtown 40%). The first scripted pack ran
 # 27-96% (median 64%): concrete boxes.
 WALLS = ("wall_out", "wall_out_base")       # the outside walls a player walks past: the body and the bottom course
 MIN_WALL_FACES = 60                         # fewer outside wall faces than this: a kiosk or a ruin, not graded

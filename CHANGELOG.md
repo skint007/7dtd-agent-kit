@@ -17,14 +17,11 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   station canopies and parking decks now have outside walls (a roofed shed with no front wall had none). A wall
   built on the prefab's edge now has a bottom course where it meets the ground (`YOffset`), so wood siding over a
   brick plinth reports `base: brickShapes` instead of none.
-- The vanilla figures moved a little. 851 vanilla POIs now have enough outside wall to grade, up from 842. Bare
+- The vanilla figures moved a little. 854 vanilla POIs now have enough outside wall to grade, up from 842. Bare
   concrete on outside walls: downtown median 18% (was 17%), shops and factories 10-11% (was 9-11%), nine in ten
-  POIs of a theme under 25-30% (was 23-31%). Plain cubes in the top course of outside walls rose to 1-6% of cells
-  (was 1-5%), and in inside walls at the ceiling and floor to 34-41% and 32-41%. `poi design` flags a plain top
-  course a little less readily: that line (nine in ten vanilla POIs of the tier) fell 1-6 points (tier 5: 72% to
-  66%), since open sheds and parking decks with plainer parapets now count. Canopy and shed roofs now count as roof.
-  The other per-part lines moved by 3 points or less. Run `7dtd-kit install-skill <agent>` after updating. The
-  vanilla cache is measured again on first use (about 30 s).
+  POIs of a theme under 24-31% (was 23-31%). Plain cubes in inside walls at the ceiling and floor rose to 34-41% and
+  32-41%. The per-part lines `poi design` grades against moved by 3 points or less. Run `7dtd-kit install-skill
+  <agent>` after updating. The vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.2 (2026-12-19)
 
