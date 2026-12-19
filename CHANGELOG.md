@@ -9,6 +9,16 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.11 (2026-12-19)
+
+- Fixed: `mod load-check` no longer blames a mod for vanilla errors because its name is a common word (#88). It
+  matched the mod's name anywhere in an error, so a mod named `Log` failed on the EOS warnings every server prints
+  (`LogEOSTitleStorage`) and on Unity's `Log:Exception` frame, and one named `Block` on `BlocksFromXml.ParseBlock`.
+  The name, its DLL names and the names its XML adds now count only as whole names, a stack frame counts only
+  when it names one of the mod's DLLs, and a path under `Mods/<folder>/` counts too. `errors_mentioning_mod` and
+  `other_problems_in_log` now come from the same test, so an error lands in exactly one of them. The check now also
+  catches an error that names an added block at the end of a line, such as `Could not find Extends block myBlock`.
+
 ## 0.14.8 (2026-12-19)
 
 - Fixed: `mod load-check` fails when the game can't load one of its config files (#83). A mod whose block named a

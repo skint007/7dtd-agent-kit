@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -129,11 +130,42 @@ DATA_FAILED = re.compile(r"XML loader: (?:(?:Loading and parsing|Executing post 
                          r"Compressing XML data for) '(.+?)' failed|XML is missing: (\S+))")
 
 
+# A stack frame: `  at Type.Method (...)`, Unity's `Type:Method(...)` or `(wrapper ...)`.
+FRAME = re.compile(r"^\s*(?:at |\(wrapper |[\w.`<>+|$]+:[\w.`<>|$]+ ?\()")
+
+
+def mod_mentions(names: list[str], folders: list[str] | None = None, assemblies: list[str] | None = None,
+                 defined: list[str] | None = None) -> Callable[[Entry], bool]:
+    """Build the test for "this log entry is about one of these mods" (#88).
+
+    A name counts only as a whole name: `Block` matches `Block "x"` and `#@modfolder(Block)` but not
+    `BlocksFromXml.ParseBlock` or `brickShapes:Block`. Stack frames are matched on the mods' assembly names (their
+    code's namespaces) only, so a mod called `Log` or `Block` never matches vanilla `Log:Exception(...)` or
+    `Block.Init` frames. A path under `Mods/<folder>` counts anywhere."""
+    def whole(words: list[str]) -> re.Pattern[str] | None:
+        words = sorted({w for w in words if w}, key=len, reverse=True)
+        return re.compile(rf"(?<![\w.:])(?:{'|'.join(map(re.escape, words))})(?!\w)") if words else None
+
+    in_text = whole([*names, *(assemblies or []), *(defined or [])])
+    in_frame = whole(assemblies or [])
+    paths = [p for f in folders or [] if f for p in (f"Mods/{f}/", f"Mods\\{f}\\")]
+
+    def mentions(e: Entry) -> bool:
+        for line in (e.message, *e.extra):
+            pat = in_frame if FRAME.match(line) else in_text
+            if (pat and pat.search(line)) or any(p in line for p in paths):
+                return True
+        return False
+    return mentions
+
+
 def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | None = None,
-               assemblies: list[str] | None = None) -> dict:
-    """What the log says about some mods: loaded or not, XML patches that missed, errors naming them, and config
-    files the game failed to load (`game_data_failed`), whether or not the error names a mod."""
+               assemblies: list[str] | None = None, defined: list[str] | None = None) -> dict:
+    """What the log says about some mods: loaded or not, XML patches that missed, errors naming them, other problems
+    in the log, and config files the game failed to load (`game_data_failed`), whether or not the error names a mod.
+    `assemblies` are the mods' DLL names and `defined` the names their XML adds (see `mod_mentions`)."""
     names = set(mod_names)
+    mentions = mod_mentions(mod_names, folders, assemblies, defined)
     loaded = {}
     folder_lines: dict[str, list[str]] = {}
     current_folder = None
@@ -150,8 +182,7 @@ def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | 
         if current_folder and e.message.startswith("[MODS]") and e.is_problem:
             folder_lines.setdefault(current_folder, []).append(e.text())
 
-    xml_misses, xml_errors, errors, data_failed = [], [], [], []
-    needles = [n for n in (list(names) + (assemblies or [])) if n]
+    xml_misses, xml_errors, errors, data_failed, other = [], [], [], [], []
     for e in entries:
         m = DATA_FAILED.search(e.message) if e.level in ("ERR", "EXC") else None
         if m:
@@ -167,9 +198,10 @@ def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | 
             xml_errors.append(e.text(30))
             continue
         if e.is_problem and not e.is_noise:
-            blob = e.message + "\n" + "\n".join(e.extra)
-            if any(n in blob for n in needles):
+            if mentions(e):
                 errors.append(e.text())
+            else:
+                other.append(e)
 
     result = {}
     for n in mod_names:
@@ -184,6 +216,7 @@ def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | 
         "xml_errors": xml_errors,
         "errors_mentioning_mod": errors[:50],
         "errors_mentioning_mod_total": len(errors),
+        "other_problems_in_log": dedupe(other)[:25],
     }
 
 
