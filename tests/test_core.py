@@ -81,7 +81,7 @@ def test_log_parse_noise_and_mod_report():
     entries = logs.parse(text)
     assert entries[2].is_noise and not entries[4].is_noise
     assert entries[4].extra == ["  at ItemClassesFromXml.parseItem ()"]
-    rep = logs.mod_report(entries, ["MyMod"], ["my-mod"], assemblies=["'myThing'", " myThing'"])
+    rep = logs.mod_report(entries, ["MyMod"], ["my-mod"], defined=["myThing"])
     assert rep["mods"]["MyMod"]["loaded"]
     assert rep["xml_patches_not_applied"][0]["file"] == "items.xml"
     assert len(rep["errors_mentioning_mod"]) == 1
@@ -112,6 +112,9 @@ def test_failed_config_load_is_one_entry_and_reported():
     assert len(rep["errors_mentioning_mod"]) == 1
     assert [d["file"] for d in rep["game_data_failed"]] == ["blocks.xml", "recipes.xml"]
     assert rep["game_data_failed"][1]["error"] == ["No item/block with name 'resourceScrapPolymers' existing"]
+    # A mod whose name is a common word must not claim vanilla frames like `(Block _block)` or `Log:Exception` (#88).
+    rep = logs.mod_report(entries, ["Block", "Log"])
+    assert rep["errors_mentioning_mod"] == [] and len(rep["other_problems_in_log"]) == 2
 
 
 def test_set_properties_ignores_commented_copies():
