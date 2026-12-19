@@ -420,10 +420,11 @@ class Conditions:
 
     mod_loaded and mod_version read `mods` (ModInfo Name -> Version tuple or None), game_version() calls `game`
     (the installed build as (release, major, minor, build), or None when unknown), version() and xpath() work as in
-    game, as do NCalc's if() and in(). A bare name is a parameter, so null (`xpath('...') != null`). The RUNTIME functions depend on a running game or server, so an expression
-    that needs one gives None ("can't tell"), as do NCalc's maths built-ins, syntax the kit doesn't parse ([params],
-    bitwise operators) and comparisons between mismatched types. Errors the game itself throws on (an unknown function, wrong argument
-    count, a non-boolean result) raise PatchThrow. Versions compare like System.Version: missing parts are -1."""
+    game, as do NCalc's if(), in() and ternaries. A bare name is a parameter, so null (`xpath('...') != null`). The
+    RUNTIME functions depend on a running game or server, so an expression that needs one gives None ("can't tell"),
+    as do NCalc's maths built-ins, valid syntax the kit doesn't read ([params], bitwise operators) and comparisons between mismatched types. Strings compare case-sensitively (the game's IgnoreCase
+    option covers function names only). Errors the game itself throws on (bad syntax, an unknown function, wrong
+    argument count, a non-boolean result) raise PatchThrow. Versions compare like System.Version: missing parts are -1."""
 
     def __init__(self, mods: dict[str, tuple | None], game: Callable[[], tuple | None]):
         self.mods, self.game = mods, game
@@ -431,8 +432,10 @@ class Conditions:
     def __call__(self, expr: str, tree) -> bool | None:
         try:
             ast = _Parser(expr).parse()
-        except ValueError:
+        except _Unsupported:
             return None
+        except ValueError as e:                             # NCalc fails to parse it, and the game stops the file
+            raise PatchThrow(f"conditional expression doesn't parse: {expr} ({e})") from e
         try:
             v = self._eval(ast, tree)
         except PatchThrow:
@@ -473,15 +476,12 @@ class Conditions:
             v, *opts = [self._eval(a, tree) for a in n[2]]
             if v is UNKNOWN or UNKNOWN in opts:
                 return UNKNOWN
-            same = (lambda a, b: a.casefold() == b.casefold()) if isinstance(v, str) else (lambda a, b: a == b)
-            return any(type(o) is type(v) and same(v, o) for o in opts)
+            return any(type(o) is type(v) and o == v for o in opts)
         if kind == "call":
             return self._call(n[1], [self._eval(a, tree) for a in n[2]], tree)
         a, b = self._eval(n[1], tree), self._eval(n[2], tree)
         if a is UNKNOWN or b is UNKNOWN:
             return UNKNOWN
-        if isinstance(a, str) and isinstance(b, str):         # the game evaluates with EvaluateOptions.IgnoreCase
-            a, b = a.casefold(), b.casefold()
         num = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (a, b))
         if kind in ("==", "!="):
             same = a == b if num or type(a) is type(b) or None in (a, b) else False
@@ -556,6 +556,10 @@ def parse_version(text: str | None) -> tuple | None:
     return tuple(int(p) for p in parts)
 
 
+class _Unsupported(ValueError):
+    """Valid NCalc the kit doesn't read; any other ValueError from _Parser is a syntax error, as in game."""
+
+
 class _Parser:
     """NCalc's operators, loosest first: or, and, equality, comparison, + -, * / %, unary not and minus."""
     LEVELS = (("||",), ("&&",), ("==", "=", "!=", "<>"), ("<", "<=", ">", ">="), ("+", "-"), ("*", "/", "%"))
@@ -566,7 +570,7 @@ class _Parser:
         while pos < len(text):
             m = _TOKEN.match(text, pos)
             if not m:
-                raise ValueError(text[pos:])
+                raise _Unsupported(text[pos:])      # [params] and bitwise operators: valid NCalc, not read here
             num, string, word, op = m.groups()
             if num is not None:
                 self.toks.append(("lit", float(num) if "." in num else int(num)))

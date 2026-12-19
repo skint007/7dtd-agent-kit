@@ -91,7 +91,7 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
         names[m] = name or Path(m).name
         if name:                                                     # the game only loads a mod with a Name
             versions[name] = version
-    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read) or _logged_version(cfg, read))
+    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read) or _logged_version(cfg, game, read))
     _prune(out.parent)
     out.mkdir(parents=True, exist_ok=True)
     for rel in POI_FILES:
@@ -180,9 +180,13 @@ def _version_in(dll: str, mtime: int | None) -> tuple | None:
     return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]), int(m[4]))     # Version(ReleaseType, Major, Minor, Build)
 
 
-def _logged_version(cfg: Config, read: dict) -> tuple | None:
+def _logged_version(cfg: Config, game: Path, read: dict) -> tuple | None:
     """The build the newest client log or setup recorded ("V 3.5.0 (b16)" -> (1, 3, 50, 16)), for when ilspycmd
-    can't read the assembly. The log folder and the config file join the cache inputs, so a new log rebuilds."""
+    can't read the assembly; only for the client install, whose logs they are. The log folder and the config file
+    join the cache inputs, so a new log rebuilds."""
+    client = cfg.paths.get("client_dir")
+    if not client or Path(client).resolve() != game.resolve():
+        return None
     from .config import config_path
     from .detect import version_from_logs
     for src in (cfg.paths.get("client_log_dir"), config_path()):
