@@ -264,17 +264,18 @@ class Names:
         if todo:
             self._measured.update(mod_geometry(sorted(todo, key=str)))
 
-    def _geometry(self, name: str, key: str, p: dict) -> tuple[dict | None, bool]:
-        """The geometry a block draws: the vanilla table's for its shape, or for a mod-changed model (see Names), and
-        whether it is final. Not for a mod model prepare() hasn't measured (a name one prefab's block map lists but
-        never places): gid() doesn't keep that row, so a later prefab that places the block gets it measured."""
+    def _geometry(self, name: str, key: str, p: dict) -> tuple[dict | None, str | None, bool]:
+        """The geometry a block draws, the vanilla table entry it comes from (None for a measured mod model), and
+        whether it is final: the table's for its shape, or for a mod-changed model (see Names). Not final for a mod
+        model prepare() hasn't measured (a name one prefab's block map lists but never places): gid() doesn't keep
+        that row, so a later prefab that places the block gets it measured."""
         m = self._model(name, p)
         if m is None:
-            return self.geo.get(key), True
+            return self.geo.get(key), key, True
         k = self._vanilla_key(m)
         if k is not None:
-            return self.geo[k], True
-        return self._measured.get(m), m in self._measured
+            return self.geo[k], k, True
+        return self._measured.get(m), None, m in self._measured
 
     def gid(self, name: str) -> int:
         i = self.ids.get(name)
@@ -283,7 +284,7 @@ class Names:
         p = self.gd.props(name)
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
-        g, final = self._geometry(name, key, p)
+        g, src, final = self._geometry(name, key, p)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3, window=False, trim=False,
                    see_through=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
@@ -302,7 +303,10 @@ class Names:
         elif shape == "New":
             vol = g.get("vol") if g else None
             row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
-            row["plain"] = key == "cube" and row["kind"] == FULL      # a cube a mod made a half block is not one
+            # the cube shape, unless a mod made it draw another vanilla model (a half block, a trim cube) or a model of
+            # its own that isn't a plain cube: a full block with every face covered, each drawn from its own slot
+            row["plain"] = key == "cube" and (src == "cube" if src else row["kind"] == FULL and not g.get("slots")
+                                              and min(g["cover"]) >= 0.99)
             # roofing, per own axis (x, y, z) as it may point up: whether it keeps the sky off the air under it. A
             # sloped roof plate fills a tenth of its cell and covers neither its top nor its bottom face, but blocks
             # the whole view up; turned on its side it blocks next to none.
