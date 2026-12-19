@@ -538,8 +538,7 @@ class Scan:
         screens = against & (~covered | _beside(open_air | decals, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
         out_air = open_air | screens | decals | walk
         self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, open_air=open_air,
-                           solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain, decals=decals,
-                           flat=flat)
+                           solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain, decals=decals)
         return self._zones
 
     def _ground_level(self) -> int | None:
@@ -605,11 +604,10 @@ class Scan:
         stands_on = _shift(np.maximum.accumulate(np.where(slab, ys, -1), axis=1), dy=-1, fill=-1)   # slab below
         stands_on = np.where(stands_on < 0, ys - 1, stands_on)          # over a post or pier: what is right under it
         deck = np.where(sky & over, under, -2)                                       # sky over a roof: the roof's level
-        upright = layer & ~z["flat"]                     # a plate lying flat over the roof is its cover, never a parapet
-        stand = upright & np.any([_shift(deck, dz=dz, dx=dx, fill=-2) >= stands_on
-                                  for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1))], axis=0)
+        stand = layer & np.any([_shift(deck, dz=dz, dx=dx, fill=-2) >= stands_on
+                                for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1))], axis=0)
         while True:
-            grow = upright & _beside(stand) & ~stand
+            grow = layer & _beside(stand) & ~stand
             if not grow.any():
                 break
             stand |= grow
