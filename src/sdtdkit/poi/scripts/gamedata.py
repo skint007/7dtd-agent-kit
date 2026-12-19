@@ -33,7 +33,11 @@ def stamp(mods=None, game=None):
         key = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
         out[f] = key
         if depth is not None and depth < 8:          # the includes _patch_blocks follows, joined the same way
-            for inc in _includes(f, key):
+            try:
+                incs = _includes(f, key)
+            except OSError:                          # not cached: a read that fails now may work next call
+                incs = ()
+            for inc in incs:
                 add(inc, depth + 1)
 
     for f in ("blocks.xml", "shapes.xml"):
@@ -53,7 +57,9 @@ def _includes(path, key):
     size and inode) only keys the cache, so each version of a file is parsed once."""
     try:
         root = ET.parse(path).getroot()
-    except Exception:                    # unreadable here means GameData can't read it either; nothing to follow
+    except OSError:
+        raise                            # a read error isn't cached (lru_cache keeps only results)
+    except Exception:                    # content GameData can't parse either: nothing to follow in this version
         return ()
     return tuple(os.path.join(os.path.dirname(path), el.get("filename")) for el in root.iter()
                  if isinstance(el.tag, str) and el.tag.lower() == "include" and el.get("filename"))

@@ -89,10 +89,10 @@ PLACE_FRONT = {"TowardsPlacer": "south", "TowardsPlacerInverted": "north", "Towa
 
 
 @functools.lru_cache(maxsize=4)
-def _game(mods, stamp):
-    """GameData for one mod set; `stamp` (game and mod config files) only keys the cache, so an edit reloads."""
+def _game(game, mods, stamp):
+    """GameData for one game and mod set; `stamp` (game and mod config files) only keys the cache, so an edit reloads."""
     from gamedata import GameData
-    return GameData(mods=list(mods))
+    return GameData(game, mods=list(mods))
 
 
 def info(name):
@@ -101,8 +101,9 @@ def info(name):
     v = table().get(name)
     if v is None and os.environ.get("SEVEN_DAYS_TO_DIE"):
         from gamedata import mod_dirs, stamp
+        game = os.environ["SEVEN_DAYS_TO_DIE"]      # in 7dtd-kit, the install the current config names
         mods = tuple(mod_dirs())
-        place = _game(mods, stamp(mods)).props(name).get("Place")
+        place = _game(game, mods, stamp(mods, game)).props(name).get("Place")
         if place in PLACE_FRONT:
             v = {"front": PLACE_FRONT[place], "basis": "place", "n": 0, "place": place}
     return v
