@@ -31,7 +31,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, xml_props
+from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
@@ -118,27 +118,18 @@ def by_paint(found: Counter) -> Counter:
 
 
 def paint_textures() -> dict:
-    """paint id -> the texture it shows (painting.xml TextureId), for the game the kit is pointed at."""
+    """paint id -> the texture it shows (painting.xml TextureId), with the current call's mods' paints."""
     from .scripts import gamedata
-    game = gamedata.GAME
-    if getattr(paint_textures, "game", None) != game:
-        import xml.etree.ElementTree as ET
-        out = {}
-        try:
-            for p in ET.parse(Path(game) / "Data/Config/painting.xml").getroot().iter("paint"):
-                tid = p.find("property[@name='TextureId']")
-                if tid is not None and str(tid.get("value", "")).isdigit():
-                    out[int(p.get("id"))] = int(tid.get("value"))
-        except (OSError, ET.ParseError):
-            pass
-        paint_textures.game, paint_textures.cache = game, out
-    return paint_textures.cache
+    return gamedata.current().paint_texture
 
 
 def bare_textures() -> frozenset:
-    """The textures that read as bare concrete: those the BARE_CONCRETE paints show (unpainted concrete blocks show
-    paint 2's), whatever block carries them."""
-    return frozenset(t for p, t in paint_textures().items() if p in BARE_CONCRETE)
+    """The textures that read as bare concrete: those vanilla's BARE_CONCRETE paints show (unpainted concrete blocks
+    show paint 2's), whatever block carries them. Vanilla's, so a mod that repaints paint 2 doesn't make its new
+    texture concrete."""
+    from .scripts import gamedata
+    with vanilla_only():
+        return frozenset(t for p, t in gamedata.current().paint_texture.items() if p in BARE_CONCRETE)
 
 
 def bare_share(found: Counter) -> float:
@@ -611,19 +602,15 @@ def _front(geo: dict, sides: dict) -> str | None:
     return best
 
 
+@vanilla_only()
 def survey(cfg: Config, geo: dict, progress=None) -> dict:
     """One pass over every vanilla POI: per-shape usage and the per-theme palette."""
     import numpy as np
     _scripts_on_path()
     import shapes as shapes_mod
-    names = Names(_gamedata(cfg), geo)
-    paints = {}
-    try:
-        import xml.etree.ElementTree as ET
-        for p in ET.parse(_game(cfg) / "Data/Config/painting.xml").getroot().iter("paint"):
-            paints[int(p.get("id"))] = (p.get("name") or "").replace("txName_", "")
-    except Exception:
-        pass
+    gd = _gamedata(cfg)
+    names = Names(gd, geo)
+    paints = {pid: (p.get("name") or "").replace("txName_", "") for pid, p in gd.paints.items()}
     use = defaultdict(lambda: dict(n=0, pois=0, rot=Counter(), mats=Counter(), where=Counter(), eg=[],
                                    side=defaultdict(Counter), near=defaultdict(Counter)))
     pal = defaultdict(lambda: defaultdict(lambda: dict(cells=0, plain=0, mat=Counter(), shape=Counter(), paint=Counter())))
@@ -871,6 +858,7 @@ def vanilla(cfg: Config, refresh: bool = False) -> dict:
     return data
 
 
+@vanilla_only()
 def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
     """Measure every shape's geometry from the installed game's meshes and write shapes.json (needs uv), then
     re-measure vanilla's usage."""

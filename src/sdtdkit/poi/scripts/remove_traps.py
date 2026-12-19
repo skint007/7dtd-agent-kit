@@ -18,14 +18,12 @@ Stops without writing anything if the prefab holds a trap this has no rule for.
 """
 import os
 import sys
-import xml.etree.ElementTree as ET
 from collections import Counter
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # run with python3 -I
 from poi_edit import Edit
-from gamedata import GAME
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 SIDES = ((1, 0), (-1, 0), (0, 1), (0, -1))
@@ -34,10 +32,8 @@ SHAPE_SET = {"Mconcrete": "concreteShapes", "Mwood_weak": "woodShapes", "Mwood_r
 e = Edit(SRC)
 p = e.prefab
 paint_for_texture = {}
-for paint in ET.parse(f"{GAME}/Data/Config/painting.xml").getroot().iter("paint"):
-    for prop in paint.findall("property"):
-        if prop.get("name") == "TextureId":
-            paint_for_texture.setdefault(int(prop.get("value")), int(paint.get("id")))
+for pid, tex in e.game.paint_texture.items():
+    paint_for_texture.setdefault(tex, pid)
 shape_for_model = {}
 for shape in e.game.shapes:
     model = e.game._props(e.game.shapes, shape).get("Model")

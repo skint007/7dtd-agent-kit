@@ -9,6 +9,20 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.5 (2026-12-19)
+
+- Fixed: the POI tools now see a mod's config the way the game does (#61). Before, they added the blocks a mod
+  defines but ignored its changes to existing blocks, shapes and paints. A mod that retextures `concreteShapes` as
+  brick made `poi pack` call a concrete POI 100% bare concrete and 0% like a brick one; it now reads the two as the
+  same finish, and `poi design`, renders and edits agree. Paints a mod adds in `painting.xml` count too.
+- Fixed: conditional patches are evaluated (#46). `mod_loaded` and `mod_version` check the mods in use (your
+  `SDTDKIT_MODS` plus the prefab's own mod) by ModInfo Name, and `game_version` checks the installed build. A
+  condition that needs a running game (`gamepref`, `serverinfo`, `event`, `time_minutes`, `game_loaded`,
+  `has_entitlement`) counts as true. A block inside a patch whose XPath matches nothing is no longer known.
+- A mod's block now replaces a vanilla block of the same name, as in game.
+- New `7dtd-kit poi config`: where the patched config for `SDTDKIT_MODS` is. A build script run outside the kit
+  calls it when mods are set, through the kit its scripts came from.
+
 ## 0.14.4 (2026-12-19)
 
 - `poi design`, `poi schemes` and `poi pack` read each outside wall face from every paint slot it shows, by its

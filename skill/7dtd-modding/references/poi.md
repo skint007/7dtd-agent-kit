@@ -18,9 +18,11 @@ out and how to keep it from being a box of cubes; `poi design` checks the result
 
 Blocks a mod adds (custom props): set `SDTDKIT_MODS` to the mod folder (several separated by the path separator)
 before a build script imports the kit's scripts, and `Builder`, `fronts` (a prop's `Place` gives its front) and
-the scripts know them. A prefab kept inside a mod folder (one with `ModInfo.xml` above it) brings that mod's
-blocks to `poi design`, `poi render` and the other `poi` commands by itself; for a prefab elsewhere export
-`SDTDKIT_MODS` before running them. Renders draw the models from the mod's own asset bundles
+the scripts know them. The kit applies those mods' `blocks.xml`, `shapes.xml` and `painting.xml` patches the way
+the game does (`<set>`, includes, conditionals), so a retextured block or a mod's paint shows as it does in game; a
+script run on its own gets them from `7dtd-kit poi config`. A prefab kept inside a mod folder (one with
+`ModInfo.xml` above it) brings that mod's config to `poi design`, `poi render` and the other `poi` commands by
+itself; for a prefab elsewhere export `SDTDKIT_MODS` before running them. Renders draw the models from the mod's own asset bundles
 (`#@modfolder:Resources/<bundle>.unity3d?<prefab>`).
 
 ## Looking things up in vanilla

@@ -3,13 +3,13 @@ a POI mod for the mistakes that keep it out of world generation or out of the ga
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import json
 import os
 import re
 import statistics
 from collections import Counter
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -41,21 +41,33 @@ def active_mods() -> str:
     return os.environ.get("SDTDKIT_MODS", "") if mods is None else mods
 
 
-@functools.lru_cache(maxsize=4)
-def _load(game: str, mods: tuple[str, ...], stamp: tuple):
-    """GameData for one game and mod set. `stamp` (game and mod config files) only keys the cache, so an edit reloads."""
-    from .scripts import gamedata
-    return gamedata.GameData(game, mods=list(mods))
+@contextmanager
+def vanilla_only():
+    """Measure vanilla POIs with the game's own config, whatever mods the call has: the cached vanilla baselines
+    aren't keyed on mods. Also a decorator."""
+    token = MODS.set("")
+    try:
+        yield
+    finally:
+        MODS.reset(token)
+
+
+def mod_config(game: str, mods: list[str]) -> str:
+    """The folder the POI scripts read blocks.xml, shapes.xml and painting.xml from with `mods` loaded (see
+    sdtdkit.gamedata.mod_config). The scripts' gamedata.config_dir() calls this when it runs inside the kit."""
+    from .. import gamedata
+    from ..config import load
+    return str(gamedata.mod_config(load(), Path(game), mods))
 
 
 def _gamedata(cfg: Config):
-    """The game's blocks plus the current call's mods. Cached per mod set, so interleaved calls don't reload."""
+    """The game's blocks, shapes and paints with the current call's mods loaded. Cached per mod set, so interleaved
+    calls don't reload."""
     game = str(_game(cfg))
     os.environ["SEVEN_DAYS_TO_DIE"] = game
     from .scripts import gamedata
     gamedata.GAME = game
-    mods = tuple(p for p in active_mods().split(os.pathsep) if p and os.path.isdir(p))
-    return _load(game, mods, gamedata.stamp(mods, game))
+    return gamedata.current()
 
 
 def use_mod_of(base: Path) -> Path | None:
@@ -258,6 +270,7 @@ def _vanilla_stamp(poi_dir: Path) -> str:
     return digest.hexdigest()
 
 
+@vanilla_only()
 def tier_spec(cfg: Config, tier: int, with_census: bool = True, refresh: bool = False) -> dict:
     """What the game's own POIs of one DifficultyTier look like: sizes, sleepers, quest types, loot."""
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"

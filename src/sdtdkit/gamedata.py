@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
 
@@ -52,3 +59,155 @@ def list_files(cfg: Config) -> list[str]:
 
 def to_string(el) -> str:
     return etree.tostring(el, encoding="unicode", pretty_print=True).strip()
+
+
+# The config files the POI scripts read, which mod_config() writes with the active mods applied.
+POI_FILES = ("blocks.xml", "shapes.xml", "painting.xml")
+
+
+def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
+    """A folder holding each of POI_FILES that `mods` patch, as the game builds it with them loaded: their patches
+    and includes applied in the game's load order, `@modfolder:` resolved to the mod's Name, and conditionals
+    evaluated (mod_loaded and mod_version against `mods`, game_version against the installed build). Its
+    manifest.json lists the mods by ModInfo Name and every file the build read; the folder is rebuilt when one of
+    them changes, appears or disappears."""
+    mods = sorted(mods, key=lambda m: _load_order(cfg, game, Path(m)))
+    out = cfg.cache_dir / "config" / hashlib.sha1("\0".join([str(game), *mods]).encode()).hexdigest()[:16]
+    manifest = out / "manifest.json"
+    try:
+        if all(xmlpatch.mtime(f) == t for f, t in json.loads(manifest.read_text())["read"].items()):
+            return out
+    except (OSError, ValueError, KeyError):
+        pass
+    read: dict[str, int | None] = {}
+    names, versions = {}, {}
+    for m in list(mods):
+        info = Path(m) / "ModInfo.xml"
+        read[str(info)] = xmlpatch.mtime(info)
+        name, version = _mod_info(info)
+        if name in versions:                                         # the game refuses a second mod with one Name
+            mods.remove(m)
+            continue
+        names[m] = name or Path(m).name
+        if name:                                                     # the game only loads a mod with a Name
+            versions[name] = version
+    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read) or _logged_version(cfg, game, read))
+    _prune(out.parent)
+    out.mkdir(parents=True, exist_ok=True)
+    for rel in POI_FILES:
+        src = game / "Data/Config" / rel
+        read[str(src)] = xmlpatch.mtime(src)
+        tree = None
+        for m in mods:
+            f = Path(m) / "Config" / rel
+            read[str(f)] = xmlpatch.mtime(f)
+            if not f.is_file():
+                continue
+            if tree is None:
+                tree = xmlpatch.parse_file(src)
+            run = xmlpatch.PatchRun(when=when, mod_name=names[m], read=read)
+            try:
+                root = xmlpatch.read_patch(f, run).getroot()
+            except etree.XMLSyntaxError:                             # the game logs it and skips this mod's file
+                continue
+            xmlpatch.apply_root(tree, root, f, Path(m), run)
+        if tree is None:
+            (out / rel).unlink(missing_ok=True)                      # the scripts read the game's own
+            continue
+        xmlpatch.resolve_conditionals(tree, when)
+        _write(out / rel, etree.tostring(tree, encoding="utf-8", xml_declaration=True))
+    _write(manifest, json.dumps({"mods": {n: m for m, n in names.items()}, "read": read}).encode())
+    return out
+
+
+def _prune(root: Path) -> None:
+    """Drop the folders built for mod sets with a mod that no longer exists (throwaway mods in temp folders)."""
+    for d in root.glob("*/manifest.json"):
+        try:
+            gone = not all(os.path.isdir(m) for m in json.loads(d.read_text())["mods"].values())
+        except (OSError, ValueError, KeyError):
+            continue
+        if gone:
+            shutil.rmtree(d.parent, ignore_errors=True)
+
+
+def _mod_info(path: Path) -> tuple[str | None, tuple | None]:
+    """ModInfo.xml's Name and Version (V2 or the legacy <ModInfo> layout)."""
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError):
+        return None, None
+    base = root.find("ModInfo") if root.find("ModInfo") is not None else root
+    name, ver = base.find("Name"), base.find("Version")
+    return (name.get("value") if name is not None else None,
+            xmlpatch.parse_version(ver.get("value")) if ver is not None else None)
+
+
+def _load_order(cfg: Config, game: Path, mod: Path) -> tuple:
+    """Where the game loads a mod: its user-data Mods folder, then the install's Mods folder, each sorted by folder
+    name (ModManager.LoadMods). Mods kept anywhere else come after them."""
+    data = cfg.paths.get("client_data_dir")
+    roots = [Path(data) / "Mods" if data else None, game / "Mods"]
+    parent = mod.resolve().parent
+    rank = next((i for i, r in enumerate(roots) if r is not None and r.resolve() == parent), len(roots))
+    return rank, mod.name.casefold()
+
+
+def _game_version(game: Path, read: dict) -> tuple | None:
+    """The installed build as the game's game_version() gives it, (release type, major, minor, build), from
+    Constants.cVersionInformation in its Assembly-CSharp.dll, whose mtime joins the cache inputs."""
+    from . import platform_paths
+    managed = platform_paths.managed_dir(game)
+    dll = managed / "Assembly-CSharp.dll" if managed else None
+    if dll is None or not dll.is_file():
+        return None
+    read[str(dll)] = xmlpatch.mtime(dll)
+    return _version_in(str(dll), read[str(dll)])
+
+
+@lru_cache(maxsize=4)
+def _version_in(dll: str, mtime: int | None) -> tuple | None:
+    """Reads `new VersionInformation(EGameReleaseType.V, 3, 50, 16)` out of the assembly (ilspycmd, cached per build)."""
+    from .config import load
+    from .decompile import DecompileError, type_source
+    try:
+        src = type_source(load(), "Constants", assembly=dll, member="cVersionInformation")["source"]
+    except (DecompileError, NotConfigured, OSError):
+        return None
+    m = re.search(r"EGameReleaseType\.(\w+),\s*(\d+),\s*(\d+),\s*(\d+)", src)
+    if not m:
+        return None
+    return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]), int(m[4]))     # Version(ReleaseType, Major, Minor, Build)
+
+
+def _logged_version(cfg: Config, game: Path, read: dict) -> tuple | None:
+    """The build the newest client log or setup recorded ("V 3.5.0 (b16)" -> (1, 3, 50, 16)), for when ilspycmd
+    can't read the assembly; only for the client install, whose logs they are, and only when written after its
+    Assembly-CSharp.dll (an update not yet run leaves "can't tell"). The log folder and the config file join the
+    cache inputs, so a new log rebuilds."""
+    client = cfg.paths.get("client_dir")
+    if not client or Path(client).resolve() != game.resolve():
+        return None
+    from .config import config_path
+    from .detect import version_from_logs
+    for src in (cfg.paths.get("client_log_dir"), config_path()):
+        if src:
+            read[str(src)] = xmlpatch.mtime(src)
+    from . import platform_paths
+    text, log = version_from_logs(cfg.paths.get("client_log_dir"))
+    if not text:
+        text, log = cfg.client.get("game_version") or "", config_path()
+    managed = platform_paths.managed_dir(game)
+    built = xmlpatch.mtime(managed / "Assembly-CSharp.dll") if managed else None
+    if built is not None and (xmlpatch.mtime(log) or 0) < built:
+        return None
+    m = re.match(r"(V|Alpha)\s*(\d+)\.(\d+)\.(\d)\s*\(b(\d+)\)", text)
+    return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]) * 10 + int(m[4]), int(m[5])) if m else None
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Swap the file in whole, so a script reading it never sees half."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(tmp, path)

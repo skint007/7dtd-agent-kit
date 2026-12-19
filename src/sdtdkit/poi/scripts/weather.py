@@ -126,10 +126,8 @@ def weighted(pairs):
 
 
 paint_for_texture = {}
-for paint in ET.parse(f"{GAME}/Data/Config/painting.xml").getroot().iter("paint"):
-    for prop in paint.findall("property"):
-        if prop.get("name") == "TextureId":
-            paint_for_texture.setdefault(int(prop.get("value")), int(paint.get("id")))
+for pid, tex in e.game.paint_texture.items():
+    paint_for_texture.setdefault(tex, pid)
 max_damage = {m.get("id"): int(q.get("value")) for m in ET.parse(f"{GAME}/Data/Config/materials.xml").getroot().iter("material")
               for q in m.findall("property") if q.get("name") == "MaxDamage"}
 

@@ -52,7 +52,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, xml_props
+from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
 
 # Block families, by name. Measured on v3.4 vanilla POIs (see references/poi-design.md).
 DEBRIS = re.compile(r"^(garbage_decor|bloodDecor|glassBroken|rubble|cntTrashPile|rubbishDecor|newspaperDecor|glassDebris|gore|"
@@ -1866,6 +1866,7 @@ BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_10
 BAND = 9        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
 
 
+@vanilla_only()
 def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
     """p25 / median / p75 of the design figures over vanilla POIs of a tier (cached; first run takes a few minutes)."""
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"

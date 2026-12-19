@@ -1,5 +1,5 @@
-"""Blocks a mod adds: the POI scripts' GameData reads them from SDTDKIT_MODS, and a prefab inside a mod folder brings
-that mod's blocks into every check and render, for that call only. Needs a configured game install (vanilla block definitions); skipped
+"""Mods' config: the POI scripts' GameData applies the patches of the mods in SDTDKIT_MODS as the game does, and a prefab
+inside a mod folder brings that mod's blocks into every check and render, for that call only. Needs a configured game install (vanilla block definitions); skipped
 without one."""
 
 import os
@@ -36,6 +36,8 @@ MOD_BLOCKS = """<configs>
 def mod(tmp_path, monkeypatch):
     try:
         cfg = config.load()
+        monkeypatch.setitem(cfg.paths, "cache_dir", str(tmp_path / "cache"))   # mods' patched config goes here
+        monkeypatch.setattr(config, "load", lambda: cfg)
         from sdtdkit.poi.analyze import _game, _gamedata
         _game(cfg)
         _gamedata(cfg)            # sets SEVEN_DAYS_TO_DIE for the scripts
@@ -64,7 +66,8 @@ def test_mod_blocks_known_only_with_the_mod(mod):
     assert g.props("testPropSlot")["Place"] == "TowardsPlacerInverted"           # inherited from its master
     assert g.mod_model("testPropSlot") == (str(folder / "Resources/TestProps.unity3d"), "testSlot")
     assert g.mod_model("testPropMaster") is None                                # a vanilla model path
-    assert g.mod_of.get("cntToilet03") is None, "a mod block may not replace a vanilla one of the same name"
+    # a block defined again replaces the earlier one, as in game (Block.Init: "overriding with latest definition")
+    assert g.blocks["cntToilet03"].find("property[@name='Extends']").get("value") == "testPropMaster"
 
 
 def test_mod_blocks_from_env(mod, monkeypatch):
@@ -132,6 +135,32 @@ def test_mod_blocks_review_round_two(mod):
                                                 '</append></configs>')
     (folder / "Config" / "blocks.xml").write_text(MOD_BLOCKS.replace("</configs>", '<Include filename="more.xml"/></configs>'))
     assert _gamedata(cfg).exists("testPropMore")
+
+
+def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
+    """A mod's patches to existing blocks and paints, and only the conditional branch the game takes (#61, #46)."""
+    _, folder = mod
+    from gamedata import GameData
+    (folder / "Config" / "blocks.xml").write_text("""<configs>
+  <set xpath="/blocks/block[@name='concreteShapes']/property[@name='Texture']/@value">7</set>
+  <conditional>
+    <if cond="mod_loaded('TestAddon') and game_loaded()"><append xpath="/blocks"><block name="testCabinet">
+      <property name="Model" value="HD"/></block></append></if>
+    <else><append xpath="/blocks"><block name="testCabinet"><property name="Model" value="SD"/></block></append></else>
+  </conditional>
+  <insertAfter xpath="/blocks/block[@name='noSuchBlock']"><block name="testOrphan"/></insertAfter>
+</configs>""")
+    (folder / "Config" / "painting.xml").write_text('<configs><append xpath="/paints"><paint id="250" name="x">'
+                                                     '<property name="TextureId" value="7"/></paint></append></configs>')
+    addon = tmp_path / "addon2"
+    addon.mkdir()
+    (addon / "ModInfo.xml").write_text('<xml><Name value="TestAddon"/></xml>')
+    g = GameData(mods=[str(folder)])
+    assert g.props("concreteShapes:cube")["Texture"] == "7"
+    assert g.paint_texture[250] == 7
+    assert g.props("testCabinet")["Model"] == "SD"
+    assert not g.exists("testOrphan")
+    assert GameData(mods=[str(folder), str(addon)]).props("testCabinet")["Model"] == "HD"   # game_loaded(): can't tell
 
 
 def test_concurrent_calls_keep_their_own_mods(mod, tmp_path):

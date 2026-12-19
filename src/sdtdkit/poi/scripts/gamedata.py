@@ -1,12 +1,18 @@
-"""Looks up block and shape definitions (with `Extends` inheritance) from the game's config, plus the blocks that mods
-add. Mods come from SDTDKIT_MODS (mod folders, separated by os.pathsep); 7dtd-kit adds the mod a prefab lives in."""
+"""Looks up block, shape and paint definitions (with `Extends` inheritance) from the game's config as the game sees it
+with the mods in use loaded. Mods come from SDTDKIT_MODS (mod folders, separated by os.pathsep); 7dtd-kit adds the mod
+a prefab lives in, and applies their patches to blocks.xml, shapes.xml and painting.xml the way the game does (see
+config_dir)."""
 import functools
+import json
 import os
+import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 GAME = os.environ.get("SEVEN_DAYS_TO_DIE") or exit("Set SEVEN_DAYS_TO_DIE to the game folder (7dtd-kit does this for you).")
-MODFOLDER = "@modfolder:"
+FILES = ("blocks.xml", "shapes.xml", "painting.xml")
+MODFOLDER = re.compile(r"@modfolder\((.*?)\):/*([^?]*)\?(.*)", re.IGNORECASE)
 
 
 def mod_dirs():
@@ -17,81 +23,103 @@ def mod_dirs():
     return [p for p in mods.split(os.pathsep) if p and os.path.isdir(p)]
 
 
-def stamp(mods=None, game=None):
-    """The game (or `game`) and the mods in use (or `mods`), with each config file (and each file a mod's blocks.xml
-    includes) and its mtime, ctime, size and inode: a GameData read before any of them changed, appeared, was renamed,
-    replaced (even keeping its mtime) or had its permissions changed is stale. Costs a stat per file once the includes are known."""
-    game = game or GAME
-    mods = mod_dirs() if mods is None else mods
-    out = {}
-
-    def add(f, depth=None):
-        try:
-            st = os.stat(f)
-        except OSError:
-            return
-        key = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
-        out[f] = key
-        if depth is not None and depth < 8:          # the includes _patch_blocks follows, joined the same way
-            try:
-                incs = _includes(f, key)
-            except OSError:                          # not cached: a read that fails now may work next call
-                incs = ()
-            for inc in incs:
-                add(inc, depth + 1)
-
-    for f in ("blocks.xml", "shapes.xml"):
-        add(os.path.join(game, "Data", "Config", f))
-    for m in mods:
-        for d, _, fs in os.walk(os.path.join(m, "Config")):
-            for f in sorted(fs):
-                if f.endswith(".xml"):
-                    add(os.path.join(d, f))
-        add(os.path.join(m, "Config", "blocks.xml"), 0)
-    return (game, *out.items())
+def config_dir(mods=None):
+    """The folder to read FILES from for `mods` (default: the mods in use). With no mods, the game's Data/Config.
+    Otherwise 7dtd-kit writes the files the mods patch into its cache (sdtdkit.gamedata.mod_config): in-process it
+    is asked directly, a script it runs gets the folder in SDTDKIT_CONFIG, and a script run on its own asks the
+    `7dtd-kit` command. config_file() falls back to Data/Config for a file no mod patches."""
+    from_env = mods is None
+    mods = [m for m in (mod_dirs() if mods is None else mods) if os.path.isdir(m)]
+    if not mods:
+        return os.path.join(GAME, "Data", "Config")
+    kit = sys.modules.get("sdtdkit.poi.analyze")
+    if kit:
+        return kit.mod_config(GAME, mods)
+    if from_env and os.environ.get("SDTDKIT_CONFIG"):
+        return os.environ["SDTDKIT_CONFIG"]
+    return _ask_kit(GAME, tuple(mods))
 
 
-@functools.lru_cache(maxsize=1024)
-def _includes(path, key):
-    """The files `path` pulls in with <include filename=...>, as _patch_blocks finds them. `key` (its mtime, ctime,
-    size and inode) only keys the cache, so each version of a file is parsed once."""
+def _kit_command():
+    """The 7dtd-kit these scripts belong to: their checkout (through uv) or the environment they're installed in,
+    else the one on PATH. An older kit on PATH has no `poi config`."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    while os.path.dirname(here) != here:
+        here = os.path.dirname(here)
+        if os.path.isfile(os.path.join(here, "pyproject.toml")) and os.path.isdir(os.path.join(here, "src", "sdtdkit")):
+            return ["uv", "run", "-q", "--project", here, "7dtd-kit"]
+        for exe in (os.path.join(here, "bin", "7dtd-kit"), os.path.join(here, "Scripts", "7dtd-kit.exe")):
+            if os.path.isfile(exe):
+                return [exe]
+    return ["7dtd-kit"]
+
+
+@functools.lru_cache(maxsize=8)
+def _ask_kit(game, mods):
+    env = dict(os.environ, SEVEN_DAYS_TO_DIE=game, SDTDKIT_MODS=os.pathsep.join(mods))
+    cmd = _kit_command()
     try:
-        root = ET.parse(path).getroot()
+        p = subprocess.run([*cmd, "poi", "config"], capture_output=True, encoding="utf-8", env=env)
     except OSError:
-        raise                            # a read error isn't cached (lru_cache keeps only results)
-    except Exception:                    # content GameData can't parse either: nothing to follow in this version
-        return ()
-    return tuple(os.path.join(os.path.dirname(path), el.get("filename")) for el in root.iter()
-                 if isinstance(el.tag, str) and el.tag.lower() == "include" and el.get("filename"))
+        exit(f"Mods are set (SDTDKIT_MODS), and applying their config patches needs {cmd[0]} to run.")
+    if p.returncode != 0:
+        exit(f"7dtd-kit poi config failed: {(p.stderr or p.stdout).strip()[-600:]}")
+    return json.loads(p.stdout)["dir"]
 
 
-def _patch_blocks(path, depth=0):
-    """The <block> elements in a mod's patch file and the files it pulls in with <include filename=...> (relative
-    to the including file, as the game reads them)."""
-    for el in ET.parse(path).getroot().iter():
-        if el.tag == "block":
-            yield el
-        elif el.tag.lower() == "include" and el.get("filename") and depth < 8:   # the game ignores case
-            inc = os.path.join(os.path.dirname(path), el.get("filename"))
-            if os.path.isfile(inc):
-                yield from _patch_blocks(inc, depth + 1)
+def config_file(name, folder=None):
+    """One of FILES as the game sees it with the mods in use (or the mods `folder` was made for)."""
+    folder = folder or config_dir()
+    path = os.path.join(folder, name)
+    return path if os.path.isfile(path) else os.path.join(GAME, "Data", "Config", name)
+
+
+@functools.lru_cache(maxsize=4)
+def _load(folder, key):
+    """GameData for one config folder; `key` (its files' mtimes) only keys the cache, so a rebuilt folder reloads."""
+    return GameData(folder=folder)
+
+
+def current():
+    """GameData for the mods in use, kept while their config is unchanged."""
+    folder = config_dir()
+    return _load(folder, tuple(os.stat(config_file(f, folder)).st_mtime_ns for f in FILES))
 
 
 class GameData:
-    def __init__(self, game=GAME, mods=None):
-        self.blocks = {b.get("name"): b for b in ET.parse(f"{game}/Data/Config/blocks.xml").getroot().iter("block")}
-        self.shapes = {s.get("name"): s for s in ET.parse(f"{game}/Data/Config/shapes.xml").getroot().iter("shape")}
-        self.mod_of = {}            # block name -> the mod folder that adds it
-        for mod in mod_dirs() if mods is None else mods:
-            path = os.path.join(mod, "Config", "blocks.xml")
-            if not os.path.isfile(path):
-                continue
-            # A mod's blocks.xml is a patch file: new blocks sit inside <append> (or <insertAfter> ...) nodes.
-            for b in _patch_blocks(path):
-                name = b.get("name")
-                if name and name not in self.blocks:
-                    self.blocks[name] = b
-                    self.mod_of[name] = os.path.abspath(mod)
+    def __init__(self, mods=None, folder=None):
+        """The game's blocks, shapes and paints with `mods` (default: the mods in use) loaded, or as read from the
+        config `folder` config_dir() gave."""
+        folder = folder or config_dir(mods)
+        self._pinned = {}           # id(element) -> the parent it extends, where that parent's name is defined again later
+        self.blocks = self._table(ET.parse(config_file("blocks.xml", folder)).getroot().iter("block"))
+        self.shapes = self._table(ET.parse(config_file("shapes.xml", folder)).getroot().iter("shape"))
+        self.paints = {int(p.get("id")): p for p in ET.parse(config_file("painting.xml", folder)).getroot().iter("paint")}
+        self.paint_texture = {}     # paint id -> the TextureId it shows
+        for pid, p in self.paints.items():
+            tid = p.findall("property[@name='TextureId']")       # the game keeps a property's last value
+            if tid and str(tid[-1].get("value", "")).strip().isdigit():
+                self.paint_texture[pid] = int(tid[-1].get("value"))
+        try:                        # ModInfo Name -> mod folder, for "#@modfolder(Name):" models
+            with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as f:
+                self.mod_paths = json.load(f)["mods"]
+        except (OSError, ValueError, KeyError):
+            self.mod_paths = {}
+
+    def _table(self, elements):
+        """name -> element. A name defined twice keeps its last definition, as the game does ("found multiple times,
+        overriding"), but an element read in between keeps the parent it extended then: the game copies a parent's
+        properties into the child as it reads it."""
+        elements = list(elements)
+        names = [e.get("name") for e in elements]
+        twice = {n for n in names if names.count(n) > 1} if len(set(names)) < len(names) else set()
+        table = {}
+        for el in elements:
+            ext = next((p.get("value") for p in el.findall("property") if p.get("name") == "Extends"), None)
+            if ext in twice and ext in table:
+                self._pinned[id(el)] = table[ext]
+            table[el.get("name")] = el
+        return table
 
     def exists(self, name):
         if ":" in name:
@@ -99,9 +127,9 @@ class GameData:
             return base in self.blocks and shape in self.shapes
         return name in self.blocks
 
-    def _props(self, table, name, seen=None):
+    def _props(self, table, name, node=None):
         """Properties of a block or shape, parents first, honouring param1 exclusions on Extends."""
-        node = table.get(name)
+        node = table.get(name) if node is None else node
         if node is None:
             return {}
         props = {}
@@ -109,12 +137,16 @@ class GameData:
         parent, skip = None, set()
         for p in node.findall("property"):
             if p.get("name") == "Extends":
+                if parent is not None:          # the game reads the first Extends (BlocksFromXml.ParseExtendedBlock)
+                    continue
                 parent = p.get("value")
                 skip = {s.strip() for s in (p.get("param1") or "").split(",") if s.strip()}
             elif p.get("name"):
                 own[p.get("name")] = p.get("value")
-        if parent and parent != name:
-            props.update({k: v for k, v in self._props(table, parent).items() if k not in skip})
+        pinned = self._pinned.get(id(node))
+        if parent and (parent != name or pinned is not None):      # Extends its own name: the earlier definition
+            inherited = self._props(table, parent, pinned)
+            props.update({k: v for k, v in inherited.items() if k not in skip})
         props.update(own)
         return props
 
@@ -131,19 +163,11 @@ class GameData:
         return tuple(int(v) for v in dim.split(",")) if dim else None
 
     def mod_model(self, name):
-        """(bundle file, prefab name) for a mod block whose Model is "#@modfolder:Resources/X.unity3d?prefab",
-        or None for vanilla models."""
-        model = self.props(name).get("Model") or ""
-        n, seen = name, set()                      # @modfolder is the mod of the block that sets Model, not a child's
-        while n and n not in seen and n in self.blocks:
-            seen.add(n)
-            own = {p.get("name"): p.get("value") for p in self.blocks[n].findall("property")}
-            if "Model" in own:
-                break
-            n = own.get("Extends")
-        mod = self.mod_of.get(n)
-        if mod is None or MODFOLDER not in model or "?" not in model:
+        """(bundle file, prefab name) for a mod block whose Model is "#@modfolder(Name):Resources/X.unity3d?prefab"
+        (the game writes the mod's Name in when it reads the patch), or None for vanilla models."""
+        m = MODFOLDER.search(self.props(name).get("Model") or "")
+        mod = m and self.mod_paths.get(m[1])
+        if not mod:
             return None
-        path, prefab = model.split(MODFOLDER, 1)[1].split("?", 1)
         # the game drops leading slashes after the mod folder; a prefab may be named by its asset path
-        return os.path.join(mod, path.lstrip("/\\")), os.path.splitext(os.path.basename(prefab))[0]
+        return os.path.join(mod, m[2].lstrip("/\\")), os.path.splitext(os.path.basename(m[3]))[0]

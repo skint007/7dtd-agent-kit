@@ -220,6 +220,8 @@ def cmd_poi(a):
         _out(catalog.examples(cfg, a.block, a.render, pick=a.pick))
     if a.poi_cmd == "parts":
         _out(catalog.parts(cfg, a.search))
+    if a.poi_cmd == "config":
+        _out(poi.config(cfg))
     if a.poi_cmd == "facing":
         from .poi import facing
         if a.rebuild:
@@ -522,6 +524,9 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("block", nargs="?")
     c.add_argument("--render", metavar="PNG", help="Render the block at rotations 0-3, seen from the south")
     c.add_argument("--rebuild", action="store_true", help="Re-measure the fronts table from the installed game's POIs")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("config", help="The folder holding blocks.xml, shapes.xml and painting.xml as the game builds "
+                                     "them with the mods in SDTDKIT_MODS (what the POI scripts read)")
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("render", help="Textured PNG render with the game's models (needs uv + blender)")
     c.add_argument("prefab")
