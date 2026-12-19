@@ -9,6 +9,7 @@ import os
 import re
 import statistics
 from collections import Counter
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -38,6 +39,17 @@ def active_mods() -> str:
     """The current call's mod list as SDTDKIT_MODS spells it (what subprocess scripts get in their environment)."""
     mods = MODS.get()
     return os.environ.get("SDTDKIT_MODS", "") if mods is None else mods
+
+
+@contextmanager
+def vanilla_only():
+    """Measure vanilla POIs with the game's own config, whatever mods the call has: the cached vanilla baselines
+    aren't keyed on mods. Also a decorator."""
+    token = MODS.set("")
+    try:
+        yield
+    finally:
+        MODS.reset(token)
 
 
 def mod_config(game: str, mods: list[str]) -> str:
@@ -258,6 +270,7 @@ def _vanilla_stamp(poi_dir: Path) -> str:
     return digest.hexdigest()
 
 
+@vanilla_only()
 def tier_spec(cfg: Config, tier: int, with_census: bool = True, refresh: bool = False) -> dict:
     """What the game's own POIs of one DifficultyTier look like: sizes, sleepers, quest types, loot."""
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"

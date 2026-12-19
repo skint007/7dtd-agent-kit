@@ -289,6 +289,8 @@ def _apply_one(tree, el, op: str, src_file: Path, mod_root: Path, run: PatchRun,
             record(0, "error", "include needs a filename attribute (the game stops this file here)")
             raise PatchThrow("include without filename")
         inc = src_file.parent / name
+        if run.read is not None:
+            run.read[str(inc)] = mtime(inc)                 # rebuild once a missing include appears
         if not inc.is_file():
             record(0, "error", f"included file not found: {name} (the game stops this file here)")
             raise PatchThrow("include file missing")
@@ -418,9 +420,9 @@ class Conditions:
 
     mod_loaded and mod_version read `mods` (ModInfo Name -> Version tuple or None), game_version() calls `game`
     (the installed build as (release, major, minor, build), or None when unknown), version() and xpath() work as in
-    game. The RUNTIME functions depend on a running game or server, so an expression that needs one gives None
-    ("can't tell"), as does syntax the kit doesn't parse (NCalc built-ins such as if() and in(), ternaries, [params])
-    and comparisons between mismatched types. Errors the game itself throws on (an unknown function, wrong argument
+    game, as do NCalc's if() and in(). The RUNTIME functions depend on a running game or server, so an expression
+    that needs one gives None ("can't tell"), as do NCalc's maths built-ins, syntax the kit doesn't parse (ternaries,
+    [params]) and comparisons between mismatched types. Errors the game itself throws on (an unknown function, wrong argument
     count, a non-boolean result) raise PatchThrow. Versions compare like System.Version: missing parts are -1."""
 
     def __init__(self, mods: dict[str, tuple | None], game: Callable[[], tuple | None]):
@@ -457,6 +459,17 @@ class Conditions:
         if kind == "neg":
             v = self._eval(n[1], tree)
             return -v if isinstance(v, (int, float)) and not isinstance(v, bool) else UNKNOWN
+        if kind == "call" and n[1].lower() == "if":           # NCalc's if(test, then, else): only one side runs
+            if len(n[2]) != 3:
+                _throw("if() takes three arguments")
+            test = self._eval(n[2][0], tree)
+            return self._eval(n[2][1 if test else 2], tree) if isinstance(test, bool) else UNKNOWN
+        if kind == "call" and n[1].lower() == "in":           # NCalc's in(value, a, b, ...)
+            v, *opts = [self._eval(a, tree) for a in n[2]]
+            if v is UNKNOWN or UNKNOWN in opts:
+                return UNKNOWN
+            same = (lambda a, b: a.casefold() == b.casefold()) if isinstance(v, str) else (lambda a, b: a == b)
+            return any(type(o) is type(v) and same(v, o) for o in opts)
         if kind == "call":
             return self._call(n[1], [self._eval(a, tree) for a in n[2]], tree)
         a, b = self._eval(n[1], tree), self._eval(n[2], tree)
@@ -519,7 +532,7 @@ class Conditions:
 
 
 _NCALC_BUILTINS = frozenset({"abs", "acos", "asin", "atan", "ceiling", "cos", "exp", "floor", "ieeeremainder", "log",
-                             "log10", "pow", "round", "sign", "sin", "sqrt", "tan", "truncate", "max", "min", "if", "in"})
+                             "log10", "pow", "round", "sign", "sin", "sqrt", "tan", "truncate", "max", "min"})
 
 
 def _throw(msg: str):

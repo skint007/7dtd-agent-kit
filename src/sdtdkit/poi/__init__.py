@@ -42,11 +42,13 @@ def _env(cfg: Config) -> dict:
 
 
 def config(cfg: Config) -> dict:
-    """Where the POI scripts read blocks.xml, shapes.xml and painting.xml for the mods in SDTDKIT_MODS (`7dtd-kit poi
-    config`; a build script run on its own asks this)."""
-    env = _env(cfg)
-    return {"dir": env.get("SDTDKIT_CONFIG") or str(Path(env["SEVEN_DAYS_TO_DIE"]) / "Data/Config"),
-            "mods": [p for p in env["SDTDKIT_MODS"].split(os.pathsep) if p]}
+    """Where the POI scripts read blocks.xml, shapes.xml and painting.xml for the mods in SDTDKIT_MODS and the game in
+    SEVEN_DAYS_TO_DIE (`7dtd-kit poi config`; a build script run on its own asks this)."""
+    from .analyze import _game, active_mods
+    from ..gamedata import mod_config
+    game = Path(os.environ.get("SEVEN_DAYS_TO_DIE") or _game(cfg))       # the install the script reads
+    mods = [p for p in active_mods().split(os.pathsep) if p and os.path.isdir(p)]
+    return {"dir": str(mod_config(cfg, game, mods) if mods else game / "Data/Config"), "mods": mods}
 
 
 def edit(cfg: Config, operation: str, src: str, out: str, extra: list[str] | None = None) -> dict:

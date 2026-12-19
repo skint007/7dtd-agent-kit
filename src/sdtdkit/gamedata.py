@@ -71,7 +71,7 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
     evaluated (mod_loaded and mod_version against `mods`, game_version against the installed build). Its
     manifest.json lists the mods by ModInfo Name and every file the build read; the folder is rebuilt when one of
     them changes, appears or disappears."""
-    mods = sorted(mods, key=lambda m: Path(m).name.casefold())      # the game loads its Mods folder sorted by name
+    mods = sorted(mods, key=lambda m: _load_order(cfg, game, Path(m)))
     out = cfg.cache_dir / "config" / hashlib.sha1("\0".join([str(game), *mods]).encode()).hexdigest()[:16]
     manifest = out / "manifest.json"
     try:
@@ -88,7 +88,7 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
         names[m] = name or Path(m).name
         if name:                                                     # the game only loads a mod with a Name
             versions[name] = version
-    when = xmlpatch.Conditions(versions, lambda: _game_version(cfg))
+    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read))
     _prune(out.parent)
     out.mkdir(parents=True, exist_ok=True)
     for rel in POI_FILES:
@@ -140,15 +140,41 @@ def _mod_info(path: Path) -> tuple[str | None, tuple | None]:
             xmlpatch.parse_version(ver.get("value")) if ver is not None else None)
 
 
-def _game_version(cfg: Config) -> tuple | None:
-    """The installed build as the game's game_version() gives it: (release type, major, minor, build), from the
-    newest client log or the version setup recorded ("V 3.5.0 (b16)" -> (1, 3, 50, 16))."""
-    from .detect import version_from_logs
-    text = version_from_logs(cfg.paths.get("client_log_dir"))[0] or cfg.client.get("game_version") or ""
-    m = re.match(r"(V|Alpha)\s*(\d+)\.(\d+)\.(\d)\s*\(b(\d+)\)", text)
+def _load_order(cfg: Config, game: Path, mod: Path) -> tuple:
+    """Where the game loads a mod: its user-data Mods folder, then the install's Mods folder, each sorted by folder
+    name (ModManager.LoadMods). Mods kept anywhere else come after them."""
+    data = cfg.paths.get("client_data_dir")
+    roots = [Path(data) / "Mods" if data else None, game / "Mods"]
+    parent = mod.resolve().parent
+    rank = next((i for i, r in enumerate(roots) if r is not None and r.resolve() == parent), len(roots))
+    return rank, mod.name.casefold()
+
+
+def _game_version(game: Path, read: dict) -> tuple | None:
+    """The installed build as the game's game_version() gives it, (release type, major, minor, build), from
+    Constants.cVersionInformation in its Assembly-CSharp.dll, whose mtime joins the cache inputs."""
+    from . import platform_paths
+    managed = platform_paths.managed_dir(game)
+    dll = managed / "Assembly-CSharp.dll" if managed else None
+    if dll is None or not dll.is_file():
+        return None
+    read[str(dll)] = xmlpatch.mtime(dll)
+    return _version_in(str(dll), read[str(dll)])
+
+
+@lru_cache(maxsize=4)
+def _version_in(dll: str, mtime: int | None) -> tuple | None:
+    """Reads `new VersionInformation(EGameReleaseType.V, 3, 50, 16)` out of the assembly (ilspycmd, cached per build)."""
+    from .config import load
+    from .decompile import DecompileError, type_source
+    try:
+        src = type_source(load(), "Constants", assembly=dll, member="cVersionInformation")["source"]
+    except (DecompileError, NotConfigured, OSError):
+        return None
+    m = re.search(r"EGameReleaseType\.(\w+),\s*(\d+),\s*(\d+),\s*(\d+)", src)
     if not m:
         return None
-    return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]) * 10 + int(m[4]), int(m[5]))
+    return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]), int(m[4]))     # Version(ReleaseType, Major, Minor, Build)
 
 
 def _write(path: Path, data: bytes) -> None:

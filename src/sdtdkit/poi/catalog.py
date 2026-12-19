@@ -31,7 +31,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, xml_props
+from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
@@ -106,9 +106,12 @@ def paint_textures() -> dict:
 
 
 def bare_textures() -> frozenset:
-    """The textures that read as bare concrete: those the BARE_CONCRETE paints show (unpainted concrete blocks show
-    paint 2's), whatever block carries them."""
-    return frozenset(t for p, t in paint_textures().items() if p in BARE_CONCRETE)
+    """The textures that read as bare concrete: those vanilla's BARE_CONCRETE paints show (unpainted concrete blocks
+    show paint 2's), whatever block carries them. Vanilla's, so a mod that repaints paint 2 doesn't make its new
+    texture concrete."""
+    from .scripts import gamedata
+    with vanilla_only():
+        return frozenset(t for p, t in gamedata.current().paint_texture.items() if p in BARE_CONCRETE)
 
 
 def bare_share(found: Counter) -> float:
@@ -471,6 +474,7 @@ def _front(geo: dict, sides: dict) -> str | None:
     return best
 
 
+@vanilla_only()
 def survey(cfg: Config, geo: dict, progress=None) -> dict:
     """One pass over every vanilla POI: per-shape usage and the per-theme palette."""
     import numpy as np
