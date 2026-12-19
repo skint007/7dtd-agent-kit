@@ -234,9 +234,14 @@ class GameData:
         return props
 
     def _props(self, table, name):
-        """One element's own properties from `table` (self.shapes, self.blocks), without its Extends. Scripts read a
-        shape's model and settings this way."""
-        return _own(table.get(name))
+        """A shape's properties (`table` self.shapes) as a family without Extends gives them to its variants: the
+        block the shape's Extends names, then the shape's own. Scripts read a shape's model and size this way. With
+        self.blocks, an element's own properties."""
+        el = table.get(name)
+        ext = _extends(el) if table is self.shapes else None
+        if ext is None:
+            return _own(el)
+        return self._build(_Def(None, el, None, ext[1], ext[0]))
 
     def props(self, name):
         """A block's properties as the game registers it, or for a name it doesn't, as _lookup builds it."""
