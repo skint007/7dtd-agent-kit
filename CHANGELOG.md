@@ -13,25 +13,27 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
 - Fixed: road paint and other flat pieces on the ground beside a building no longer count as its outside wall (#75).
   A carport with brick walls and `roadPaintDash` stripes beside them read 12.8% bare concrete and now reads 0%.
-  Pieces lying flat on the ground outdoors (road paint, sidewalk plates) are part of the lot and don't hide the wall
-  behind them.
+  Pieces lying flat on the lot (road paint, sidewalk plates, on the ground or a kerb) are lot now and don't hide the
+  wall behind them. Plate floors indoors and coping on a wall stay as they were.
 - Fixed: an open shed with walls two thick reads its outer layer as the outside wall (#71). A 12x12 shed with concrete
-  outside and a wood lining read its bottom course as wood. Now the wall counts wherever the shed's roof reaches over
-  it, so the concrete counts and a wall out on the lot near a canopy still doesn't.
+  outside and a wood lining read 13% bare concrete with a wood bottom course, and now reads 62% with a concrete one.
+  A wall counts wherever the shed's roof reaches it through two cells of structure, corners and stepped eaves
+  included, while a wall out on the lot near a canopy stays lot.
 - Fixed: a walkway between a railing and a wall under an overhang is outdoors (#68). The wall behind it counts as an
-  outside wall again, as it does without the railing. A one-cell corridor behind barred windows in an outside wall
-  stays indoors.
-- Fixed: a narrow canopy with a plate cap over its slab has a roof again, and a parapet three blocks wide on an
-  open deck is no longer roof (#73).
+  outside wall again, as it does without the railing. A corridor behind barred windows in an outside wall stays
+  indoors.
+- Fixed: a narrow canopy with a plate cap over its slab has a roof again, and its slab is no longer outside wall. A
+  parapet up to three blocks wide on an open deck is no longer roof (#73).
 - Bridges, tunnels and culverts (`bridge_*`, `rwg_bridge_*`, `departure_bridge_*`, `perishton_bridge`,
-  `perishton_tunnel_*`, `culvert_01`) are left out of vanilla's building figures, and `poi design` says it doesn't
-  grade their parts or outside finish (#73).
+  `perishton_tunnel_*`, `culvert_01`) are left out of vanilla's building figures and `poi design`'s tier bands, and
+  `poi design` says it doesn't grade their parts or outside finish (#73).
 - The vanilla figures moved a little. 849 vanilla POIs have enough outside wall to grade (was 862: 16 road
-  structures left out, 4 new). Bare concrete on outside walls barely moved: downtown's median is 18% (was 17%) and
-  nine in ten POIs of a theme stay under 22-33% (wilderness 32%, was 35%; downtown 42%, was 41%). At tiers 1-5 the
-  `poi design` lines moved by under 2 points. Tier 0 moved by up to 13 (the culvert is no longer graded there). In
-  `poi pack`, `utility_*` (35% in common) is now flagged as alike and `cabin_*` (35%) no longer is. The vanilla
-  cache is measured again on first use (about 30 s).
+  structures left out, 3 new). Bare concrete on outside walls: the median shop or factory 11% (was 10-12%),
+  downtown 18% (was 17%), and nine in ten POIs of a theme stay under 23-33% (wilderness 31%, was 35%; downtown 42%,
+  was 41%). The lot shrank 4% as roof trim and upper-floor façade pieces past the rooms joined the walls. At tiers
+  1-5 the `poi design` lines moved by under 2 points. Tier 0 moved more because `culvert_01` left it: nine in ten
+  POIs use 49 shapes or more (was 19). In `poi pack`, `cabin_*` (35% in common) is no longer flagged as alike. The
+  vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.11 (2026-12-19)
 

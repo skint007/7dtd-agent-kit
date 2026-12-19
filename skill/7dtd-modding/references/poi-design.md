@@ -219,7 +219,7 @@ sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on
 The outside is the first thing a player sees, and grey concrete with some brick and broken parts is the look players
 complain about: every POI of a pack reads as the same building. Vanilla v3.5 outside walls (body and bottom
 course) were measured, counting only faces that look at outdoor air. The median house or farm shows 1-5% bare
-concrete, the median shop or factory 10-12%, and downtown 18%. Nine in ten POIs of a theme stay under 22-33%
+concrete, the median shop or factory 11%, and downtown 18%. Nine in ten POIs of a theme stay under 23-33%
 (downtown 42%, oldwest 2%). Bridges, tunnels and culverts are not buildings and are left out. The first scripted pack ran 27-96%, with a median of 64%.
 
 **Choose the scheme before the first `fill`.** `7dtd-kit poi schemes <theme>` lists each vanilla POI's outside walls,
