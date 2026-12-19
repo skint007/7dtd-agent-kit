@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.7 (2026-12-19)
+## 0.14.8 (2026-12-19)
 
 - Fixed: corner, diagonal and broken screens no longer hide the wall behind them (#72). A broken chain-link fence,
   a corner railing or a diagonal railing in front of a bare-concrete wall read 76% bare concrete and now reads 100%,
@@ -18,7 +18,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   it.
 - Fixed: sloped roof plates now roof the air under them (#74). A shed roofed with `plateWedge60Tip` or
   `plateWedge60Incline` had no outside walls, and a room under them read as outdoors. Both now read like a flat
-  roof. Slope plates, catwalk decks and the underside of stairs keep the sky off too.
+  roof. Slope plates, catwalk decks and the underside of stairs keep the sky off too. What counts as a roof now
+  follows how a piece is turned, so a plate standing on its edge no longer keeps the sky off the air under it.
 - shapes.json has a new `blocks` field: per axis, the share of the view through the cell that a shape's solid
   parts block. The file grows from 594 KB to 642 KB.
 - The vanilla figures moved. 861 vanilla POIs have enough outside wall to grade, up from 854. Indoor air rose 5%
@@ -28,6 +29,27 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   (was 24-31%). The `poi design` lines moved by up to 10 points at tier 0 (10 POIs) and up to 8 at tiers 1-5. In
   `poi pack`, `apartments_*` (now 34% in common) is no longer flagged as alike. The vanilla cache is measured
   again on first use (about 30 s).
+
+## 0.14.7 (2026-12-19)
+
+- Fixed: the POI tools read a prefab's .xml properties in any attribute order (#69). `<property value="-2"
+  name="YOffset"/>` was skipped before, so `poi info`, `poi design`, the scan and the lint read no YOffset, Tags,
+  DifficultyTier or sleeper volumes from a hand-edited or third-party prefab written that way. They now read the
+  file the way the game does, and a file that isn't valid XML still reports what it can. Every vanilla prefab reads
+  the same properties as before.
+- Fixed: `Builder.put` and the other build helpers refuse a block variant the game never makes (#79). A family
+  only gets the shapes its `shapes=` attribute allows, so `bulletproofShapes:cube`, or `cube` on a mod family with
+  `shapes="Trim"`, used to export a prefab with a block the game can't find. A bare family name like `woodShapes`
+  is refused too, since the game only registers its `family:shape` variants. Mods' patches to the attribute and
+  to shape tags count. `brickShapes:VariantHelper` and the other helpers are now accepted, so stamping a
+  vanilla prefab that uses one (`fire_station_03`, `office_02`) no longer skips it as unknown.
+
+## 0.14.6 (2026-12-19)
+
+- Fixed: `poi render` draws a mod block with `Shape="New"` and its own model (#46). Before, it looked such models up
+  only in the game's shapes bundle, so a mod railing with `Model="#@modfolder:Resources/X.unity3d?Railing"` was
+  left out of the picture though the game loads it. It now reads the model from the mod's bundle, with the same
+  face meshes, rotation and hidden faces as the game's own shapes.
 
 ## 0.14.5 (2026-12-19)
 
