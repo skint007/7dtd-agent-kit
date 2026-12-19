@@ -146,6 +146,9 @@ def _own(el):
     return {p.get("name"): p.get("value") for p in el.findall("property") if p.get("name") and p.get("name") != "Extends"}
 
 
+HELPER = object()     # _Family's key for its VariantHelper: no shape name can equal it
+
+
 class _Family:
     """One <block shapes=...> element and the variants it makes. A family makes a variant for each of thousands of
     shapes, so their _Defs are built only when asked for.
@@ -154,7 +157,7 @@ class _Family:
     excluded properties, Extends naming no block yet, whether the game builds it) for a shape with no Extends or drops
     of its own; `special` holds it for the other shapes. `seen` is how many variants it has made so far (all of them
     once it's read). The game registers the first `upto`: all of them, fewer when one throws, none when it had
-    stopped before this element. The helper (shape None) comes last, once every variant is made."""
+    stopped before this element. The helper (shape HELPER) comes last, once every variant is made."""
     __slots__ = ("pos", "el", "order", "index", "how", "special", "seen", "upto", "shapes", "made")
 
     def __init__(self, pos, el, order, index, how, shapes):
@@ -164,9 +167,9 @@ class _Family:
         self.upto = len(order)
 
     def has(self, shape, game):
-        """Whether this element has made a variant for `shape` (None: its VariantHelper); with `game`, one the game
+        """Whether this element has made a variant for `shape` (or its VariantHelper); with `game`, one the game
         registers."""
-        if shape is None:
+        if shape is HELPER:
             n = len(self.order)
             return n > 0 and self.seen == n and not (game and self.upto < n)
         i = self.index.get(shape)
@@ -176,7 +179,7 @@ class _Family:
         """The _Def of a variant has() reports. The helper extends the first variant (CreateMaterialHelper)."""
         d = self.made.get(shape)
         if d is None:
-            if shape is None:
+            if shape is HELPER:
                 d = _Def(None, None, self.variant(self.order[0]), frozenset())
             else:
                 base, skip, later, _ = self.special.get(shape, self.how)
@@ -247,6 +250,7 @@ class GameData:
             if allowed not in indexes:
                 indexes[allowed] = {n: i for i, n in enumerate(order)}
             index = indexes[allowed]
+            name = f"{name}"        # the game names a nameless family's variants "None:..." too
             fam = _Family(pos, el, order, index, (*self._base(fm, NO_META), self._ok(fm, NO_META)), self.shapes)
             self._fams.setdefault(name, []).append(fam)
             # Shapes with Extends or drops of their own are worked out one by one, in order, each seeing the variants
@@ -273,7 +277,7 @@ class GameData:
 
     def _where(self, name, game, before=None):
         """Where `name` is registered as of element position `before` (default: everything read so far): (None,
-        position) for a plain block, (_Family, shape) for a variant (shape None: the VariantHelper), or None. With
+        position) for a plain block, (_Family, shape) for a variant (shape HELPER: the VariantHelper), or None. With
         `game`, only what the game registers; else as if it had gone on. The latest registration by that name wins."""
         end = len(self._elements) if before is None else before
         limit = min(end, self._stop) if game else end
@@ -289,8 +293,8 @@ class GameData:
                     continue
                 if best and fam.pos < best[0]:
                     break
-                if shape == "VariantHelper" and fam.has(None, game):    # made after a shape by that name
-                    best = fam.pos, fam, None
+                if shape == "VariantHelper" and fam.has(HELPER, game):  # made after a shape by that name
+                    best = fam.pos, fam, HELPER
                 elif fam.has(shape, game):
                     best = fam.pos, fam, shape
                 else:
