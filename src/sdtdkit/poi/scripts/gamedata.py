@@ -1,6 +1,7 @@
 """Looks up block and shape definitions (with `Extends` inheritance) from the game's config, plus the blocks that mods
 add. Mods come from SDTDKIT_MODS (mod folders, separated by os.pathsep); 7dtd-kit adds the mod a prefab lives in."""
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -23,7 +24,24 @@ def stamp(mods=None, game=None):
     files = [os.path.join(game, "Data", "Config", f) for f in ("blocks.xml", "shapes.xml")]
     files += [os.path.join(d, f) for m in (mod_dirs() if mods is None else mods)
               for d, _, fs in os.walk(os.path.join(m, "Config")) for f in sorted(fs) if f.endswith(".xml")]
+    seen = set(files)
+    i = 2
+    while i < len(files):               # files a mod's config pulls in from elsewhere (and theirs), as _patch_blocks does
+        try:
+            with open(files[i], encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            text = ""
+        for inc in _INCLUDE.findall(text):
+            inc = os.path.normpath(os.path.join(os.path.dirname(files[i]), inc))
+            if inc not in seen and os.path.isfile(inc):
+                seen.add(inc)
+                files.append(inc)
+        i += 1
     return (game, *((f, st.st_mtime_ns, st.st_size, st.st_ino) for f in files if os.path.isfile(f) for st in [os.stat(f)]))
+
+
+_INCLUDE = re.compile(r"""<include\b[^>]*?\bfilename\s*=\s*["']([^"']+)["']""", re.I)
 
 
 def _patch_blocks(path, depth=0):
