@@ -1,3 +1,3 @@
 """Agent tooling for 7 Days to Die modding."""
 
-__version__ = "0.14.6"
+__version__ = "0.14.7"

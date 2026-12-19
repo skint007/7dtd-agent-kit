@@ -9,6 +9,20 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.7 (2026-12-19)
+
+- Fixed: the POI tools read a prefab's .xml properties in any attribute order (#69). `<property value="-2"
+  name="YOffset"/>` was skipped before, so `poi info`, `poi design`, the scan and the lint read no YOffset, Tags,
+  DifficultyTier or sleeper volumes from a hand-edited or third-party prefab written that way. They now read the
+  file the way the game does, and a file that isn't valid XML still reports what it can. Every vanilla prefab reads
+  the same properties as before.
+- Fixed: `Builder.put` and the other build helpers refuse a block variant the game never makes (#79). A family
+  only gets the shapes its `shapes=` attribute allows, so `bulletproofShapes:cube`, or `cube` on a mod family with
+  `shapes="Trim"`, used to export a prefab with a block the game can't find. A bare family name like `woodShapes`
+  is refused too, since the game only registers its `family:shape` variants. Mods' patches to the attribute and
+  to shape tags count. `brickShapes:VariantHelper` and the other helpers are now accepted, so stamping a
+  vanilla prefab that uses one (`fire_station_03`, `office_02`) no longer skips it as unknown.
+
 ## 0.14.6 (2026-12-19)
 
 - Fixed: `poi render` draws a mod block with `Shape="New"` and its own model (#46). Before, it looked such models up
