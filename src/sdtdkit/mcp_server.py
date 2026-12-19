@@ -201,7 +201,8 @@ def mod_deploy(path: str, to: str = "client", force: bool = False) -> dict:
 @tool
 def mod_load_check(paths: list[str], world: str = "Navezgane", timeout: float = 900) -> dict:
     """Boot a throwaway server with exactly these mods; report whether each loaded, XML patches that did not apply,
-    exceptions mentioning the mod or what it defines, plus the offline xml_check. ~30-60 s."""
+    exceptions mentioning the mod or what it defines, config files the game failed to load (`game_data_failed`, which
+    fails the check whatever caused it), plus the offline xml_check. ~30-60 s."""
     from . import mods
     return mods.load_check(_cfg(), [Path(p) for p in paths], world=world, timeout=timeout)
 

@@ -164,8 +164,8 @@ bakes are not byte-identical, so keep the bundle you tested.
 
 At each level in `references/testing.md`, and report each:
 
-1. `xml-check`, then `mod load-check`. A dedicated server doesn't build block models, so this proves the XML
-   and the bundle path, not the models.
+1. `xml-check`, then `mod load-check`. A dedicated server looks each `Shape="New"` model up by name but doesn't
+   draw it, so this proves the XML, the bundle path and the prefab names, not how the models look.
 2. Place every block on a test server (`bridge call <inst> blocks_set`) and read the footprints back.
 3. The agent client, every block, against a vanilla prop (a vending machine) beside it:
    - it renders with its art, faces the player who placed it, and the art isn't mirrored;

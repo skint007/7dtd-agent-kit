@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.8 (2026-12-19)
+## 0.14.9 (2026-12-19)
 
 - Fixed: corner, diagonal and broken screens no longer hide the wall behind them (#72). A broken chain-link fence,
   a corner railing or a diagonal railing in front of a bare-concrete wall read 76% bare concrete and now reads 100%,
@@ -29,6 +29,16 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   of a theme stay under 22-33% (was 24-31%). The `poi design` lines moved by up to 10 points at tier 0 (10 POIs)
   and up to 6 at tiers 1-5. In `poi pack`, `apartments_*` (34% in common) and `cabin_*` (35%) are no longer
   flagged as alike. The vanilla cache is measured again on first use (about 30 s).
+
+## 0.14.8 (2026-12-19)
+
+- Fixed: `mod load-check` fails when the game can't load one of its config files (#83). A mod whose block named a
+  prefab missing from its bundle broke `blocks.xml`, and then items, recipes, loot and more, yet the check said
+  `ok: true`. The result now has `game_data_failed`, listing each file that failed with its first error lines, and
+  any entry there fails the check whether or not it names the mod. The log reader also kept only the first line of
+  each exception, so the line naming the mod was dropped. It now keeps the whole exception, which lets
+  `errors_mentioning_mod`, `server log --grep` and `client log --grep` find text in an exception's later lines. A
+  grep hit now shows the whole exception, so the matching line is never cut off.
 
 ## 0.14.7 (2026-12-19)
 
