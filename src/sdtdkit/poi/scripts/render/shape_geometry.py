@@ -10,10 +10,10 @@ destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
   vol      share of the cell it fills (None when the mesh is not a closed solid: panes, fences, decals)
   cen      centre of mass (of the surface when vol is None)
   cover    how much of each cell face it covers, in the order top, bottom, north, west, south, east
-  slots    per cell face, the paint slots (T B N W S E, M the middle one) it is drawn from, each with its percent of
-           the area that faces that side, where that is not just the face's own slot: "B50N50" for cubeTrimHalfSplit's
-           north face (half its trim line), "M85E15" for a window's glass and frame, "N50E50" for wedge60TipCorner's
-           top (its two slopes), "N" for a pole drawn from its north slot all round. Slots under 5% are left out.
+  slots    per cell face, the paint slots (T B N W S E, M the middle one) a player looking straight at it sees, each
+           with its percent of what shows, where that is not just the face's own slot: "B50N50" for cubeTrimHalfSplit's
+           north face (half its trim line), "M88E12" for a window's glass and frame, "N50E50" for wedge60TipCorner's
+           top (its two slopes), "N" for a pole drawn from its north slot all round. Slots under 2% are left out.
   split    cell faces with a flat part on the face drawn from more than one slot (a baseboard, a trim line): read by
            catalog.build to find a full cube's front, not written to shapes.json
   edges    sides (S W N E) of the cell where a thin shape stands upright: a catwalk's rails, a railing, a pane
@@ -37,19 +37,38 @@ FACING = np.array([(0, 1, 0), (0, -1, 0), (0, 0, 1), (-1, 0, 0), (0, 0, -1), (1,
 SLOTS = "TBNWSEM"
 
 
-def face_slots(cross, slot):
-    """Per cell face letter, the slots seen from that side as "B50N50" (one slot alone: just its letter), for faces
-    not drawn from their own slot alone. cross: the triangles' edge cross products; slot: each one's paint slot
-    (0-6). A triangle counts toward a side by its area facing it, so a slope counts from above and from its side."""
-    seen = np.clip(cross @ FACING.T, 0, None) / 2                # (n, 6) area facing each side
+RAYS = (np.arange(32) + 0.5) / 32                              # a 32 x 32 grid of sight lines per cell face
+
+
+def face_slots(tri, cross, slot):
+    """Per cell face letter, the slots a player sees from that side as "B50N50" (one slot alone: just its letter),
+    for faces not drawn from their own slot alone. Each of a grid of sight lines straight at the face takes the slot
+    of the first triangle facing it that it meets, so surfaces hidden behind others count for nothing. tri: (n, 3, 3)
+    triangles; cross: their edge cross products; slot: each one's paint slot (0-6). Slots under 2% are left out."""
     out = {}
-    for f in range(6):
-        area = {SLOTS[s]: float(seen[slot == s, f].sum()) for s in np.unique(slot).tolist()}
-        total = sum(area.values())
-        if total < 1e-3:
-            continue                                            # nothing faces that way: the face's own slot stands
-        kept = {k: v for k, v in area.items() if v / total >= 0.05}
-        pct = {k: round(100 * v / sum(kept.values())) for k, v in sorted(kept.items(), key=lambda kv: -kv[1])}
+    for f, (axis, _at) in enumerate(PLANES):
+        sign = FACING[f][axis]
+        front = cross[:, axis] * sign > 1e-9                     # back faces are culled, as in game
+        if not front.any():
+            continue                                             # nothing faces that way: the face's own slot stands
+        u, v = [a for a in range(3) if a != axis]
+        t, ts = tri[front], slot[front]
+        (x0, y0), (x1, y1), (x2, y2) = (t[:, i][:, [u, v]].T for i in range(3))
+        det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+        det = np.where(np.abs(det) < 1e-12, np.nan, det)
+        px, py = (g.ravel()[:, None] for g in np.meshgrid(RAYS, RAYS))
+        l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / det
+        l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / det
+        l2 = 1 - l0 - l1
+        inside = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
+        near = np.where(inside, (l0 * t[:, 0, axis] + l1 * t[:, 1, axis] + l2 * t[:, 2, axis]) * sign, -np.inf)
+        hit = np.isfinite(near.max(1))
+        if not hit.any():
+            continue
+        seen = np.bincount(ts[near[hit].argmax(1)], minlength=7)
+        pct = {SLOTS[i]: 100 * int(n) / int(seen.sum()) for i, n in enumerate(seen) if 100 * n >= 2 * seen.sum()}
+        total = sum(pct.values())
+        pct = {k: round(100 * v / total) for k, v in sorted(pct.items(), key=lambda kv: -kv[1])}
         if list(pct) != [SLOTS[f]]:
             out[SLOTS[f]] = next(iter(pct)) if len(pct) == 1 else "".join(f"{k}{v}" for k, v in pct.items())
     return out
@@ -111,7 +130,7 @@ def measure(model, offset):
                 edges += letter
     return {"lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
             "vol": round(vol, 3) if closed else None, "cen": [round(float(c), 3) for c in cen],
-            "cover": cover, "slots": face_slots(cross, np.array([faces[i][0] for i in group])),
+            "cover": cover, "slots": face_slots(tri, cross, np.array([faces[i][0] for i in group])),
             "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
             "ends": ends}
 

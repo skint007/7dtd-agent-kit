@@ -487,7 +487,7 @@ class Scan:
         roles = self.roles()
         found = self.finishes(WALLS, roles)
         fin = by_paint(found)
-        faces = sum(fin.values())
+        faces = round(sum(fin.values()), 6)                # shares add up to whole faces, less float error
         if faces >= MIN_WALL_FACES:
             out["outside_bare_concrete_pct"] = bare_share(found)
             out["outside_finish"] = [[m, p, round(100 * v / faces, 1)] for (m, p), v in fin.most_common(4)]
@@ -715,7 +715,7 @@ def _scheme(sc: Scan, roles: dict, name: str, min_faces: int = MIN_WALL_FACES) -
     walls' look: the share of their faces showing each texture, every texture counted."""
     found = sc.finishes(WALLS, roles)
     walls = by_paint(found)
-    faces = sum(walls.values())
+    faces = round(sum(walls.values()), 6)                 # shares add up to whole faces, less float error
     if faces < min_faces:                                 # a tower, a ruin or a lot with no building to speak of
         return None
     shown, bare = Counter(), bare_textures()

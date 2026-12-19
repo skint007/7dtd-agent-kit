@@ -20,7 +20,7 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   crown and other pieces drawn from one slot all round are read from that slot at any turn.
 - The vanilla figures moved a little. Bare concrete on outside walls: downtown median 16% (was 18%), nine in ten
   downtown POIs under 41% (was 40%). Elsewhere the bands moved by 3 points or less, and nine in ten POIs of a theme
-  still stay under 24-31%. 102 of 854 POIs changed main wall finish (unpainted corrugated metal is the main one on
+  still stay under 24-31%. 98 of 854 POIs changed main wall finish (unpainted corrugated metal is the main one on
   27, was 37) and 27 their roof. In `poi pack`, most vanilla families read a little less alike, but
   `apartments_*` went from 32% to 36% in common and is now flagged, like `army_*`, `cabin_*` and `warehouse_*`.
   shapes.json drops `split` and `roof_slots` for a per-face `slots` table. The vanilla cache is measured again on
