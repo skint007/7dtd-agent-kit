@@ -9,6 +9,12 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.1 (2026-12-19)
+
+- `poi pack` is fast on large packs. It used to recompute every pair of POIs in each of its 1,000 random vanilla
+  packs, so a 349-POI pack took 159 s and an MCP client gave up at 60. It now works out every vanilla pair once
+  and looks pairs up: the same pack takes 12.5 s, and the results are exactly the same as before.
+
 ## 0.14.0 (2026-12-16)
 
 - New `poi design` checks from player walkthroughs (counters, lighting, appliances, props, doors, roofs):
