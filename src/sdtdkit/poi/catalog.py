@@ -77,6 +77,7 @@ MIN_WALL_FACES = 60                         # fewer outside wall faces than this
 BARE_CONCRETE = frozenset((2, 6, 76, 91, 94, 98, 99, 151, 161, 162, 182))
 _SLOTS = None
 _UPRIGHT = None
+_UP = None
 
 
 def _scripts_on_path():
@@ -95,6 +96,20 @@ def _face_slots() -> dict:
         offsets = {r: {s: tuple(int(c) for c in shapes_mod.ROT[r] @ np.array(VEC[s])) for s in SIX} for r in range(24)}
         _SLOTS = {r: {world: SIX.index(own) for own in SIX for world in SIX if offsets[r][own] == VEC[world]} for r in range(24)}
     return _SLOTS
+
+
+def _up_axis():
+    """rotation -> the shape's own axis (0 x, 1 y, 2 z) that points up as placed. 45-degree turns (24 and up) keep
+    y up."""
+    global _UP
+    if _UP is None:
+        import numpy as np
+        slots = _face_slots()
+        table = np.ones(32, np.int8)
+        for r in range(24):
+            table[r] = (1, 1, 2, 0, 2, 0)[slots[r]["top"]]        # SIX order: top bottom north west south east
+        _UP = table                                       # whole, so a scan on another thread never sees it half built
+    return _UP
 
 
 def _upright():
@@ -188,7 +203,7 @@ class Names:
         self.np = np
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
-        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False,
+        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3, window=False, trim=False,
                           see_through=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
 
@@ -200,7 +215,7 @@ class Names:
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
         g = self.geo.get(key)
-        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False,
+        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3, window=False, trim=False,
                    see_through=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
         tex = (tex + [tex[0]] * 7)[:7]                     # per paint slot, unpainted; missing slots take the first, as in game
@@ -219,9 +234,11 @@ class Names:
             vol = g.get("vol") if g else None
             row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
             row["plain"] = key == "cube"
-            # roofing: what keeps the sky off the air under it. A sloped roof plate fills a tenth of its cell and
-            # covers neither its top nor its bottom face, but blocks the whole view up.
-            row["roofing"] = g is None or (vol is not None and vol >= 0.3) or g.get("blocks", (1, 1, 1))[1] >= ROOF
+            # roofing, per own axis (x, y, z) as it may point up: whether it keeps the sky off the air under it. A
+            # sloped roof plate fills a tenth of its cell and covers neither its top nor its bottom face, but blocks
+            # the whole view up; turned on its side it blocks next to none.
+            solid = g is None or (vol is not None and vol >= 0.3)
+            row["roofing"] = tuple(solid or b >= ROOF for b in (g or {}).get("blocks", (1, 1, 1)))
             # Generic trim panels also run the full length of a wall, even under bare windows.
             row["trim"] = bool(WINDOW_TRIM.search(key)) and (vol is None or vol < 0.25)
             row["see_through"] = _see_through(key, g)
@@ -327,7 +344,7 @@ class Scan:
         a = self.names.arrays()
         terrain = self.kind == TERRAIN
         space = ~self.struct & ~terrain
-        roof_s = a["roofing"][self.gid] & self.struct
+        roof_s = a["roofing"][self.gid, _up_axis()[self.rot]] & self.struct
         roofed = _shift(np.logical_or.accumulate(roof_s[:, ::-1, :], axis=1)[:, ::-1, :], dy=1)
         covered = roofed | _shift(np.logical_or.accumulate(terrain[:, ::-1, :], axis=1)[:, ::-1, :], dy=1)
         passage = space & ~self.door                      # a closed door is a wall to the outdoors, however wide

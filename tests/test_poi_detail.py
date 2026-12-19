@@ -233,6 +233,8 @@ def test_indoors_survives_a_doorway_but_not_an_open_front(kit, tmp_path):
     plates = _box(Builder, paint)
     plates.fill(1, 5, 1, 12, 5, 10, "woodShapes:plateWedge60Tip")     # sloped roof plates, no ceiling slab (#74)
     assert indoors(plates, "plates") == room
+    plates.fill(1, 5, 1, 12, 5, 10, "woodShapes:plateWedge60Tip", 9)  # the same plates on their side: open sky
+    assert indoors(plates, "sideways") == 0
 
 
 def test_design_names_the_plain_parts(kit):
