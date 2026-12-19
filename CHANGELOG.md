@@ -16,7 +16,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   `ok: true`. The result now has `game_data_failed`, listing each file that failed with its first error lines, and
   any entry there fails the check whether or not it names the mod. The log reader also kept only the first line of
   each exception, so the line naming the mod was dropped. It now keeps the whole exception, which lets
-  `errors_mentioning_mod`, `server log --grep` and `client log --grep` find text in an exception's later lines.
+  `errors_mentioning_mod`, `server log --grep` and `client log --grep` find text in an exception's later lines. A
+  grep hit now shows the whole exception, so the matching line is never cut off.
 
 ## 0.14.7 (2026-12-19)
 

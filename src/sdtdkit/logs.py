@@ -125,8 +125,8 @@ XML_DID_NOT_APPLY = re.compile(r'^XML patch for "(.+?)" from mod "(.+?)" did not
 XML_FAILED = re.compile(r"^XML loader: (?:Patching|Loading XML patch file) '(.+?)' from mod '(.+?)' failed")
 # The game could not load one of its config files (WorldStaticData, XmlPatcher). Its data is then incomplete, so
 # whatever else the log says, nothing that depends on that file can be trusted.
-DATA_FAILED = re.compile(r"XML loader: (?:(?:Loading and parsing|Executing post load step on|Loading base XML) "
-                         r"'(.+?)' failed|XML is missing: (\S+))")
+DATA_FAILED = re.compile(r"XML loader: (?:(?:Loading and parsing|Executing post load step on|Loading base XML|"
+                         r"Compressing XML data for) '(.+?)' failed|XML is missing: (\S+))")
 
 
 def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | None = None,
@@ -155,8 +155,9 @@ def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | 
     for e in entries:
         m = DATA_FAILED.search(e.message) if e.level in ("ERR", "EXC") else None
         if m:
-            data_failed.append({"file": m.group(1) or m.group(2), "line": e.line_no,
-                                "error": [s.strip() for s in e.extra[:3]]})
+            file = m.group(1) or m.group(2) + ".xml"   # "XML is missing" names the config without its extension
+            data_failed.append({"file": file, "line": e.line_no,
+                                "error": [s.strip() for s in e.extra[:3]] or [e.message]})
         m = XML_DID_NOT_APPLY.match(e.message)
         if m and m.group(2) in names:
             xml_misses.append({"file": m.group(1), "mod": m.group(2), "patch": m.group(3)})
