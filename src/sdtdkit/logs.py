@@ -146,18 +146,18 @@ def mod_mentions(names: list[str], folders: list[str] | None = None, assemblies:
     """Build the test for "this log entry is about one of these mods" (#88).
 
     A name counts only as a whole name, never inside an identifier: `Block` matches `Block "x"`,
-    `#@modfolder(Block)` and `Acme.Block::Prefix`, but not `BlocksFromXml.ParseBlock`. In the message and other text
+    `#@modfolder(Block)` and `Acme.Block::Prefix`, but not `BlocksFromXml.ParseBlock` or `Block-Extras`. In the message and other text
     lines that goes for the mod's name, its assembly names and the names its XML adds (`brickShapes:myShape` too). A
     stack frame counts only when its method's full name has the mod's name or an assembly name as a part
     (`Acme.MyMod.Patch.Prefix`), never on its arguments or on Unity's logging frames, so a mod called `Log` or `Block`
     never claims `Log:Exception(...)` or `BlockShapeNew.Init (Block _block)`. `Mods/<folder>` counts anywhere."""
-    def whole(words: list[str], prefix: str = "", tail: str = r"\w") -> re.Pattern[str] | None:
+    def whole(words: list[str], prefix: str = "", end: str = r"(?![\w-])") -> re.Pattern[str] | None:
         words = sorted({w for w in words if w}, key=len, reverse=True)
-        return re.compile(rf"(?<!\w){prefix}(?:{'|'.join(map(re.escape, words))})(?!{tail})") if words else None
+        return re.compile(rf"(?<![\w-]){prefix}(?:{'|'.join(map(re.escape, words))}){end}") if words else None
 
     in_text = whole([*names, *(assemblies or []), *(defined or [])])
     in_frame = whole([*names, *(assemblies or [])])
-    in_path = whole(folders or [], r"Mods[/\\]", r"[\w.-]")
+    in_path = whole(folders or [], r"Mods[/\\]", r"(?=[/\\'\")\]]|$)")   # the whole folder name
 
     def mentions(e: Entry) -> bool:
         for i, line in enumerate((e.message, *e.extra)):
