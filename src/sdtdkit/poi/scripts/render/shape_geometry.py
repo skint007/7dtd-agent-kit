@@ -5,7 +5,7 @@ Usage (needs UnityPy, so run it through uv; `7dtd-kit poi shapes --rebuild` does
       python -I shape_geometry.py <out.json> [extra block names, one per line, in a file]
   ... python -I shape_geometry.py --models <models.json> <out.json>
 The second form measures the models a call's mods draw (catalog.Names): models.json is a list of
-[Model, ModelOffset or null, [bundle file, prefab] or null for a vanilla model], out.json gets one geometry per model
+[Model, [ModelOffset x, y, z], [bundle file, prefab] or null for a vanilla model], out.json gets one geometry per model
 (null: no mesh to read).
 
 Covers every shape in shapes.xml plus the named blocks that carry their own shape model (window01, the
@@ -199,7 +199,7 @@ def models(jobs, out):
     result = []
     for model, offset, mod in json.load(open(jobs, encoding="utf-8")):
         try:
-            g = measure(model, bs.model_offset({"ModelOffset": offset} if offset else {}), tuple(mod) if mod else None)
+            g = measure(model, tuple(offset), tuple(mod) if mod else None)
         except Exception as ex:                     # one unreadable mesh must not lose the rest
             print("  unreadable:", model, ex)
             g = None

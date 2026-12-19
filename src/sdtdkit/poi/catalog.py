@@ -197,6 +197,13 @@ def _slots(g: dict | None) -> tuple:
     return tuple(out)
 
 
+def _drawn(pr: dict, mod: tuple | None = None) -> tuple:
+    """The model a Shape=New block or shape draws: (Model, ModelOffset as numbers, its mod's (bundle, prefab) or None
+    for a vanilla model). The offset defaults to the renderer's (build_scene.model_offset), so "1,0,1" and none are
+    one model."""
+    return pr.get("Model"), tuple(float(c) for c in (pr.get("ModelOffset") or "1,0,1").split(",")), mod
+
+
 class Names:
     """Per block name: structural or not, its shape, material, and the flags the readings need.
 
@@ -218,17 +225,16 @@ class Names:
             from .scripts import gamedata
             with vanilla_only():
                 self._vanilla = gamedata.current()
-        self._by_model = None           # (Model, ModelOffset, None) -> a vanilla table key that draws it
+        self._by_model = None           # _drawn(...) of a vanilla model -> a vanilla table key that draws it
         self._measured = {}             # model -> geometry measured for this call's mods
 
     def _model(self, name: str, p: dict) -> tuple | None:
-        """What a Shape=New block draws when a mod changed it, as (Model, ModelOffset, (bundle, prefab) for a mod's
-        model or None): None when it draws what it draws in vanilla, or with no mods."""
+        """What a Shape=New block draws when a mod changed it (_drawn): None when it draws what it draws in vanilla,
+        or with no mods."""
         if self._vanilla is None or p.get("Shape") != "New" or not p.get("Model"):
             return None
-        want = (p["Model"], p.get("ModelOffset"), self.gd.mod_model(name))
-        vp = self._vanilla.props(name)
-        return None if want == (vp.get("Model"), vp.get("ModelOffset"), None) else want
+        want = _drawn(p, self.gd.mod_model(name))
+        return None if want == _drawn(self._vanilla.props(name)) else want
 
     def _vanilla_key(self, model: tuple) -> str | None:
         """A vanilla table entry measured from this model, if any (shapes, then blocks with their own model, as
@@ -236,14 +242,14 @@ class Names:
         if self._by_model is None:
             v, found = self._vanilla, {}
             for k in self.geo:
-                pr = v._props(v.shapes, k) if k in v.shapes else v.props(k)
-                found.setdefault((pr.get("Model"), pr.get("ModelOffset"), None), k)
+                found.setdefault(_drawn(v._props(v.shapes, k) if k in v.shapes else v.props(k)), k)
             self._by_model = found
         return self._by_model.get(model)
 
     def prepare(self, names) -> None:
         """Measure, in one run, the models these block names draw that the vanilla table has no entry for, so a
-        scan starts at most one measuring subprocess, and none when no name draws a mod-changed model."""
+        scan starts at most one measuring subprocess, and none when no name draws a mod-changed model. Scan passes
+        the names its prefab places; gid() reads what this measured and measures nothing itself."""
         todo = set()
         for name in names:
             if name not in self.ids:
@@ -254,16 +260,13 @@ class Names:
             self._measured.update(mod_geometry(sorted(todo, key=str)))
 
     def _geometry(self, name: str, key: str, p: dict) -> dict | None:
-        """The geometry a block draws: the vanilla table's for its shape, or for a mod-changed model (see Names)."""
+        """The geometry a block draws: the vanilla table's for its shape, or for a mod-changed model (see Names; None
+        when prepare() didn't measure it: a name the prefab's block map lists but never places)."""
         m = self._model(name, p)
         if m is None:
             return self.geo.get(key)
         k = self._vanilla_key(m)
-        if k is not None:
-            return self.geo[k]
-        if m not in self._measured:
-            self.prepare([name])
-        return self._measured[m]
+        return self.geo[k] if k is not None else self._measured.get(m)
 
     def gid(self, name: str) -> int:
         i = self.ids.get(name)
@@ -355,10 +358,10 @@ class Scan:
         p = Prefab(str(base.with_name(base.name + ".tts")))
         self.sx, self.sy, self.sz = p.sx, p.sy, p.sz
         top = min(max(nim), 0xFFFF) if nim else 0          # block ids are 16 bits: a corrupt map must not size the table
-        names.prepare(nim.values())
-        lut = np.array([names.gid(nim.get(i, "")) for i in range(top + 1)])
         ids = (p.blocks & 0xFFFF).astype(np.int64)
         ids[(p.blocks & CHILD_MASK) != 0] = 0
+        names.prepare(nim.get(int(i), "") for i in np.unique(ids))       # only the blocks the prefab places
+        lut = np.array([names.gid(nim.get(i, "")) for i in range(top + 1)])
         ids[ids >= len(lut)] = 0
         self.gid = lut[ids]
         self.rot = ((p.blocks >> 16) & 0x1F).astype(np.int64)
@@ -657,7 +660,7 @@ def _geometry(cfg: Config, legacy: list[str]) -> dict:
 
 def mod_geometry(models: list[tuple]) -> dict:
     """model -> its geometry at rotation 0 (shape_geometry.measure; None when it has no mesh to read), for models
-    (Model, ModelOffset, (bundle, prefab) or None) the vanilla table has no entry for. Each is cached on disk with
+    (_drawn: Model, ModelOffset, (bundle, prefab) or None) the vanilla table has no entry for. Each is cached on disk with
     the size and mtime of the file it comes from (a mod's bundle, or the game's shapes bundle) and of the measuring
     code, so a rebuilt bundle is measured again; entries whose file is gone (a throwaway mod) are dropped."""
     import hashlib
@@ -691,7 +694,7 @@ def mod_geometry(models: list[tuple]) -> dict:
     if todo:
         with tempfile.TemporaryDirectory(prefix="shape-geo-") as d:
             jobs, res = Path(d) / "models.json", Path(d) / "geo.json"
-            jobs.write_text(json.dumps([[m[0], m[1], m[2] and list(m[2])] for m in todo]), encoding="utf-8")
+            jobs.write_text(json.dumps([[m[0], list(m[1]), m[2] and list(m[2])] for m in todo]), encoding="utf-8")
             measured = _shape_geometry(cfg, ["--models", str(jobs), str(res)], res)
         cache = {k: v for k, v in cache.items() if os.path.exists(json.loads(k)[3])}
         for (m, (key, st)), g in zip(todo.items(), measured):

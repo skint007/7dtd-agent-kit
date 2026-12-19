@@ -108,13 +108,17 @@ def compare(cfg: Config, names: list[str]) -> dict:
         if not s:
             skipped.append(base.name)
             continue
-        pois.append(dict(s, theme=_theme(base)))
+        paints = catalog.paint_names(gd)                  # this POI's mods' paints, which vanilla's survey lacks
+        pois.append(dict(s, theme=_theme(base),
+                         labels={"walls": [catalog.finish_label(w, paints) for w in s["walls"][:4]],
+                                 "base": catalog.finish_label(s["base"], paints),
+                                 "roof": catalog.finish_label(s["roof"], paints)},
+                         finishes={k: catalog.texture_label(k, paints) for k in s["look"]}))
     if len(pois) < 2:
         raise PrefabError(f"A pack needs two or more POIs with outside walls to compare; found {len(pois)}"
                           + (f" (no outside walls to speak of: {', '.join(skipped)})" if skipped else ""))
     looks = [p["look"] for p in pois]
     pairs = _pairs(looks)
-    paints = catalog.paint_names(gd)                      # with the pack's mods' paints, which vanilla's survey lacks
 
     # vanilla: random packs drawn theme for theme like this one, no vanilla POI twice in a pack
     def pool_of(theme):
@@ -168,7 +172,8 @@ def compare(cfg: Config, names: list[str]) -> dict:
     sharing_line = _pct(sharing, OVER_PCT)
 
     def name(key):
-        return catalog.texture_label(key, paints) if key else None
+        """A finish as the first POI that has it names it, with its own mods' paints."""
+        return next(p["finishes"][key] for p in pois if key in p["finishes"]) if key else None
 
     findings = []
     median = round(statistics.median(pairs), 3)
@@ -190,9 +195,7 @@ def compare(cfg: Config, names: list[str]) -> dict:
                              message=f"{n} of the {len(pois)} POIs have {name(key)} on a tenth or more of their outside "
                                      f"walls. Random packs of vanilla POIs of the same themes: 99 in 100 have at most "
                                      f"{sharing_line} sharing one finish. Keep it on a few and give the rest another one."))
-    return {"pois": [{"poi": p["poi"], "theme": p["theme"],
-                      "walls": [catalog.finish_label(w, paints) for w in p["walls"][:4]],
-                      "base": catalog.finish_label(p["base"], paints), "roof": catalog.finish_label(p["roof"], paints),
+    return {"pois": [{"poi": p["poi"], "theme": p["theme"], **p["labels"],
                       "bare_concrete_pct": p["bare_concrete_pct"]} for p in pois],
             "skipped": skipped,
             "walls_in_common_pct": {"median": round(100 * median), "max": round(100 * max(pairs)),
