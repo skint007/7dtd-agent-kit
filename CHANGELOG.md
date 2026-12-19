@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.10 (2026-12-19)
+## 0.14.11 (2026-12-19)
 
 - Fixed: the POI tools build a mod's shape variants the way the game does (#84). A variant starts from the block
   its family's `Extends` names, or else the block its shape's `Extends` names, then takes the family's properties
@@ -20,6 +20,38 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   name, the later one wins. When a mod's `Extends` names a block that isn't defined yet, the game stops reading
   blocks.xml there, and the tools now treat every block after that point as missing too. Vanilla blocks read
   exactly as before.
+
+## 0.14.10 (2026-12-19)
+
+- Fixed: `mod load-check` no longer blames a mod for vanilla errors because its name is a common word (#88). It
+  matched the mod's name anywhere in an error, so a mod named `Log` failed on the EOS warnings every server prints
+  (`LogEOSTitleStorage`) and on Unity's `Log:Exception` frame, and one named `Block` on `BlocksFromXml.ParseBlock`.
+  The name, its DLL names and the names its XML adds now count only as whole names. A stack frame counts only
+  when its method's namespace or type is the mod's name or a DLL name, never on Unity's logging frames. A
+  `Mods/<folder>` path counts too. The three EOS warnings every fresh server prints are now known noise.
+  `errors_mentioning_mod` and `other_problems_in_log` now come from the same test, so an error lands in exactly one
+  of them. The check now also catches errors that name an added block after a `:` or at the end of a line, such as
+  `Could not find Extends block myBlock`.
+
+## 0.14.9 (2026-12-19)
+
+- Fixed: corner, diagonal and broken screens no longer hide the wall behind them (#72). A broken chain-link fence,
+  a corner railing or a diagonal railing in front of a bare-concrete wall read 76% bare concrete and now reads 100%,
+  like intact chain-link. A diagonal plate half still hides the wall. Ladders, rail-only catwalks and open frames
+  count as screens too. A broken board fence and solid baluster rails hide about 40% of the wall, so they now hide
+  it.
+- Fixed: sloped roof plates now roof the air under them (#74). A shed roofed with `plateWedge60Tip` or
+  `plateWedge60Incline` had no outside walls, and a room under them read as outdoors. Both now read like a flat
+  roof. Slope plates, catwalk decks and the underside of stairs keep the sky off too. What counts as a roof now
+  follows how a piece is turned, so a plate standing on its edge no longer keeps the sky off the air under it.
+- shapes.json has a new `blocks` field: per axis, the share of the view through the cell that a shape's solid
+  parts block. The file grows from 594 KB to 642 KB.
+- The vanilla figures moved. 862 vanilla POIs have enough outside wall to grade, up from 854. Indoor air rose 9%
+  (shops with flat glass skylights, and factories and warehouses under plate or catwalk roofs, gained the most),
+  so inside walls, floors and ceilings grew 6-7% and the lot shrank 8%. Bare concrete on outside walls: the median
+  house or farm 1-5% (was 0-4%), shops and factories 10-12% (was 10-11%), downtown 17% (was 16%). Nine in ten POIs
+  of a theme stay under 22-33% (was 24-31%). The `poi design` lines moved by up to 10 points at tier 0 (10 POIs)
+  and up to 6 at tiers 1-5. In `poi pack`, `apartments_*` (34% in common) is no longer flagged as alike. The vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.8 (2026-12-19)
 
