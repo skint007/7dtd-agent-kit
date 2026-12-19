@@ -90,11 +90,13 @@ def current():
 class _Def(NamedTuple):
     """How the game builds one block it registers: the <block> element (the family's, for a shape variant), the variant's
     shape, the definition the Extends named when the game read the element, and the properties that Extends excludes
-    (its param1). A family's VariantHelper has neither element, only its first variant as base."""
+    (its param1). A family's VariantHelper has neither element, only its first variant as base. `later` is an Extends
+    that named no block yet (the game stops there); props() looks it up among the definitions that follow."""
     element: ET.Element | None
     shape: ET.Element | None
     base: "_Def | None"
     skip: frozenset
+    later: str | None = None
 
 
 def _extends(el):
@@ -186,7 +188,9 @@ class GameData:
         if ext is None:
             return _Def(el, shape, None, frozenset()), True
         base = self._all.get(ext[0])
-        return _Def(el, shape, base, ext[1]), base is not None and self._drops_found(el, shape)
+        if base is None:
+            return _Def(el, shape, None, ext[1], ext[0]), False
+        return _Def(el, shape, base, ext[1]), self._drops_found(el, shape)
 
     def _drops_found(self, el, shape):
         """Whether the block BlocksFromXml.LoadExtendedItemDrops copies drops from is registered. It reads the last
@@ -216,12 +220,15 @@ class GameData:
         order it registers them. Empty for a name never defined as a family."""
         return self._families.get(family, {}).keys()
 
-    def _build(self, d):
+    def _build(self, d, _seen=()):
         """Properties of a _Def as the game builds them: the base's (less those its Extends' param1 excludes),
         then the element's own, then the shape's."""
         props = {}
-        if d.base is not None:
-            props = {k: v for k, v in self._build(d.base).items() if k not in d.skip}
+        base = d.base
+        if base is None and d.later and d.later not in _seen:      # such names can extend each other in a loop
+            base, _seen = self._all.get(d.later), (*_seen, d.later)
+        if base is not None:
+            props = {k: v for k, v in self._build(base, _seen).items() if k not in d.skip}
         for el in (d.element, d.shape):
             props.update(_own(el))
         return props
@@ -243,7 +250,7 @@ class GameData:
             if el is None and colon:
                 el, shape_el = self.blocks.get(family), self.shapes.get(shape)
             ext = _extends(el) or _extends(shape_el)
-            d = _Def(el, shape_el, ext and self._all.get(ext[0]), ext[1] if ext else frozenset())
+            d = _Def(el, shape_el, None, ext[1], ext[0]) if ext else _Def(el, shape_el, None, frozenset())
         return self._build(d)
 
     def multidim(self, name):
