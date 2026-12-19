@@ -40,13 +40,28 @@ def config_dir(mods=None):
     return _ask_kit(GAME, tuple(mods))
 
 
+def _kit_command():
+    """The 7dtd-kit these scripts belong to: their checkout (through uv) or the environment they're installed in,
+    else the one on PATH. An older kit on PATH has no `poi config`."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    while os.path.dirname(here) != here:
+        here = os.path.dirname(here)
+        if os.path.isfile(os.path.join(here, "pyproject.toml")) and os.path.isdir(os.path.join(here, "src", "sdtdkit")):
+            return ["uv", "run", "-q", "--project", here, "7dtd-kit"]
+        for exe in (os.path.join(here, "bin", "7dtd-kit"), os.path.join(here, "Scripts", "7dtd-kit.exe")):
+            if os.path.isfile(exe):
+                return [exe]
+    return ["7dtd-kit"]
+
+
 @functools.lru_cache(maxsize=8)
 def _ask_kit(game, mods):
     env = dict(os.environ, SEVEN_DAYS_TO_DIE=game, SDTDKIT_MODS=os.pathsep.join(mods))
+    cmd = _kit_command()
     try:
-        p = subprocess.run(["7dtd-kit", "poi", "config"], capture_output=True, encoding="utf-8", env=env)
+        p = subprocess.run([*cmd, "poi", "config"], capture_output=True, encoding="utf-8", env=env)
     except OSError:
-        exit("Mods are set (SDTDKIT_MODS), and applying their config patches needs the 7dtd-kit command on PATH.")
+        exit(f"Mods are set (SDTDKIT_MODS), and applying their config patches needs {cmd[0]} to run.")
     if p.returncode != 0:
         exit(f"7dtd-kit poi config failed: {(p.stderr or p.stdout).strip()[-600:]}")
     return json.loads(p.stdout)["dir"]
