@@ -27,8 +27,7 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   so inside walls, floors and ceilings grew 6-7% and the lot shrank 8%. Bare concrete on outside walls: the median
   house or farm 1-5% (was 0-4%), shops and factories 10-12% (was 10-11%), downtown 17% (was 16%). Nine in ten POIs
   of a theme stay under 22-33% (was 24-31%). The `poi design` lines moved by up to 10 points at tier 0 (10 POIs)
-  and up to 6 at tiers 1-5. In `poi pack`, `apartments_*` (34% in common) and `cabin_*` (35%) are no longer
-  flagged as alike. The vanilla cache is measured again on first use (about 30 s).
+  and up to 6 at tiers 1-5. In `poi pack`, `apartments_*` (34% in common) is no longer flagged as alike. The vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.8 (2026-12-19)
 
