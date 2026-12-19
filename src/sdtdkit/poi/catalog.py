@@ -100,21 +100,9 @@ def by_paint(found: Counter) -> Counter:
 
 
 def paint_textures() -> dict:
-    """paint id -> the texture it shows (painting.xml TextureId), for the game the kit is pointed at."""
+    """paint id -> the texture it shows (painting.xml TextureId), with the current call's mods' paints."""
     from .scripts import gamedata
-    game = gamedata.GAME
-    if getattr(paint_textures, "game", None) != game:
-        import xml.etree.ElementTree as ET
-        out = {}
-        try:
-            for p in ET.parse(Path(game) / "Data/Config/painting.xml").getroot().iter("paint"):
-                tid = p.find("property[@name='TextureId']")
-                if tid is not None and str(tid.get("value", "")).isdigit():
-                    out[int(p.get("id"))] = int(tid.get("value"))
-        except (OSError, ET.ParseError):
-            pass
-        paint_textures.game, paint_textures.cache = game, out
-    return paint_textures.cache
+    return gamedata.current().paint_texture
 
 
 def bare_textures() -> frozenset:
@@ -488,14 +476,9 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
     import numpy as np
     _scripts_on_path()
     import shapes as shapes_mod
-    names = Names(_gamedata(cfg), geo)
-    paints = {}
-    try:
-        import xml.etree.ElementTree as ET
-        for p in ET.parse(_game(cfg) / "Data/Config/painting.xml").getroot().iter("paint"):
-            paints[int(p.get("id"))] = (p.get("name") or "").replace("txName_", "")
-    except Exception:
-        pass
+    gd = _gamedata(cfg)
+    names = Names(gd, geo)
+    paints = {pid: (p.get("name") or "").replace("txName_", "") for pid, p in gd.paints.items()}
     use = defaultdict(lambda: dict(n=0, pois=0, rot=Counter(), mats=Counter(), where=Counter(), eg=[],
                                    side=defaultdict(Counter), near=defaultdict(Counter)))
     pal = defaultdict(lambda: defaultdict(lambda: dict(cells=0, plain=0, mat=Counter(), shape=Counter(), paint=Counter())))

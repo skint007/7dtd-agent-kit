@@ -416,11 +416,7 @@ def main():
     game = GameData()
     tables = uv_tables()
     slices = None
-    paints = {}
-    for paint in ET.parse(f"{GAME}/Data/Config/painting.xml").getroot().iter("paint"):
-        for prop in paint.findall("property"):
-            if prop.get("name") == "TextureId":
-                paints[int(paint.get("id"))] = int(prop.get("value"))
+    paints = game.paint_texture
 
     props = {bid: game.props(n) if n != "air" else {} for bid, n in names.items()}
     kind = {}       # block id -> "new" / "entity" / "terrain" / None

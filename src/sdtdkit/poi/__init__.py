@@ -26,13 +26,27 @@ EDIT_PASSES = {
 
 
 def _env(cfg: Config) -> dict:
-    """Environment for a bundled script run as a subprocess: the game folder and the current call's mods."""
+    """Environment for a bundled script run as a subprocess: the game folder, the current call's mods, and the folder
+    with the config files those mods patch (SDTDKIT_CONFIG; the scripts' gamedata.config_dir reads it)."""
     from .analyze import _game, active_mods
+    from ..gamedata import mod_config
     env = dict(os.environ)
     env["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
     env["SDTDKIT_MODS"] = active_mods()
+    env.pop("SDTDKIT_CONFIG", None)
+    mods = [p for p in active_mods().split(os.pathsep) if p and os.path.isdir(p)]
+    if mods:
+        env["SDTDKIT_CONFIG"] = str(mod_config(cfg, _game(cfg), mods))
     env["POI_RENDER_CACHE"] = str(cfg.cache_dir / "render")
     return env
+
+
+def config(cfg: Config) -> dict:
+    """Where the POI scripts read blocks.xml, shapes.xml and painting.xml for the mods in SDTDKIT_MODS (`7dtd-kit poi
+    config`; a build script run on its own asks this)."""
+    env = _env(cfg)
+    return {"dir": env.get("SDTDKIT_CONFIG") or str(Path(env["SEVEN_DAYS_TO_DIE"]) / "Data/Config"),
+            "mods": [p for p in env["SDTDKIT_MODS"].split(os.pathsep) if p]}
 
 
 def edit(cfg: Config, operation: str, src: str, out: str, extra: list[str] | None = None) -> dict:
