@@ -172,8 +172,8 @@ def compare(cfg: Config, names: list[str]) -> dict:
     sharing_line = _pct(sharing, OVER_PCT)
 
     def name(key):
-        """A finish as the first POI that has it names it, with its own mods' paints."""
-        return next(p["finishes"][key] for p in pois if key in p["finishes"]) if key else None
+        """A shared finish as the first POI built in it names it, with its own mods' paints."""
+        return next(p["finishes"][key] for p in pois if p["look"].get(key, 0) >= SHARED) if key else None
 
     findings = []
     median = round(statistics.median(pairs), 3)

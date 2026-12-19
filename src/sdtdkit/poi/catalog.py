@@ -200,8 +200,13 @@ def _slots(g: dict | None) -> tuple:
 def _drawn(pr: dict, mod: tuple | None = None) -> tuple:
     """The model a Shape=New block or shape draws: (Model in lower case, ModelOffset as numbers, its mod's (bundle,
     prefab) or None for a vanilla model). As the renderer reads them (build_scene.shape_model, model_offset): paths
-    ignore case and the offset defaults to 1,0,1, so "@:Shapes/CUBE.fbx" at "1, 0, 1" is vanilla's cube."""
-    return (pr.get("Model") or "").lower(), tuple(float(c) for c in (pr.get("ModelOffset") or "1,0,1").split(",")), mod
+    ignore case and the offset defaults to 1,0,1, so "@:Shapes/CUBE.fbx" at "1, 0, 1" is vanilla's cube. An offset
+    that isn't three numbers counts as the default: one bad mod block must not stop the scan."""
+    try:
+        offset = tuple(float(c) for c in (pr.get("ModelOffset") or "1,0,1").split(","))
+    except ValueError:
+        offset = ()
+    return (pr.get("Model") or "").lower(), offset if len(offset) == 3 else (1.0, 0.0, 1.0), mod
 
 
 class Names:
