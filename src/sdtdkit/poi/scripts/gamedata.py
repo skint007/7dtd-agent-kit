@@ -19,8 +19,8 @@ def mod_dirs():
 
 def stamp(mods=None, game=None):
     """The game (or `game`) and the mods in use (or `mods`), with each config file (and each file a mod's blocks.xml
-    includes) and its mtime, size and inode: a GameData read before any of them changed, appeared, was renamed or
-    replaced (even keeping its mtime) is stale. Costs a stat per file once the includes are known."""
+    includes) and its mtime, ctime, size and inode: a GameData read before any of them changed, appeared, was renamed,
+    replaced (even keeping its mtime) or had its permissions changed is stale. Costs a stat per file once the includes are known."""
     game = game or GAME
     mods = mod_dirs() if mods is None else mods
     out = {}
@@ -30,7 +30,7 @@ def stamp(mods=None, game=None):
             st = os.stat(f)
         except OSError:
             return
-        key = (st.st_mtime_ns, st.st_size, st.st_ino)
+        key = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
         out[f] = key
         if depth is not None and depth < 8:          # the includes _patch_blocks follows, joined the same way
             for inc in _includes(f, key):
@@ -49,8 +49,8 @@ def stamp(mods=None, game=None):
 
 @functools.lru_cache(maxsize=1024)
 def _includes(path, key):
-    """The files `path` pulls in with <include filename=...>, as _patch_blocks finds them. `key` (its mtime, size
-    and inode) only keys the cache, so each version of a file is parsed once."""
+    """The files `path` pulls in with <include filename=...>, as _patch_blocks finds them. `key` (its mtime, ctime,
+    size and inode) only keys the cache, so each version of a file is parsed once."""
     try:
         root = ET.parse(path).getroot()
     except Exception:                    # unreadable here means GameData can't read it either; nothing to follow
