@@ -114,7 +114,8 @@ def _up_axis():
 
 def _upright():
     """[see-through axes (Names see_through), rotation] -> the world axes a screen is seen through along as placed
-    (bits: 1 x, 2 z); an axis the turn stands upright drops out. 45-degree turns (24 and up) are left out."""
+    (bits: 1 x, 2 z); an axis the turn stands upright drops out. A 45-degree turn (24 and up) stands a screen across
+    the cell's diagonal, so it is seen through both ways."""
     global _UPRIGHT
     if _UPRIGHT is None:
         import numpy as np
@@ -126,6 +127,7 @@ def _upright():
                     for r in range(24):
                         world = next(w for w in SIX if SIX[slots[r][w]] in faces)     # where that side ends up
                         table[bits, r] |= {"east": 1, "west": 1, "north": 2, "south": 2}.get(world, 0)
+            table[bits, 24:] = 3 if bits else 0
         _UPRIGHT = table                                  # whole, so a scan on another thread never sees it half built
     return _UPRIGHT
 

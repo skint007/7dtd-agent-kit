@@ -332,10 +332,10 @@ def test_outside_finish_reads_the_faces_players_see(kit, tmp_path):
     assert ["concreteShapes", 161] in [f[:2] for f in found["outside_finish"]]
     assert found["outside_bare_concrete_pct"] > 20          # the other walls are concrete painted 48, the south one grey
     # screens in front of the grey wall leave it in view, at a corner, on the diagonal or broken (#72); a plate hides it
-    for shape, hides in (("industrialFenceBottomBrokenLeft", False), ("railingCorner", False),
-                         ("railingDiagonal", False), ("plateDiagonalHalfLeft", True)):
-        grey.fill(1, 1, 0, 12, 4, 0, "steelShapes:" + shape)
-        bare = _detail(cfg, grey, tmp_path, shape)["outside_bare_concrete_pct"]
+    for shape, rot, hides in (("industrialFenceBottomBrokenLeft", 0, False), ("railingCorner", 0, False),
+                              ("railingDiagonal", 0, False), ("railing", 24, False), ("plateDiagonalHalfLeft", 0, True)):
+        grey.fill(1, 1, 0, 12, 4, 0, "steelShapes:" + shape, rot)
+        bare = _detail(cfg, grey, tmp_path, f"{shape}{rot}")["outside_bare_concrete_pct"]
         assert (bare < found["outside_bare_concrete_pct"]) == hides, (shape, bare)
         grey.clear(1, 1, 0, 12, 4, 0)
 
