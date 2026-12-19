@@ -494,7 +494,9 @@ class Scan:
         flat = self.struct & ((a["flat"][self.gid] >> _down_face()[self.rot]) & 1 > 0)
         level = self._ground_level()                      # 0: the prefab's bottom layer stands on the world's ground
         on_ground = _shift(terrain | self.struct, dy=-1, fill=level == 0)
-        lot_level = np.arange(self.sy)[None, :, None] <= (-1 if level is None else level + 1)
+        lot_level = np.zeros((1, self.sy, 1), bool)        # the world's ground level and a kerb above it
+        if level is not None:
+            lot_level[:, level:level + 2, :] = True
         lying = flat & on_ground & lot_level & (~_shift(space & ~open_air, dy=1) | _beside(open_air, fill=True))
         street = space & on_ground
         decals = lying & _beside(street | (space & _shift(street, dy=-1)))
@@ -524,16 +526,16 @@ class Scan:
             front = seen & ((line > 0) | _shift(open_air, dy=1))    # open air over it: a railing, not a window
             for d in (1, -1):
                 look = front & _shift(open_air | decals, dz=d * az, dx=d * ax, fill=True)   # open air past the screen
-                hit = (space & ~open_air & _shift(look, dz=d * az, dx=d * ax)
-                       & _shift(block, dz=-d * az, dx=-d * ax))
+                behind = (space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # a screen, then a block
+                          & _shift(block, dz=-d * az, dx=-d * ax))
                 wall = _shift(block, dz=d * az, dx=d * ax)          # the screen's own line, seen from behind it
-                window = hit & _shift(wall, dy=1) & _shift(space, dy=1)
+                window = behind & _shift(wall, dy=1) & _shift(space, dy=1)
                 while True:                                         # the whole height of that window
-                    grow = hit & (_shift(window, dy=1) | _shift(window, dy=-1)) & ~window
+                    grow = behind & (_shift(window, dy=1) | _shift(window, dy=-1)) & ~window
                     if not grow.any():
                         break
                     window |= grow
-                hit &= ~window
+                hit = behind & _shift(look, dz=d * az, dx=d * ax) & ~window
                 walk |= hit
                 against |= look & _shift(hit, dz=-d * az, dx=-d * ax)
         screens = against & (~covered | _beside(open_air | decals, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
@@ -576,15 +578,18 @@ class Scan:
             return np.broadcast_to(cols[:, None, :], s.shape)
         # the building: columns with a room in them and two cells round that for wall thickness and trim, or with
         # a roof over open air (an open shed, a carport, a canopy) and the cell round that its posts and walls
-        # stand in, and one more where the structure over the sheltered air reaches it (a wall two thick under the
+        # stand in, and the columns whose roofing joins the roof over the sheltered air (a wall two thick under the
         # shed's roof, not a wall out on the lot)
         rooms = round_it(in_air.any(axis=1), 2)
         sheltered = out_air & z["roofed"]
         over = _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1)      # sheltered air somewhere under it
-        joined = s & over
-        for _ in range(2):                  # any way, diagonals too: a two-thick wall's corner, an eave stepping down
-            joined |= s & np.any([_shift(joined, dz, dy, dx) for dz in (-1, 0, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1)
-                                  if dz or dy or dx], axis=0)
+        # the roofing: the top structure of each column; it joins the shelter's roof four cells on, across faces and
+        # steps of a cell (a two-thick wall's corner, an eave stepping down), never across a gap
+        roofing = s & ~_shift(np.logical_or.accumulate(s[:, ::-1, :], axis=1)[:, ::-1, :], dy=1)
+        joined = roofing & over
+        for _ in range(4):
+            joined |= roofing & np.any([_shift(joined, dz, dy, dx) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                                        for dy in (-1, 0, 1)], axis=0)
         footprint = rooms | round_it(sheltered.any(axis=1), 1) | round_it(joined.any(axis=1), 0)
         # away from the rooms, a slab with the sky above is a roof too (near them it is an eave: the top course)
         # when sheltered air is right under it, or further down with no outdoor air beside it (a second layer); a
