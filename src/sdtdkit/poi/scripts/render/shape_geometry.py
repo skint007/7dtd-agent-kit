@@ -24,6 +24,10 @@ destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
   edges    sides (S W N E) of the cell where a thin shape stands upright: a catwalk's rails, a railing, a pane
   ends     per cell face (same order as cover), which sixteenths of it the shape closes, as a 16-bit mask: what a
            neighbour meets there. A destroyed piece's tall end closes most of its face, its broken end little.
+  blocks   per axis (x, y, z), the share of the view through the cell along it that the shape's solid parts block
+           (an eighth of a cell across or more): how much of what stands behind it, or above it, it hides. A sloped
+           roof plate hides all of the sky (y 1); a railing, bars or chain-link hide next to nothing (0-0.1), a
+           diagonal plate half half the wall behind it.
 """
 import json
 import os
@@ -45,6 +49,27 @@ SLOTS = "TBNWSEM"
 RAYS = (np.arange(128) + 0.5) / 128                            # a 128 x 128 grid of sight lines per cell face
 GRID = np.stack([g.ravel() for g in np.meshgrid(RAYS, RAYS)], 1)
 HIDE = "FPACYOHT"                                              # BlockShapeNew's occlusion letters, as build_scene reads them
+SOLID = 16                                                     # sight lines across a solid part (an eighth of a cell)
+
+
+def sight(tri, axis):
+    """The sight lines of the cell grid (GRID over the two other axes) along an axis that can meet the triangles, in
+    batches: yields (rows, inside, depth), rows the lines' indices in GRID, inside[i, j] when line i passes through
+    triangle j and depth[i, j] how far along the axis it meets it there. Triangles seen edge-on are never met.
+    tri: (n, 3, 3)."""
+    u, v = [a for a in range(3) if a != axis]
+    (x0, y0), (x1, y1), (x2, y2) = (tri[:, i][:, [u, v]].T for i in range(3))
+    det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    det = np.where(np.abs(det) < 1e-12, np.nan, det)
+    flat = tri[:, :, [u, v]].reshape(-1, 2)                     # only sight lines that can meet something
+    rows = np.nonzero(((GRID >= flat.min(0) - 1e-9) & (GRID <= flat.max(0) + 1e-9)).all(1))[0]
+    for at in range(0, len(rows), 2048):                        # in batches: a mesh can have thousands of triangles
+        px, py = GRID[rows[at:at + 2048], :1], GRID[rows[at:at + 2048], 1:]
+        l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / det
+        l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / det
+        l2 = 1 - l0 - l1
+        yield (rows[at:at + 2048], (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9),
+               l0 * tri[:, 0, axis] + l1 * tri[:, 1, axis] + l2 * tri[:, 2, axis])
 
 
 def face_slots(tri, cross, slot):
@@ -58,21 +83,10 @@ def face_slots(tri, cross, slot):
         front = cross[:, axis] * sign > 1e-9                     # back faces are culled, as in game
         if not front.any():
             continue                                             # nothing faces that way: the face's own slot stands
-        u, v = [a for a in range(3) if a != axis]
-        t, ts = tri[front], slot[front]
-        (x0, y0), (x1, y1), (x2, y2) = (t[:, i][:, [u, v]].T for i in range(3))
-        det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
-        det = np.where(np.abs(det) < 1e-12, np.nan, det)
-        flat = t[:, :, [u, v]].reshape(-1, 2)                    # only sight lines that can meet something
-        pts = GRID[((GRID >= flat.min(0) - 1e-9) & (GRID <= flat.max(0) + 1e-9)).all(1)]
+        ts = slot[front]
         seen = np.zeros(7, np.int64)
-        for at in range(0, len(pts), 2048):                     # in batches: a mesh can have thousands of triangles
-            px, py = pts[at:at + 2048, :1], pts[at:at + 2048, 1:]
-            l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / det
-            l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / det
-            l2 = 1 - l0 - l1
-            inside = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
-            near = np.where(inside, (l0 * t[:, 0, axis] + l1 * t[:, 1, axis] + l2 * t[:, 2, axis]) * sign, -np.inf)
+        for _rows, inside, depth in sight(tri[front], axis):
+            near = np.where(inside, depth * sign, -np.inf)
             hit = np.isfinite(near.max(1))
             seen += np.bincount(ts[near[hit].argmax(1)], minlength=7)
         if not seen.any():
@@ -82,6 +96,27 @@ def face_slots(tri, cross, slot):
         pct = {k: round(100 * v / total) for k, v in sorted(pct.items(), key=lambda kv: -kv[1])}
         if list(pct) != [SLOTS[f]]:
             out[SLOTS[f]] = next(iter(pct)) if len(pct) == 1 else "".join(f"{k}{v}" for k, v in pct.items())
+    return out
+
+
+def blocks(tri):
+    """Per axis (x, y, z), the share of the view through the cell along it that solid parts of the mesh block:
+    parts an eighth of a cell across or more both ways, so bars, rails and wire count for nothing however many
+    there are. A diagonal railing meets 54% of the sight lines through it and hides nothing; a diagonal plate half
+    meets 50% and hides them. A sloped roof plate hides all of the sky."""
+    out = []
+    for axis in range(3):
+        hit = np.zeros(len(GRID), bool)
+        for rows, inside, _depth in sight(tri, axis):
+            hit[rows] = inside.any(1)
+        c = np.pad(hit.reshape(len(RAYS), len(RAYS)), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+        k = SOLID
+        full = c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k] == k * k     # k x k squares all hit, by corner
+        solid = np.zeros_like(full, shape=(len(RAYS), len(RAYS)))
+        for i in range(k):                                     # each such square, whole
+            for j in range(k):
+                solid[i:i + len(full), j:j + len(full)] |= full
+        out.append(round(float(solid.mean()), 2))
     return out
 
 
@@ -151,7 +186,7 @@ def measure(model, offset):
             "vol": round(vol, 3) if closed else None, "cen": [round(float(c), 3) for c in cen],
             "cover": cover, "slots": slots, "hide": hide,
             "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
-            "ends": ends}
+            "ends": ends, "blocks": blocks(tri)}
 
 
 def main():

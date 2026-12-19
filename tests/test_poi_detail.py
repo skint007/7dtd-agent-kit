@@ -230,6 +230,9 @@ def test_indoors_survives_a_doorway_but_not_an_open_front(kit, tmp_path):
     front = _box(Builder, paint)
     front.fill(2, 2, 1, 11, 4, 1, "air")                      # the whole south wall gone: a shed open to the weather
     assert indoors(front, "front") < room / 2
+    plates = _box(Builder, paint)
+    plates.fill(1, 5, 1, 12, 5, 10, "woodShapes:plateWedge60Tip")     # sloped roof plates, no ceiling slab (#74)
+    assert indoors(plates, "plates") == room
 
 
 def test_design_names_the_plain_parts(kit):
@@ -326,6 +329,13 @@ def test_outside_finish_reads_the_faces_players_see(kit, tmp_path):
     found = _detail(cfg, grey, tmp_path, "grey")
     assert ["concreteShapes", 161] in [f[:2] for f in found["outside_finish"]]
     assert found["outside_bare_concrete_pct"] > 20          # the other walls are concrete painted 48, the south one grey
+    # screens in front of the grey wall leave it in view, at a corner, on the diagonal or broken (#72); a plate hides it
+    for shape, hides in (("industrialFenceBottomBrokenLeft", False), ("railingCorner", False),
+                         ("railingDiagonal", False), ("plateDiagonalHalfLeft", True)):
+        grey.fill(1, 1, 0, 12, 4, 0, "steelShapes:" + shape)
+        bare = _detail(cfg, grey, tmp_path, shape)["outside_bare_concrete_pct"]
+        assert (bare < found["outside_bare_concrete_pct"]) == hides, (shape, bare)
+        grey.clear(1, 1, 0, 12, 4, 0)
 
 
 def test_design_names_a_bare_concrete_outside(kit):

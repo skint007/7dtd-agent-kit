@@ -26,10 +26,10 @@ from .analyze import PrefabError, _gamedata, find, xml_props
 SHARED = 0.10          # a finish counts as one a POI is built in when it covers this share of its walls
 SAMPLES = 1000         # random vanilla packs drawn for the baseline (ten past the 99th percentile)
 # Findings fire past the 99th percentile of the random vanilla packs and, for pack-looks-alike, over 35% in
-# common. Vanilla families built as a set share a look on purpose: house_old_* (14%) and farm_* (27%) are past their
-# p99 but under the floor. At these lines four of twelve vanilla families (by name prefix) are flagged as alike:
-# army_* (38%, rust black throughout), apartments_* (36%), cabin_* (36%) and warehouse_* (56%). The first scripted
-# pack (59%) is flagged on both.
+# common. Vanilla families built as a set share a look on purpose: house_old_* (14%) and farm_* (28%) are past their
+# p99 but under the floor. At these lines three of twelve vanilla families (by name prefix) are flagged as alike:
+# army_* (38%, rust black throughout), cabin_* (35%) and warehouse_* (52%); apartments_* (34%) is just under the
+# floor. The first scripted pack (59%) is flagged on both.
 OVER_PCT = 99
 ALIKE_FLOOR = 0.35
 
