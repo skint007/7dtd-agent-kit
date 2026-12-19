@@ -127,7 +127,8 @@ def compare(cfg: Config, names: list[str]) -> dict:
         # a theme with fewer vanilla POIs than the pack has of it (27 oldwest) is drawn from all of vanilla, so
         # every random pack is a whole one
         pools[t] = pool if len(pool) >= max(n, 3) else every
-    # Every vanilla POI drawn from gets an index (a POI has the same look in every theme), each pool becomes a list
+    # Every vanilla POI drawn from gets an index (catalog.build files one scheme per prefab under each of its
+    # themes, so a POI has the same look in every pool), each pool becomes a list
     # of indices, and every pair's overlap and every POI's shared finishes are worked out once. A random pack is then
     # a list of indices, looked up in those tables.
     import numpy as np
