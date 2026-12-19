@@ -746,6 +746,7 @@ def vanilla(cfg: Config, refresh: bool = False) -> dict:
     return data
 
 
+@vanilla_only()
 def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
     """Measure every shape's geometry from the installed game's meshes and write shapes.json (needs uv), then
     re-measure vanilla's usage."""

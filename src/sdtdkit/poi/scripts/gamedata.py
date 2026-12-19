@@ -76,9 +76,9 @@ class GameData:
         """The game's blocks, shapes and paints with `mods` (default: the mods in use) loaded, or as read from the
         config `folder` config_dir() gave."""
         folder = folder or config_dir(mods)
-        # A name defined twice keeps its last definition, as the game does ("found multiple times, overriding").
-        self.blocks = {b.get("name"): b for b in ET.parse(config_file("blocks.xml", folder)).getroot().iter("block")}
-        self.shapes = {s.get("name"): s for s in ET.parse(config_file("shapes.xml", folder)).getroot().iter("shape")}
+        self._pinned = {}           # id(element) -> the parent it extends, where that parent's name is defined again later
+        self.blocks = self._table(ET.parse(config_file("blocks.xml", folder)).getroot().iter("block"))
+        self.shapes = self._table(ET.parse(config_file("shapes.xml", folder)).getroot().iter("shape"))
         self.paints = {int(p.get("id")): p for p in ET.parse(config_file("painting.xml", folder)).getroot().iter("paint")}
         self.paint_texture = {}     # paint id -> the TextureId it shows
         for pid, p in self.paints.items():
@@ -91,15 +91,30 @@ class GameData:
         except (OSError, ValueError, KeyError):
             self.mod_paths = {}
 
+    def _table(self, elements):
+        """name -> element. A name defined twice keeps its last definition, as the game does ("found multiple times,
+        overriding"), but an element read in between keeps the parent it extended then: the game copies a parent's
+        properties into the child as it reads it."""
+        elements = list(elements)
+        names = [e.get("name") for e in elements]
+        twice = {n for n in names if names.count(n) > 1} if len(set(names)) < len(names) else set()
+        table = {}
+        for el in elements:
+            ext = next((p.get("value") for p in el.findall("property") if p.get("name") == "Extends"), None)
+            if ext in twice and ext in table:
+                self._pinned[id(el)] = table[ext]
+            table[el.get("name")] = el
+        return table
+
     def exists(self, name):
         if ":" in name:
             base, shape = name.split(":", 1)
             return base in self.blocks and shape in self.shapes
         return name in self.blocks
 
-    def _props(self, table, name, seen=None):
+    def _props(self, table, name, node=None):
         """Properties of a block or shape, parents first, honouring param1 exclusions on Extends."""
-        node = table.get(name)
+        node = table.get(name) if node is None else node
         if node is None:
             return {}
         props = {}
@@ -112,7 +127,8 @@ class GameData:
             elif p.get("name"):
                 own[p.get("name")] = p.get("value")
         if parent and parent != name:
-            props.update({k: v for k, v in self._props(table, parent).items() if k not in skip})
+            inherited = self._props(table, parent, self._pinned.get(id(node)))
+            props.update({k: v for k, v in inherited.items() if k not in skip})
         props.update(own)
         return props
 

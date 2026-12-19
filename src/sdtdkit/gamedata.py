@@ -81,14 +81,17 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
         pass
     read: dict[str, int | None] = {}
     names, versions = {}, {}
-    for m in mods:
+    for m in list(mods):
         info = Path(m) / "ModInfo.xml"
         read[str(info)] = xmlpatch.mtime(info)
         name, version = _mod_info(info)
+        if name in versions:                                         # the game refuses a second mod with one Name
+            mods.remove(m)
+            continue
         names[m] = name or Path(m).name
         if name:                                                     # the game only loads a mod with a Name
             versions[name] = version
-    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read))
+    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read) or _logged_version(cfg))
     _prune(out.parent)
     out.mkdir(parents=True, exist_ok=True)
     for rel in POI_FILES:
@@ -175,6 +178,15 @@ def _version_in(dll: str, mtime: int | None) -> tuple | None:
     if not m:
         return None
     return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]), int(m[4]))     # Version(ReleaseType, Major, Minor, Build)
+
+
+def _logged_version(cfg: Config) -> tuple | None:
+    """The build the newest client log or setup recorded ("V 3.5.0 (b16)" -> (1, 3, 50, 16)), for when ilspycmd
+    can't read the assembly."""
+    from .detect import version_from_logs
+    text = version_from_logs(cfg.paths.get("client_log_dir"))[0] or cfg.client.get("game_version") or ""
+    m = re.match(r"(V|Alpha)\s*(\d+)\.(\d+)\.(\d)\s*\(b(\d+)\)", text)
+    return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]) * 10 + int(m[4]), int(m[5])) if m else None
 
 
 def _write(path: Path, data: bytes) -> None:

@@ -420,7 +420,7 @@ class Conditions:
 
     mod_loaded and mod_version read `mods` (ModInfo Name -> Version tuple or None), game_version() calls `game`
     (the installed build as (release, major, minor, build), or None when unknown), version() and xpath() work as in
-    game, as do NCalc's if() and in(). The RUNTIME functions depend on a running game or server, so an expression
+    game, as do NCalc's if() and in(). A bare name is a parameter, so null (`xpath('...') != null`). The RUNTIME functions depend on a running game or server, so an expression
     that needs one gives None ("can't tell"), as do NCalc's maths built-ins, syntax the kit doesn't parse (ternaries,
     [params]) and comparisons between mismatched types. Errors the game itself throws on (an unknown function, wrong argument
     count, a non-boolean result) raise PatchThrow. Versions compare like System.Version: missing parts are -1."""
@@ -433,7 +433,12 @@ class Conditions:
             ast = _Parser(expr).parse()
         except ValueError:
             return None
-        v = self._eval(ast, tree)
+        try:
+            v = self._eval(ast, tree)
+        except PatchThrow:
+            raise
+        except Exception as e:                              # the game wraps any evaluation error the same way
+            raise PatchThrow(f"error evaluating conditional expression {expr}: {e}") from e
         if v is UNKNOWN:
             return None
         if not isinstance(v, bool):
@@ -571,6 +576,8 @@ class _Parser:
                 self.toks.append(("lit", word.lower() == "true"))
             elif word is not None and word.lower() in _KEYWORDS:
                 self.toks.append(("op", _KEYWORDS[word.lower()]))
+            elif word is not None and not text[m.end():].lstrip().startswith("("):
+                self.toks.append(("lit", None))             # a parameter: null (EvaluateOptions.AllowNullParameter)
             elif word is not None:
                 self.toks.append(("name", word))
             else:
