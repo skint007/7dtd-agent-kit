@@ -10,7 +10,12 @@ destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
   vol      share of the cell it fills (None when the mesh is not a closed solid: panes, fences, decals)
   cen      centre of mass (of the surface when vol is None)
   cover    how much of each cell face it covers, in the order top, bottom, north, west, south, east
-  split    cell faces drawn from more than one texture slot: where a baseboard, trim line or wainscot shows
+  slots    per cell face, the paint slots (T B N W S E, M the middle one) it is drawn from, each with its percent of
+           the area that faces that side, where that is not just the face's own slot: "B50N50" for cubeTrimHalfSplit's
+           north face (half its trim line), "M85E15" for a window's glass and frame, "N50E50" for wedge60TipCorner's
+           top (its two slopes), "N" for a pole drawn from its north slot all round. Slots under 5% are left out.
+  split    cell faces with a flat part on the face drawn from more than one slot (a baseboard, a trim line): read by
+           catalog.build to find a full cube's front, not written to shapes.json
   edges    sides (S W N E) of the cell where a thin shape stands upright: a catwalk's rails, a railing, a pane
   ends     per cell face (same order as cover), which sixteenths of it the shape closes, as a 16-bit mask: what a
            neighbour meets there. A destroyed piece's tall end closes most of its face, its broken end little.
@@ -28,6 +33,26 @@ from gamedata import GameData  # noqa: E402
 
 # cell faces in the paint order used everywhere else: top, bottom, north, west, south, east
 PLANES = ((1, 1.0), (1, 0.0), (2, 1.0), (0, 0.0), (2, 0.0), (0, 1.0))
+FACING = np.array([(0, 1, 0), (0, -1, 0), (0, 0, 1), (-1, 0, 0), (0, 0, -1), (1, 0, 0)], float)
+SLOTS = "TBNWSEM"
+
+
+def face_slots(cross, slot):
+    """Per cell face letter, the slots seen from that side as "B50N50" (one slot alone: just its letter), for faces
+    not drawn from their own slot alone. cross: the triangles' edge cross products; slot: each one's paint slot
+    (0-6). A triangle counts toward a side by its area facing it, so a slope counts from above and from its side."""
+    seen = np.clip(cross @ FACING.T, 0, None) / 2                # (n, 6) area facing each side
+    out = {}
+    for f in range(6):
+        area = {SLOTS[s]: float(seen[slot == s, f].sum()) for s in np.unique(slot).tolist()}
+        total = sum(area.values())
+        if total < 1e-3:
+            continue                                            # nothing faces that way: the face's own slot stands
+        kept = {k: v for k, v in area.items() if v / total >= 0.05}
+        pct = {k: round(100 * v / sum(kept.values())) for k, v in sorted(kept.items(), key=lambda kv: -kv[1])}
+        if list(pct) != [SLOTS[f]]:
+            out[SLOTS[f]] = next(iter(pct)) if len(pct) == 1 else "".join(f"{k}{v}" for k, v in pct.items())
+    return out
 
 
 def measure(model, offset):
@@ -84,11 +109,10 @@ def measure(model, offset):
         for letter, near in (("S", mid[:, 2] < 0.12), ("W", mid[:, 0] < 0.12), ("N", mid[:, 2] > 0.88), ("E", mid[:, 0] > 0.88)):
             if float(area[up & near].sum()) >= 0.15:
                 edges += letter
-    # A ridge can draw both slopes from side slots. Record the paint slots of upward-facing triangles.
-    roof = sorted({faces[i][0] for i in group[cross[:, 1] > 1e-5] if faces[i][0] < 6})
-    return {"roof_slots": roof, "lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
+    return {"lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
             "vol": round(vol, 3) if closed else None, "cen": [round(float(c), 3) for c in cen],
-            "cover": cover, "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
+            "cover": cover, "slots": face_slots(cross, np.array([faces[i][0] for i in group])),
+            "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
             "ends": ends}
 
 
@@ -113,8 +137,6 @@ def main():
         if seen[key] is None:
             continue
         entry = dict(seen[key])
-        if not name.startswith(("wedgeTip", "gable")) or entry["roof_slots"] in ([], [0]):
-            entry.pop("roof_slots")
         if pr.get("ShapeCategories"):
             entry["cat"] = pr["ShapeCategories"]
         result[name] = entry
