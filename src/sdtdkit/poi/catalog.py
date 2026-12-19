@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 15           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 17           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -60,17 +60,19 @@ SLEEPER = re.compile(r"(?i)sleeper|^cntQuest|^spawn")
 TRIM = re.compile(r"trim|sill|shutter|awning|gutter", re.I)
 WINDOW_TRIM = re.compile(r"window.*trim|sill|shutter|awning", re.I)
 SIX = ("top", "bottom", "north", "west", "south", "east")
+SLOT_LETTERS = "TBNWSEM"         # paint slots as shapes.json names them: the six faces' and the middle one (M, unpaintable)
 VEC = {"top": (0, 1, 0), "bottom": (0, -1, 0), "north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1, 0, 0)}
 
 
 # Paints that read as bare concrete, and unpainted concrete blocks. Measured on v3.5 vanilla outside walls (the
 # faces of the body and bottom course looking at outdoor air): the median house and farm shows 0-4%, the median shop
-# 11%, downtown 17%, and nine in ten POIs of a theme stay under 23-31% (downtown 41%). The first scripted pack ran
+# 10-11%, downtown 16%, and nine in ten POIs of a theme stay under 24-31% (downtown 41%). The first scripted pack ran
 # 27-96% (median 64%): concrete boxes.
 WALLS = ("wall_out", "wall_out_base")       # the outside walls a player walks past: the body and the bottom course
 MIN_WALL_FACES = 60                         # fewer outside wall faces than this: a kiosk or a ruin, not graded
 BARE_CONCRETE = frozenset((2, 6, 76, 91, 94, 98, 99, 151, 161, 162, 182))
 _SLOTS = None
+_UPRIGHT = None
 
 
 def _scripts_on_path():
@@ -91,8 +93,24 @@ def _face_slots() -> dict:
     return _SLOTS
 
 
+def _upright():
+    """[thin axis (Names see_through), rotation] -> the world axis a screen faces along as placed (1: x, 2: z), or 0
+    when it lies flat. 45-degree turns (24 and up) are left out."""
+    global _UPRIGHT
+    if _UPRIGHT is None:
+        import numpy as np
+        slots = _face_slots()
+        table = np.zeros((3, 32), np.int8)
+        for axis, faces in ((1, ("east", "west")), (2, ("north", "south"))):
+            for r in range(24):
+                world = next(w for w in SIX if SIX[slots[r][w]] in faces)     # where its thin side ends up
+                table[axis, r] = {"east": 1, "west": 1, "north": 2, "south": 2}.get(world, 0)
+        _UPRIGHT = table                                  # whole, so a scan on another thread never sees it half built
+    return _UPRIGHT
+
+
 def by_paint(found: Counter) -> Counter:
-    """finishes() keyed (material, paint) only."""
+    """finishes() keyed (material, paint) only. Counts are faces, in fractions where a face shows several slots."""
     out = Counter()
     for (m, p, _t), n in found.items():
         out[(m, p)] += n
@@ -128,6 +146,33 @@ def load_shapes(path: Path = SHAPES) -> dict:
 
 # --- names: what each block is, shared by every prefab read --------------------------------------------
 
+def _see_through(key: str, g: dict | None) -> int:
+    """A screen a player sees through, as the axis it is thin along at rotation 0 (1: x, 2: z; 0: not a screen): a
+    shape standing the full cell height and width, at most a third thick, that fills under a third of the face it
+    stands across (bars 8%, railings 10-18%, chain-link 16%, grates 30%). A ramp's side plate fills 38%, a picket
+    fence 42% and a board fence 56%, so they hide what is behind them. Trim and windows are part of the wall they
+    sit on, whatever their shape."""
+    if not g or g.get("vol") is None or TRIM.search(key) or (WINDOW.search(key) and not NOT_WINDOW.search(key)):
+        return 0
+    ex, ey, ez = (min(1.0, hi) - max(0.0, lo) for lo, hi in zip(g["lo"], g["hi"]))
+    thin = max(0.01, min(ex, ez))
+    if ey >= 0.75 and max(ex, ez) >= 0.75 and thin <= 0.35 and g["vol"] / thin < 0.35:
+        return 1 if ex <= ez else 2
+    return 0
+
+
+def _slots(g: dict | None) -> tuple:
+    """Per local cell face (SIX order), the paint slots it is drawn from as ((slot, share), ...), shares adding up
+    to 1: shapes.json slots ("B50N50", or "N" for one slot), or else the face's own slot."""
+    table = (g or {}).get("slots", {})
+    out = []
+    for letter in SLOT_LETTERS[:6]:
+        parts = [(SLOT_LETTERS.index(k), int(v or 100)) for k, v in re.findall(r"([TBNWSEM])(\d*)", table.get(letter, letter))]
+        total = sum(v for _k, v in parts)
+        out.append(tuple((k, v / total) for k, v in parts))
+    return tuple(out)
+
+
 class Names:
     """Per block name: structural or not, its shape, material, and the flags the readings need."""
 
@@ -136,8 +181,8 @@ class Names:
         self.np = np
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
-        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False, door=None,
-                          tex=(0,) * 6)]
+        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=False, window=False, trim=False,
+                          see_through=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
 
     def gid(self, name: str) -> int:
@@ -148,12 +193,15 @@ class Names:
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
         g = self.geo.get(key)
-        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False, door=None)
+        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=False, window=False, trim=False,
+                   see_through=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
-        tex = (tex + [tex[0]] * 6)[:6]                     # per paint slot, unpainted; missing slots take the first, as in game
+        tex = (tex + [tex[0]] * 7)[:7]                     # per paint slot, unpainted; missing slots take the first, as in game
         row["paintable"] = p.get("Mesh", "opaque") == "opaque"                             # glass ignores paint, as in game
         alt = str(p.get("ShapeAltTexture") or "").replace(" ", "").split(",")              # a shape's own face textures
-        row["tex"] = tuple(int(a) if i < len(alt) and alt[i].isdigit() else t for i, (t, a) in enumerate(zip(tex, alt + [""] * 6)))
+        row["tex"] = tuple(int(a) if i < len(alt) and alt[i].isdigit() else t for i, (t, a) in enumerate(zip(tex, alt + [""] * 7)))
+        row["slots"] = _slots(g if shape == "New" else None)
+        row["hide"] = {SLOT_LETTERS.index(k): v for k, v in re.findall(r"(.)(.)", (g or {}).get("hide", "") if shape == "New" else "")}
         if p.get("BlockTag") == "Door" and not name.startswith("cnt"):       # armoires are tagged Door too
             row["door"] = self.gd.multidim(name) or (1, 1, 1)
         if name.startswith("terr") or shape == "Terrain":
@@ -167,6 +215,7 @@ class Names:
             row["roofing"] = g is None or (vol is not None and vol >= 0.3) or max(g["cover"][0], g["cover"][1]) >= 0.9
             # Generic trim panels also run the full length of a wall, even under bare windows.
             row["trim"] = bool(WINDOW_TRIM.search(key)) and (vol is None or vol < 0.25)
+            row["see_through"] = _see_through(key, g)
         elif shape == "ModelEntity":
             row["kind"] = MODEL
         else:
@@ -180,7 +229,7 @@ class Names:
     def arrays(self) -> dict:
         if self._arrays is None:
             np = self.np
-            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "window", "trim")}
+            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "window", "trim", "see_through")}
         return self._arrays
 
 
@@ -256,16 +305,22 @@ class Scan:
     def zones(self) -> dict:
         """in_air / out_air: air (and props) indoors and outdoors. Indoors is under a roof and not reachable from
         the open by something three cells wide, so a doorway, a broken window or the strip under an eave doesn't
-        turn a room into the outdoors, while an open shed or a collapsed front does."""
+        turn a room into the outdoors, while an open shed or a collapsed front does.
+
+        Upright screens a player sees through (bars, railings, chain-link: Names see_through) standing against a wall
+        or a block and open to the sky or next to outdoor air are outdoor air too, so the wall behind them still faces
+        the outdoors. They take no part in finding the indoors, so they never open a room. open_air is the outdoor
+        air without them; solid is the structure less the outdoor screens; roofed is what stands under a roof (not
+        just terrain) somewhere above it."""
         if self._zones is not None:
             return self._zones
         np = self.np
         a = self.names.arrays()
         terrain = self.kind == TERRAIN
         space = ~self.struct & ~terrain
-        roofing = (a["roofing"][self.gid] & self.struct) | terrain
-        above = np.logical_or.accumulate(roofing[:, ::-1, :], axis=1)[:, ::-1, :]
-        covered = _shift(above, dy=1)
+        roof_s = a["roofing"][self.gid] & self.struct
+        roofed = _shift(np.logical_or.accumulate(roof_s[:, ::-1, :], axis=1)[:, ::-1, :], dy=1)
+        covered = roofed | _shift(np.logical_or.accumulate(terrain[:, ::-1, :], axis=1)[:, ::-1, :], dy=1)
         passage = space & ~self.door                      # a closed door is a wall to the outdoors, however wide
         wide = passage.copy()                             # space with space all round it (3 x 3, level)
         for dz in (-1, 0, 1):
@@ -287,16 +342,37 @@ class Scan:
                     fat |= _shift(reach, dz=dz, dx=dx)
         fat[[0, -1], :, :] = True                         # beyond the prefab's sides is the open too
         fat[:, :, [0, -1]] = True
-        out_air = space & (fat | ~covered)
-        self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, covered=covered, terrain=terrain)
+        open_air = space & (fat | ~covered)
+        thin = a["see_through"][self.gid]
+        facing = np.where(self.struct, _upright()[thin, self.rot], 0)     # screens standing upright as placed
+        # screens standing against something (bars round a cage are its walls), open to the sky or next to open
+        # air (past the edge too); one step, so a run of bars into a building doesn't carry the outdoors in with it
+        block = self.struct & (facing == 0)
+        against = (((facing == 1) & (_shift(block, dx=1) | _shift(block, dx=-1)))   # a block behind it, not beside
+                   | ((facing == 2) & (_shift(block, dz=1) | _shift(block, dz=-1))))
+        screens = against & (~covered | _beside(open_air, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
+        out_air = open_air | screens
+        self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, open_air=open_air,
+                           solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain)
         return self._zones
 
+    def _ground_level(self) -> int | None:
+        """The first layer above the world's ground round the prefab: minus YOffset (vanilla sets it to minus the
+        number of ground layers at the border). None when that is not a layer of the prefab (a positive YOffset
+        puts the ground below it)."""
+        try:
+            y = float(xml_props(self.base).get("YOffset", "0"))
+        except ValueError:
+            return None
+        level = -int(y) if y.is_integer() else None       # a fraction or inf names no layer
+        return level if level is not None and 0 <= level < self.sy else None
+
     def roles(self) -> dict:
-        """Role name -> mask of the structural cells in that part of the building."""
+        """Role name -> mask of the structural cells in that part of the building. Outdoor screens (zones solid)
+        are no part of the walls, roof or slabs, but a fence on the lot stays lot."""
         np = self.np
         z = self.zones()
-        s, in_air, out_air = self.struct, z["in_air"], z["out_air"]
-        up_s = _shift(s, dy=1)
+        s, in_air, out_air = z["solid"], z["in_air"], z["out_air"]
         ground = s | z["terrain"]
         in_floor = in_air & _shift(ground, dy=-1)          # indoor air standing on something
         in_ceil = in_air & _shift(s, dy=1)                 # indoor air with something overhead
@@ -306,67 +382,119 @@ class Scan:
         floor = s & _shift(in_air, dy=1) & ~wall_in
         ceiling = s & _shift(in_air, dy=-1) & ~wall_in
         roof = s & _shift(out_air, dy=1, fill=True) & _shift(np.logical_or.accumulate(in_air, axis=1), dy=-1)
-        # the building: columns with a room in them, and two cells round that for wall thickness and trim
-        footprint = in_air.any(axis=1)
-        for _ in range(2):
-            footprint = footprint | _shift2(footprint, 1, 0) | _shift2(footprint, -1, 0) | _shift2(footprint, 0, 1) | _shift2(footprint, 0, -1)
-        footprint = np.broadcast_to(footprint[:, None, :], s.shape)
+
+        def round_it(cols, n):
+            """[z, x] columns and n cells round them."""
+            for _ in range(n):
+                cols = cols | _shift2(cols, 1, 0) | _shift2(cols, -1, 0) | _shift2(cols, 0, 1) | _shift2(cols, 0, -1)
+            return np.broadcast_to(cols[:, None, :], s.shape)
+        # the building: columns with a room in them and two cells round that for wall thickness and trim, or with
+        # a roof over open air (an open shed, a carport, a canopy) and the cell round that its posts and walls
+        # stand in
+        rooms = round_it(in_air.any(axis=1), 2)
+        sheltered = out_air & z["roofed"]
+        footprint = rooms | round_it(sheltered.any(axis=1), 1)
+        # away from the rooms, a slab with the sky above is a roof too (near them it is an eave: the top course)
+        # when sheltered air is right under it, or further down with no outdoor air beside it (a second layer); a
+        # parapet standing on it has outdoor air beside it
+        roof |= s & ~rooms & _shift(out_air & ~z["covered"], dy=1, fill=True) & (_shift(sheltered, dy=-1) | (
+            _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1) & ~_beside(out_air, fill=True)))
         wall_out = s & _beside(out_air, fill=True) & ~roof & footprint      # past the prefab's edge is outdoors
+        # past the edge is outdoor ground at the world's ground level, so a wall built on the edge has a bottom course
+        edge = _beside(np.zeros_like(s), fill=True)
+        edge[:, np.arange(self.sy) != self._ground_level(), :] = False      # all False when there is no such layer
         r = {"floor": floor, "ceiling": ceiling, "roof": roof}
         r["wall_in_base"] = wall_in & _beside(in_floor)
         r["wall_in_top"] = wall_in & _beside(in_ceil) & ~r["wall_in_base"]
         r["wall_in"] = wall_in & ~r["wall_in_base"] & ~r["wall_in_top"]
-        r["wall_out_top"] = wall_out & ~up_s & ~_beside(up_s)       # nothing above it or above what it hangs on
-        r["wall_out_base"] = wall_out & _beside(out_ground) & ~r["wall_out_top"]
+        up = _shift(self.struct, dy=1)                               # a screen standing on a wall is above it
+        r["wall_out_top"] = wall_out & ~up & ~_beside(up)           # nothing above it or above what it hangs on
+        r["wall_out_base"] = wall_out & (_beside(out_ground) | edge) & ~r["wall_out_top"]
         r["wall_out"] = wall_out & ~r["wall_out_top"] & ~r["wall_out_base"]
-        r["lot"] = s & ~footprint & ~z["covered"]
+        r["lot"] = self.struct & ~footprint & ~z["covered"]
         return r
+
+    def faces(self, cells, side: str) -> Counter:
+        """(gid, paint slot, paint id) -> how many of these cells' faces on a world side show it. A face drawn from
+        several slots (a trim line, a window's frame and glass, a corner roof's two slopes: shapes.json slots) counts
+        each by its share, so the counts add up to the number of faces. A slot the game drops next to the neighbour
+        on its side (shapes.json hide: the edges between panels in a run) gives its share to the others. Slots
+        belong to the block's own faces, so which ones these are depends on its rotation (45-degree turns are left
+        out). The middle slot takes no paint (paint id 0)."""
+        np = self.np
+        found = Counter()
+        rows = self.names.rows
+        for r in np.unique(self.rot[cells]):
+            if r >= 24:
+                continue
+            sel = cells & (self.rot == r)
+            own = _face_slots()[int(r)]
+            face = own[side]                                    # the block's own face that looks that way
+            toward = {slot: world for world, slot in own.items()}    # where each of its slots looks
+            at, words, gids = np.nonzero(sel), self.textures[sel], self.gid[sel]
+            for g in np.unique(gids):
+                one = gids == g
+                row, w = rows[int(g)], words[one]
+                parts = row["slots"][face]
+                weight = np.array([[share] * len(w) for _slot, share in parts])
+                hide = [i for i, (slot, _s) in enumerate(parts) if slot != face and slot in row["hide"]]
+                if hide and len(parts) > 1:
+                    cell = tuple(c[one] for c in at)
+                    for i in hide:
+                        slot = parts[i][0]
+                        weight[i] *= ~self._hidden(row["hide"][slot], int(g), int(r), cell, toward[slot])
+                    total = weight.sum(0)
+                    base = np.array([[share] for _slot, share in parts])
+                    weight = np.where(total > 0, weight / np.where(total > 0, total, 1), base)   # all hidden: as drawn
+                for (slot, _share), wt in zip(parts, weight):
+                    paint = (w >> (8 * slot)) & 0xFF if slot < 6 else np.zeros(len(w), np.int64)
+                    v, inv = np.unique(paint, return_inverse=True)
+                    for p, k in zip(v, np.bincount(inv.ravel(), weights=wt)):
+                        if k:
+                            found[(int(g), slot, int(p))] += float(k)
+        return found
+
+    def _hidden(self, letter: str, g: int, r: int, cell: tuple, side: str):
+        """Per cell (z, y, x arrays) of block g at turn r: whether the game drops its slot mesh with this occlusion
+        letter next to the neighbour on a world side, as build_scene.hidden does. Rules that match the neighbour's own
+        letter are read from the block alone: A (two faces that both carry it, a field of farm plots) as the same
+        block, P and C as a full block or terrain. Past the prefab's edge and the other cells of a multi-block hide nothing."""
+        np = self.np
+        dx, dy, dz = VEC[side]
+        z, y, x = cell[0] + dz, cell[1] + dy, cell[2] + dx
+        inside = (z >= 0) & (z < self.sz) & (y >= 0) & (y < self.sy) & (x >= 0) & (x < self.sx)
+        ng, nr = np.zeros(len(z), np.int64), np.zeros(len(z), np.int64)
+        ng[inside], nr[inside] = self.gid[z[inside], y[inside], x[inside]], self.rot[z[inside], y[inside], x[inside]]
+        kind = self.names.arrays()["kind"][ng]
+        full = (kind == FULL) | (kind == TERRAIN)                  # build_scene's is_solid: terrain closes a face too
+        same = (ng == g) & (nr == r)
+        return {"Y": ng != 0, "O": ng == g, "A": ng == g, "H": same, "F": full, "C": full, "P": full | same}.get(letter, np.zeros(len(z), bool))
 
     def finishes(self, parts=WALLS, roles: dict | None = None) -> Counter:
         """(material, paint id, texture shown) -> how many faces of these parts of the building show it to the
         outdoors: the faces of the walls that look at outdoor air (past the prefab's edge counts), or the top faces
-        of the roof (an upright ridge piece's slopes from the slots it draws them from). Paint 0 is the block's own
-        texture. This is what a player walking round the building sees."""
-        np = self.np
+        of the roof. Paint 0 is the block's own texture. A face drawn from several paint slots counts each by its
+        share (faces()), so counts are fractional and still add up to the faces. This is what a player walking round
+        the building sees."""
         roles = roles or self.roles()
         out_air = self.zones()["out_air"]
-        slots = _face_slots()
         rows = self.names.rows
-        geo = self.names.geo
         painted = paint_textures()
         found = Counter()
 
-        def add(sel, slot_of):
-            """slot_of: gid -> the paint slot to read for these cells."""
-            words, gids = self.textures[sel], self.gid[sel]
-            for g in np.unique(gids):
-                one = gids == g
-                slot = slot_of(int(g))
-                paint = (words[one] >> (8 * slot)) & 0xFF
-                v, n = np.unique(paint, return_counts=True)
-                row = rows[int(g)]
-                for p, k in zip(v, n):
-                    p = int(p) if row.get("paintable", True) else 0
-                    # a paint id painting.xml doesn't have draws the block's own texture, as in game
-                    found[(row["base"], p, painted.get(p) or row["tex"][slot])] += int(k)
+        def add(cells, side):
+            for (g, slot, p), n in self.faces(cells, side).items():
+                row = rows[g]
+                p = p if row.get("paintable", True) else 0
+                # a paint id painting.xml doesn't have draws the block's own texture, as in game
+                found[(row["base"], p, painted.get(p) or row["tex"][slot])] += n
         for part in ((parts,) if isinstance(parts, str) else parts):
             mask = roles[part]
             if part == "roof":
-                for r in np.unique(self.rot[mask]):
-                    if r >= 24:
-                        continue
-                    sel = mask & (self.rot == r)
-                    for g in np.unique(self.gid[sel]):
-                        faces = geo.get(rows[int(g)]["key"], {}).get("roof_slots") if r < 4 else None
-                        one = sel & (self.gid == g)
-                        for slot in (faces or [slots[int(r)]["top"]]):
-                            add(one, lambda _g, slot=slot: slot)
+                add(mask, "top")
                 continue
             for side, (dz, dx) in (("south", (-1, 0)), ("west", (0, -1)), ("north", (1, 0)), ("east", (0, 1))):
-                cells = mask & _shift(out_air, dz=dz, dx=dx, fill=True)
-                for r in np.unique(self.rot[cells]):
-                    if r < 24:
-                        add(cells & (self.rot == r), lambda _g, slot=slots[int(r)][side]: slot)
+                add(mask & _shift(out_air, dz=dz, dx=dx, fill=True), side)
         return found
 
     def detail(self) -> dict:
@@ -383,7 +511,7 @@ class Scan:
         roles = self.roles()
         found = self.finishes(WALLS, roles)
         fin = by_paint(found)
-        faces = sum(fin.values())
+        faces = round(sum(fin.values()), 6)                # shares add up to whole faces, less float error
         if faces >= MIN_WALL_FACES:
             out["outside_bare_concrete_pct"] = bare_share(found)
             out["outside_finish"] = [[m, p, round(100 * v / faces, 1)] for (m, p), v in fin.most_common(4)]
@@ -399,7 +527,7 @@ class Scan:
                 for dx in (-1, 0, 1):
                     if dz or dy or dx:
                         near_trim |= _shift(trim, dz=dz, dy=dy, dx=dx)
-        outdoors = _beside(self.zones()["out_air"], fill=True)
+        outdoors = _beside(self.zones()["open_air"], fill=True)          # screens don't bring windows nearer
         window = a["window"][self.gid] & (outdoors | _beside(outdoors))
         out["windows"] = int(window.sum())
         if out["windows"] >= 4:
@@ -490,7 +618,6 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
     themed = Counter()
     bases = _vanilla(cfg)
     offsets = {r: {s: tuple(int(c) for c in shapes_mod.ROT[r] @ np.array(VEC[s])) for s in SIX} for r in range(24)}
-    slots = _face_slots()
     schemes = defaultdict(list)
     for i, base in enumerate(bases):
         if progress and i % 100 == 0:
@@ -518,26 +645,11 @@ def survey(cfg: Config, geo: dict, progress=None) -> dict:
             pc = Counter()
 
             def count(cells, side):
-                """Paint on the face each of these cells turns to a world side. Slots belong to the block's own
-                faces, so which slot that is depends on its rotation (45-degree turns are left out)."""
-                for r in np.unique(sc.rot[cells]):
-                    if r < 24:
-                        v, n = np.unique((sc.textures[cells & (sc.rot == r)] >> (8 * slots[int(r)][side])) & 0xFF, return_counts=True)
-                        pc.update({int(a): int(b) for a, b in zip(v, n) if a})
-            if role == "roof":
-                # Upright ridges can have several slope paints and no visible top slot.
-                ridges = {int(i): geo[rows[int(i)]["key"]]["roof_slots"] for i in g
-                          if geo.get(rows[int(i)]["key"], {}).get("roof_slots")}
-                top = mask.copy()
-                for gid, faces in ridges.items():
-                    ridge = mask & (sc.gid == gid) & (sc.rot < 4)
-                    top[ridge] = False
-                    words = sc.textures[ridge]
-                    for face in faces:
-                        v, n = np.unique((words >> (8 * face)) & 0xFF, return_counts=True)
-                        pc.update({int(a): int(b) for a, b in zip(v, n) if a})
-                count(top, "top")
-            elif role in ("floor", "lot"):
+                """Paint on the face each of these cells turns to a world side, every slot it shows by its share."""
+                for (_g, _slot, p), n in sc.faces(cells, side).items():
+                    if p:
+                        pc[p] += n
+            if role in ("roof", "floor", "lot"):
                 count(mask, "top")
             elif role == "ceiling":
                 count(mask, "bottom")
@@ -623,7 +735,7 @@ def _scheme(sc: Scan, roles: dict, name: str, min_faces: int = MIN_WALL_FACES) -
     walls' look: the share of their faces showing each texture, every texture counted."""
     found = sc.finishes(WALLS, roles)
     walls = by_paint(found)
-    faces = sum(walls.values())
+    faces = round(sum(walls.values()), 6)                 # shares add up to whole faces, less float error
     if faces < min_faces:                                 # a tower, a ruin or a lot with no building to speak of
         return None
     shown, bare = Counter(), bare_textures()
@@ -762,7 +874,8 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
         front = _front(g, sides)
         if front:
             g["front"] = front
-        for k in ("split", "edges"):
+        g.pop("split", None)                                # measure-time only: read by _front above
+        for k in ("slots", "hide", "edges"):
             if not g.get(k):
                 g.pop(k, None)
         if g["ends"] == ([0xFFFF] * 6 if min(g["cover"]) == 1 else [0] * 6):
@@ -774,11 +887,15 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
         shapes[name] = g
     about = ("Every block shape at rotation 0, from the game's meshes: lo/hi bounding box in the unit cell (x east, y "
              "up, z north), vol share of the cell filled (null: open mesh), cen centre of mass, cover share of each cell "
-             "face covered (top, bottom, north, west, south, east), split faces drawn from two texture slots, cat the "
-             "game's shape categories, roof_slots the local paint slots on upright ridge slopes, edges the sides "
-             "(S W N E) where a thin shape stands upright (a catwalk's rails), front "
-             "the side it faces, ends the sixteenths of each cell face it closes (16-bit masks in cover order; left out "
-             "for full cubes and shapes that touch no face), n placements in vanilla POIs and pois using it. "
+             "face covered (top, bottom, north, west, south, east), slots per cell face the paint slots it is drawn from "
+             "(T B N W S E, M the unpaintable middle one) with each one's percent of what shows looking straight at it "
+             "(B50N50; one letter: that slot alone), for faces not drawn from their own slot alone (a trim line, a window's "
+             "frame and glass, a roof slope), hide for those slots the game's rule for dropping one next to a neighbour "
+             "(EO: slot E, rule O; Y next to anything, O and A the same block, H the same block and turn, F P C a full block or terrain), "
+             "cat the game's shape categories, edges the sides (S W N E) where a thin "
+             "shape stands upright (a catwalk's rails), front the side it faces, ends the sixteenths of each cell "
+             "face it closes (16-bit masks in cover order; left out for full cubes and shapes that touch no face), n "
+             "placements in vanilla POIs and pois using it. "
              "Measured by sdtdkit.poi.catalog; rebuild: 7dtd-kit poi shapes --rebuild")
     body = ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'))}" for k, v in shapes.items())
     head = json.dumps({"about": about, "game": _game(cfg).name, "prefabs": s["prefabs"]}, separators=(",", ":"))[:-1]

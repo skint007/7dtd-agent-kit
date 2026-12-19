@@ -9,7 +9,7 @@ the pack against random packs of vanilla POIs of the same size and themes:
   - how many of the pack's POIs share one finish on a tenth or more of their walls
 
 Every bare-concrete texture counts as one look: walls in paint 2, 76 and 162 read as the same grey from the street.
-Measured on v3.5: random packs of vanilla POIs have a median of 12-35% of their walls in common pair by pair,
+Measured on v3.5: random packs of vanilla POIs have a median of 8-35% of their walls in common pair by pair,
 depending on size and themes. The first scripted pack of 15 had 59% (random vanilla packs of its size and themes:
 20%, 99 in 100 under 29%), and all 15 had bare concrete on a tenth or more of their walls.
 """
@@ -26,9 +26,10 @@ from .analyze import PrefabError, _gamedata, find, xml_props
 SHARED = 0.10          # a finish counts as one a POI is built in when it covers this share of its walls
 SAMPLES = 1000         # random vanilla packs drawn for the baseline (ten past the 99th percentile)
 # Findings fire past the 99th percentile of the random vanilla packs and, for pack-looks-alike, over 35% in
-# common. Vanilla families built as a set share a look on purpose: house_old_* (23%), apartments_* (31%) and
-# farm_* (33%) are past their p99 but under the floor. At these lines army_* (41%, rust black throughout) is the
-# one vanilla family of nine flagged; the first scripted pack (59%) is flagged on both.
+# common. Vanilla families built as a set share a look on purpose: house_old_* (14%) and farm_* (27%) are past their
+# p99 but under the floor. At these lines four of twelve vanilla families (by name prefix) are flagged as alike:
+# army_* (38%, rust black throughout), apartments_* (36%), cabin_* (36%) and warehouse_* (56%). The first scripted
+# pack (59%) is flagged on both.
 OVER_PCT = 99
 ALIKE_FLOOR = 0.35
 
