@@ -9,6 +9,13 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.6 (2026-12-19)
+
+- Fixed: `poi render` draws a mod block with `Shape="New"` and its own model (#46). Before, it looked such models up
+  only in the game's shapes bundle, so a mod railing with `Model="#@modfolder:Resources/X.unity3d?Railing"` was
+  left out of the picture though the game loads it. It now reads the model from the mod's bundle, with the same
+  face meshes, rotation and hidden faces as the game's own shapes.
+
 ## 0.14.5 (2026-12-19)
 
 - Fixed: the POI tools now see a mod's config the way the game does (#61). Before, they added the blocks a mod

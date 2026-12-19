@@ -8,7 +8,8 @@ turns that into a picture. --ymax drops every layer above N, to look inside.
 
 What it follows from the game (Assembly-CSharp v3.4):
   BlockShapeNew        shape models are <Model>.fbx with a LOD0 child holding one mesh per face letter
-                       (T B N W S E M); a vertex ends up at rot * (v - 0.5) + cell + 0.5
+                       (T B N W S E M); a vertex ends up at rot * (v - 0.5) + cell + 0.5. A mod's own model
+                       ("#@modfolder:Resources/X.unity3d?Prefab") has the same layout and comes from its bundle
   BlockShapeModelEntity  prefab models sit at cell + (0.5, 0, 0.5) + rot * offset
   TextureAtlasBlocks   texture id -> slice of the ta_opaque texture array, tiled over blockw x blockh cells
   BlockShapeNew.isRenderFace  a face's letter (F P A C Y O H) says which neighbours hide it: the end caps of crown
@@ -190,13 +191,17 @@ def read_mesh(mesh):
 _shapes = {}
 
 
-def shape_model(model, offset=(1.0, 0.0, 1.0)):
+def shape_model(model, offset=(1.0, 0.0, 1.0), mod=None):
     """-> (solid cube?, [(face index, occlusion letters, verts, uvs, triangles)])
-    offset is the block's ModelOffset; the models are authored one cell west and south of the origin."""
-    if (model, offset) in _shapes:
-        return _shapes[model, offset]
-    key = "assets/assetbundles/" + model[2:].lower()
-    objs = bundle("shapes_assets_all.bundle").get(key)
+    offset is the block's ModelOffset; the models are authored one cell west and south of the origin.
+    mod: (bundle file, prefab name) from GameData.mod_model for a "#@modfolder:" model; the game loads those from
+    the mod's bundle and "@:Shapes/X.fbx" from the shapes bundle (DataLoader.ParseDataPathIdentifier)."""
+    if (model, offset, mod) in _shapes:   # one Model string names a different bundle in each mod
+        return _shapes[model, offset, mod]
+    if mod:
+        objs = mod_bundle(mod[0]).get(mod[1].lower()) if os.path.isfile(mod[0]) else None
+    else:
+        objs = bundle("shapes_assets_all.bundle").get("assets/assetbundles/" + model[2:].lower())
     result = (False, [])
     if objs:
         root = root_transform(objs)
@@ -223,7 +228,7 @@ def shape_model(model, offset=(1.0, 0.0, 1.0)):
         result = (solid, faces)
     else:
         print("  no model for", model)
-    _shapes[model, offset] = result
+    _shapes[model, offset, mod] = result
     return result
 
 
@@ -420,6 +425,7 @@ def main():
 
     props = {bid: game.props(n) if n != "air" else {} for bid, n in names.items()}
     kind = {}       # block id -> "new" / "entity" / "terrain" / None
+    mods = {}       # "new" block id -> its mod's (bundle, prefab), or None for a vanilla shape
     solid = {}
     for bid, pr in props.items():
         shape = pr.get("Shape", "")
@@ -427,6 +433,7 @@ def main():
             kind[bid] = None
         elif shape == "New" and pr.get("Model"):
             kind[bid] = "new"
+            mods[bid] = game.mod_model(names[bid])
         elif shape == "ModelEntity" and pr.get("Model"):
             kind[bid] = "entity"
         elif shape == "Terrain":
@@ -438,9 +445,13 @@ def main():
 
     types = p.types
     top = p.sy if ymax is None else min(p.sy, ymax + 1)
+
+    def shape_of(bid):
+        return shape_model(props[bid]["Model"], model_offset(props[bid]), mods[bid])
+
     for bid in set(types[:, :top, :].reshape(-1).tolist()):
         if kind[bid] == "new":
-            solid[bid] = shape_model(props[bid]["Model"])[0] and props[bid].get("Mesh", "opaque") == "opaque"
+            solid[bid] = shape_of(bid)[0] and props[bid].get("Mesh", "opaque") == "opaque"
 
     def is_solid(x, y, z):
         return 0 <= x < p.sx and 0 <= y < top and 0 <= z < p.sz and solid[int(types[z, y, x])]
@@ -449,7 +460,7 @@ def main():
 
     def face_info(nb, face):
         if nb not in face_kind:
-            faces = shape_model(props[nb]["Model"], model_offset(props[nb]))[1] if kind[nb] == "new" else []
+            faces = shape_of(nb)[1] if kind[nb] == "new" else []
             face_kind[nb] = {f: next((c for c in reversed(occ) if c in "FPACYOHT"), "") for f, occ, *_ in faces if f < 6}
         return face_kind[nb].get(face, "")
 
@@ -506,7 +517,7 @@ def main():
                 scene.add(("flat",) + colour + (1.0,), w[tris].reshape(-1, 3), np.zeros((len(tris) * 3, 2)))
             drawn += 1
         elif k == "new":
-            _, faces = shape_model(pr["Model"], model_offset(pr))
+            _, faces = shape_of(bid)
             mesh_name = pr.get("Mesh", "opaque")
             tex_ids = [int(t) for t in pr.get("Texture", "0").split(",") if t.strip()]
             if "ShapeAltTexture" in pr and len(tex_ids) == 1:
