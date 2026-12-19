@@ -488,14 +488,15 @@ class Scan:
         fat[:, :, [0, -1]] = True
         open_air = space & (fat | ~covered)
         # shapes lying flat on the ground outdoors: on something with nothing but structure and terrain under it,
-        # with no indoor air over it, and beside air standing on such ground (or the world's ground past the
-        # prefab's edge) or joined to one that is through others: paving, a slab on the ground; not a wall top, a
-        # roof deck or a room's floor
+        # with no indoor air over it unless open air is beside it, and beside air standing on such ground at most a
+        # block lower (a kerb), or the world's ground past the prefab's edge, or joined to one that is through
+        # others: paving, a slab on the ground; not a wall top, a roof deck or a room's floor
         flat = self.struct & ((a["flat"][self.gid] >> _down_face()[self.rot]) & 1 > 0)
         level = self._ground_level()                      # 0: the prefab's bottom layer stands on the world's ground
         on_ground = _shift((terrain | self.struct) & ~np.logical_or.accumulate(space, axis=1), dy=-1, fill=level == 0)
-        lying = flat & on_ground & ~_shift(space & ~open_air, dy=1)
-        decals = lying & _beside(space & on_ground)
+        lying = flat & on_ground & (~_shift(space & ~open_air, dy=1) | _beside(open_air, fill=True))
+        street = space & on_ground
+        decals = lying & _beside(street | (space & _shift(street, dy=-1)))
         if level is not None:
             decals[:, level, :] |= lying[:, level, :] & _beside(np.zeros_like(space), fill=True)[:, level, :]
         while True:
@@ -521,7 +522,7 @@ class Scan:
                        for k in range(-4, 5))
             front = seen & (line > 0)
             for d in (1, -1):
-                look = front & _shift(open_air, dz=d * az, dx=d * ax, fill=True)        # open air past the screen
+                look = front & _shift(open_air | decals, dz=d * az, dx=d * ax, fill=True)   # open air past the screen
                 hit = (space & ~open_air & _shift(look, dz=d * az, dx=d * ax)
                        & _shift(block, dz=-d * az, dx=-d * ax))
                 wall = _shift(block, dz=d * az, dx=d * ax)          # the screen's own line, seen from behind it
@@ -534,10 +535,11 @@ class Scan:
                 hit &= ~window
                 walk |= hit
                 against |= look & _shift(hit, dz=-d * az, dx=-d * ax)
-        screens = against & (~covered | _beside(open_air, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
+        screens = against & (~covered | _beside(open_air | decals, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
         out_air = open_air | screens | decals | walk
         self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, open_air=open_air,
-                           solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain, decals=decals)
+                           solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain, decals=decals,
+                           flat=flat)
         return self._zones
 
     def _ground_level(self) -> int | None:
@@ -603,10 +605,11 @@ class Scan:
         stands_on = _shift(np.maximum.accumulate(np.where(slab, ys, -1), axis=1), dy=-1, fill=-1)   # slab below
         stands_on = np.where(stands_on < 0, ys - 1, stands_on)          # over a post or pier: what is right under it
         deck = np.where(sky & over, under, -2)                                       # sky over a roof: the roof's level
-        stand = layer & np.any([_shift(deck, dz=dz, dx=dx, fill=-2) >= stands_on
-                                for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1))], axis=0)
+        upright = layer & ~z["flat"]                     # a plate lying flat over the roof is its cover, never a parapet
+        stand = upright & np.any([_shift(deck, dz=dz, dx=dx, fill=-2) >= stands_on
+                                  for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1))], axis=0)
         while True:
-            grow = layer & _beside(stand) & ~stand
+            grow = upright & _beside(stand) & ~stand
             if not grow.any():
                 break
             stand |= grow
