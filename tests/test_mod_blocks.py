@@ -99,7 +99,7 @@ def test_mod_blocks_review_round_one(mod, tmp_path):
     (folder / "Config" / "more.xml").write_text('<configs><append xpath="/blocks"><block name="testPropMore">'
                                                 '<property name="Model" value="#@modfolder:/Resources/More.unity3d?'
                                                 'assets/more/testMore.prefab"/></block></append></configs>')
-    addon = tmp_path / "addon"
+    addon = tmp_path / "test-mod-addon"         # loads after test-mod (folder order): its block extends one there
     (addon / "Config").mkdir(parents=True)
     (addon / "Config" / "blocks.xml").write_text('<configs><append xpath="/blocks"><block name="testPropChild">'
                                                  '<property name="Extends" value="testPropSlot"/></block></append></configs>')
@@ -149,10 +149,14 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
     <else><append xpath="/blocks"><block name="testCabinet"><property name="Model" value="SD"/></block></append></else>
   </conditional>
   <insertAfter xpath="/blocks/block[@name='noSuchBlock']"><block name="testOrphan"/></insertAfter>
-  <append xpath="/blocks"><block name="testTrimShapes" shapes="trim"/></append>
+  <append xpath="/blocks"><block name="testTrimShapes" shapes="trim"/><block name="testWideShapes" shapes="testWide"/></append>
+  <insertBefore xpath="/blocks/block[1]"><block name="testWideBase"><property name="MultiBlockDim" value="2,1,1"/></block>
+  </insertBefore>
 </configs>""")
     (folder / "Config" / "shapes.xml").write_text("""<configs>
   <setattribute xpath="/shapes/shape[@name='cubeQuarterCornerInsideTrim']" name="tag">Trim</setattribute>
+  <append xpath="/shapes"><shape name="testWideCube" tag="testWide"><property name="Extends" value="testWideBase"/></shape>
+  </append>
 </configs>""")
     (folder / "Config" / "painting.xml").write_text('<configs><append xpath="/paints"><paint id="250" name="x">'
                                                      '<property name="TextureId" value="7"/></paint></append></configs>')
@@ -168,6 +172,8 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
     assert g.exists("testTrimShapes:cubeQuarterCornerInsideTrim") and g.exists("testTrimShapes:VariantHelper")
     assert not g.exists("testTrimShapes:cube") and not g.exists("testTrimShapes")
     assert not g.exists("bulletproofShapes:cube") and g.exists("concreteShapes:cube")
+    # a shape's Extends names a block the variant is built from: a wrong size lets Builder overlap the other half (#84)
+    assert g.multidim("testWideShapes:testWideCube") == g.multidim("testWideShapes:VariantHelper") == (2, 1, 1)
     assert GameData(mods=[str(folder), str(addon)]).props("testCabinet")["Model"] == "HD"   # game_loaded(): can't tell
 
 

@@ -34,6 +34,16 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   POIs use 49 shapes or more (was 19). In `poi pack`, `cabin_*` (35% in common) is no longer flagged as alike. The
   vanilla cache is measured again on first use (about 30 s).
 
+- Fixed: the POI tools build a mod's shape variants the way the game does (#84). A variant starts from the block
+  its family's `Extends` names, or else the block its shape's `Extends` names, then takes the family's properties
+  and then the shape's. Before, a mod shape extending a two-wide block read as one cell wide, so `Builder.put`
+  reserved no room for its other half and could export a prefab where it overwrites a neighbour. The tools also
+  keep every definition of a repeated name now, as the game does. A family a mod defines twice has the variants of
+  both, and a plain block keeps its name when a family by that name follows. Where two definitions make the same
+  name, the later one wins. When a mod's `Extends` names a block that isn't defined yet, the game stops reading
+  blocks.xml there, and the tools now treat every block after that point as missing too. Vanilla blocks read
+  exactly as before.
+
 ## 0.14.11 (2026-12-19)
 
 - Fixed: `poi design` and `poi pack` read a mod's shapes by the model the mod gives them (#77). A mod that points
