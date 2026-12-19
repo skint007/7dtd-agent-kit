@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.12 (2026-12-19)
+## 0.14.13 (2026-12-19)
 
 - Fixed: road paint and other flat pieces on the ground beside a building no longer count as its outside wall (#75).
   A carport with brick walls and `roadPaintDash` stripes beside them read 12.8% bare concrete and now reads 0%.
@@ -17,8 +17,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   wall behind them. Plate floors indoors and coping on a wall stay as they were.
 - Fixed: an open shed with walls two thick reads its outer layer as the outside wall (#71). A 12x12 shed with concrete
   outside and a wood lining read 13% bare concrete with a wood bottom course, and now reads 62% with a concrete one.
-  A wall counts wherever the shed's roof reaches it through two cells of structure, corners and stepped eaves
-  included, while a wall out on the lot near a canopy stays lot.
+  A wall counts where structure touching the shed's roof face to face reaches it within four cells, corners,
+  stepped eaves and a facade rising past the roof included, while a wall out on the lot near a canopy stays lot.
 - Fixed: a walkway between a railing and a wall under an overhang is outdoors (#68). The wall behind it counts as an
   outside wall again, as it does without the railing. A corridor behind barred windows in an outside wall stays
   indoors.
@@ -33,6 +33,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   1-5 the `poi design` lines moved by under 2 points. Tier 0 moved more because `culvert_01` left it: nine in ten
   POIs use 49 shapes or more (was 19). In `poi pack`, `cabin_*` (35% in common) is no longer flagged as alike. The
   vanilla cache is measured again on first use (about 30 s).
+
+## 0.14.12 (2026-12-19)
 
 - Fixed: the POI tools build a mod's shape variants the way the game does (#84). A variant starts from the block
   its family's `Extends` names, or else the block its shape's `Extends` names, then takes the family's properties
