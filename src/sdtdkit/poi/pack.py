@@ -69,6 +69,22 @@ def _pairs(looks: list[dict]) -> list[float]:
     return [catalog.overlap(a, b) for i, a in enumerate(looks) for b in looks[i + 1:]]
 
 
+def _overlaps(looks: list[dict]):
+    """catalog.overlap(looks[i], looks[j]) for every ordered pair, as a numpy matrix: the same floats, built once so
+    the vanilla baseline looks pairs up instead of recomputing them in every random pack."""
+    import numpy as np
+    from . import catalog
+    keys = list(dict.fromkeys(k for lk in looks for k in lk))
+    m = np.array([[lk.get(k, 0) for k in keys] for lk in looks], dtype=float)
+    raw = np.stack([np.minimum(row, m).sum(1) for row in m]) * 1000
+    out = np.rint(raw) / 1000
+    # numpy adds in another order than overlap(). The shares have four decimals, so a sum can sit right on a
+    # rounding boundary, where that order decides which way it rounds: overlap() itself sums those few.
+    for i, j in zip(*np.nonzero(np.abs(raw % 1 - 0.5) < 1e-6)):
+        out[i, j] = catalog.overlap(looks[i], looks[j])
+    return out
+
+
 def _pct(values: list, q: float):
     v = sorted(values)
     return v[min(len(v) - 1, int(round(q / 100 * (len(v) - 1))))] if v else None
@@ -111,18 +127,41 @@ def compare(cfg: Config, names: list[str]) -> dict:
         # a theme with fewer vanilla POIs than the pack has of it (27 oldwest) is drawn from all of vanilla, so
         # every random pack is a whole one
         pools[t] = pool if len(pool) >= max(n, 3) else every
+    # Every vanilla POI drawn from gets an index (a POI has the same look in every theme), each pool becomes a list
+    # of indices, and every pair's overlap and every POI's shared finishes are worked out once. A random pack is then
+    # a list of indices, looked up in those tables.
+    import numpy as np
+    at, vlooks = {}, []
+    for poi, lk in [*every, *(x for pool in pools.values() for x in pool)]:
+        if poi not in at:
+            at[poi] = len(vlooks)
+            vlooks.append(lk)
+    over = _overlaps(vlooks)
+    finishes = list(dict.fromkeys(k for lk in vlooks for k in lk))
+    shares = np.array([[lk.get(k, 0) >= SHARED for k in finishes] for lk in vlooks], dtype=np.int64)
+    # pools shared by several themes (all of vanilla) are one list, so a draw leaves them all at once
+    key = {t: "all" if pool is every else t for t, pool in pools.items()}
+    start = {"all": [at[poi] for poi, _ in every]}
+    start.update({key[t]: [at[poi] for poi, _ in pool] for t, pool in pools.items()})
+    members = {k: set(v) for k, v in start.items()}
+    upper = np.triu_indices(len(pois), 1)
+
     rng = random.Random(len(pois))                        # one baseline per pack size, whatever the files are called
     medians, sharing = [], []
     order = sorted(pois, key=lambda p: (len(pools[p["theme"]]), p["theme"]))   # smallest pools first; names play no part
+    draw = [key[p["theme"]] for p in order]
     for _ in range(SAMPLES):
-        pack, used = [], set()
-        for p in order:
-            free = [x for x in pools[p["theme"]] if x[0] not in used]
-            poi, lk = rng.choice(free or [x for x in every if x[0] not in used])
-            used.add(poi)
-            pack.append(lk)
-        medians.append(statistics.median(_pairs(pack)))
-        sharing.append(_shared(pack)[1])
+        free = {k: v.copy() for k, v in start.items()}   # each pool's POIs not yet in this pack, in pool order
+        pack = []
+        for k in draw:
+            i = rng.choice(free[k] or free["all"])
+            pack.append(i)
+            for f, v in free.items():
+                if i in members[f]:
+                    v.remove(i)
+        pack = np.array(pack)
+        medians.append(float(np.median(over[np.ix_(pack, pack)][upper])))      # pairs in draw order, as _pairs
+        sharing.append(int(shares[pack].sum(0).max(initial=0)))                # _shared(...)[1]
     median_line = _pct(medians, OVER_PCT)
     sharing_line = _pct(sharing, OVER_PCT)
 
