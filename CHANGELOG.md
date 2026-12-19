@@ -19,11 +19,11 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   brick plinth reports `base: brickShapes` instead of none.
 - The vanilla figures moved a little. 857 vanilla POIs now have enough outside wall to grade, up from 842. Bare
   concrete on outside walls: downtown median 18% (was 17%), shops and factories 10-11% (was 9-11%), nine in ten
-  POIs of a theme under 24-30% (was 23-31%). Plain cubes in the top course of outside walls rose to 1-6% of cells
-  (was 1-5%), and in inside walls at the ceiling and floor to 34-41% and 33-41%. `poi design` flags a plain top
-  course a little less readily: that line (nine in ten vanilla POIs of the tier) fell 1-8 points, to 86% at tier 1,
-  since open sheds and parking decks with plainer parapets now count. Its other per-part lines moved by 3 points or
-  less. Run `7dtd-kit install-skill <agent>` after updating. The
+  POIs of a theme under 25-30% (was 23-31%). Plain cubes in the top course of outside walls rose to 1-6% of cells
+  (was 1-5%), and in inside walls at the ceiling and floor to 34-41% and 32-41%. `poi design` flags a plain top
+  course a little less readily: that line (nine in ten vanilla POIs of the tier) fell 1-6 points, to 88% at tier 1,
+  since open sheds and parking decks with plainer parapets now count. Canopy and shed roofs now count as roof, so
+  the roof line rose up to 5 points (tier 1: 42% to 47%). Its other per-part lines moved by 3 points or less. Run `7dtd-kit install-skill <agent>` after updating. The
   vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.0 (2026-12-16)
