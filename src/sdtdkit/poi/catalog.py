@@ -93,16 +93,17 @@ def _face_slots() -> dict:
 
 
 def _upright():
-    """[thin axis (Names see_through), rotation] -> the screen still stands upright, its thin axis level. 45-degree
-    turns (24 and up) are left out."""
+    """[thin axis (Names see_through), rotation] -> the world axis a screen faces along as placed (1: x, 2: z), or 0
+    when it lies flat. 45-degree turns (24 and up) are left out."""
     global _UPRIGHT
     if _UPRIGHT is None:
         import numpy as np
         slots = _face_slots()
-        _UPRIGHT = np.zeros((3, 32), bool)
+        _UPRIGHT = np.zeros((3, 32), np.int8)
         for axis, faces in ((1, ("east", "west")), (2, ("north", "south"))):
             for r in range(24):
-                _UPRIGHT[axis, r] = SIX[slots[r]["top"]] not in faces
+                world = next(w for w in SIX if SIX[slots[r][w]] in faces)     # where its thin side ends up
+                _UPRIGHT[axis, r] = {"east": 1, "west": 1, "north": 2, "south": 2}.get(world, 0)
     return _UPRIGHT
 
 
@@ -154,14 +155,15 @@ def load_shapes(path: Path = SHAPES) -> dict:
 
 def _see_through(key: str, g: dict | None) -> int:
     """A screen a player sees through, as the axis it is thin along at rotation 0 (1: x, 2: z; 0: not a screen): a
-    shape standing the full cell height and width, at most a third thick, that fills under half the face it stands
-    across (bars 8%, railings 10-18%, chain-link 16%, picket fence 42%; a board fence fills 56% and a facade tile 58%,
-    so they hide what is behind them). Trim and windows are part of the wall they sit on, whatever their shape."""
+    shape standing the full cell height and width, at most a third thick, that fills under a third of the face it
+    stands across (bars 8%, railings 10-18%, chain-link 16%, grates 30%). A ramp's side plate fills 38%, a picket
+    fence 42% and a board fence 56%, so they hide what is behind them. Trim and windows are part of the wall they
+    sit on, whatever their shape."""
     if not g or g.get("vol") is None or TRIM.search(key) or (WINDOW.search(key) and not NOT_WINDOW.search(key)):
         return 0
     ex, ey, ez = (min(1.0, hi) - max(0.0, lo) for lo, hi in zip(g["lo"], g["hi"]))
     thin = max(0.01, min(ex, ez))
-    if ey >= 0.75 and max(ex, ez) >= 0.75 and thin <= 0.35 and g["vol"] / thin < 0.5:
+    if ey >= 0.75 and max(ex, ez) >= 0.75 and thin <= 0.35 and g["vol"] / thin < 0.35:
         return 1 if ex <= ez else 2
     return 0
 
@@ -335,11 +337,13 @@ class Scan:
         fat[:, :, [0, -1]] = True
         open_air = space & (fat | ~covered)
         thin = a["see_through"][self.gid]
-        see = self.struct & _upright()[thin, self.rot]     # screens standing upright as placed
+        facing = np.where(self.struct, _upright()[thin, self.rot], 0)     # screens standing upright as placed
         # screens standing against something (bars round a cage are its walls), open to the sky or next to open
         # air (past the edge too); one step, so a run of bars into a building doesn't carry the outdoors in with it
-        screens = see & _beside(self.struct & ~see) & (~covered | _beside(open_air, fill=True) | _shift(open_air, dy=1)
-                                                       | _shift(open_air, dy=-1))
+        block = self.struct & (facing == 0)
+        against = (((facing == 1) & (_shift(block, dx=1) | _shift(block, dx=-1)))   # a block behind it, not beside
+                   | ((facing == 2) & (_shift(block, dz=1) | _shift(block, dz=-1))))
+        screens = against & (~covered | _beside(open_air, fill=True) | _shift(open_air, dy=1) | _shift(open_air, dy=-1))
         out_air = open_air | screens
         self._zones = dict(space=space, in_air=space & ~out_air, out_air=out_air, open_air=open_air,
                            solid=self.struct & ~out_air, covered=covered, roofed=roofed, terrain=terrain)
