@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.9 (2026-12-19)
+## 0.14.8 (2026-12-19)
 
 - Fixed: `mod load-check` fails when the game can't load one of its config files (#83). A mod whose block named a
   prefab missing from its bundle broke `blocks.xml`, and then items, recipes, loot and more, yet the check said
