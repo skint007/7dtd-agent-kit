@@ -21,6 +21,18 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 - Fixed: `poi pack` names the paints a mod adds. One showed as `paint 250 ?` and now shows its `painting.xml`
   name. The bare-concrete finding in `poi design` names them too.
 
+## 0.14.10 (2026-12-19)
+
+- Fixed: `mod load-check` no longer blames a mod for vanilla errors because its name is a common word (#88). It
+  matched the mod's name anywhere in an error, so a mod named `Log` failed on the EOS warnings every server prints
+  (`LogEOSTitleStorage`) and on Unity's `Log:Exception` frame, and one named `Block` on `BlocksFromXml.ParseBlock`.
+  The name, its DLL names and the names its XML adds now count only as whole names. A stack frame counts only
+  when its method's namespace or type is the mod's name or a DLL name, never on Unity's logging frames. A
+  `Mods/<folder>` path counts too. The three EOS warnings every fresh server prints are now known noise.
+  `errors_mentioning_mod` and `other_problems_in_log` now come from the same test, so an error lands in exactly one
+  of them. The check now also catches errors that name an added block after a `:` or at the end of a line, such as
+  `Could not find Extends block myBlock`.
+
 ## 0.14.9 (2026-12-19)
 
 - Fixed: corner, diagonal and broken screens no longer hide the wall behind them (#72). A broken chain-link fence,

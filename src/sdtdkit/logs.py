@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +28,10 @@ NOISE = [
     r"^Command line argument 'crossplatform' is not a configfile property",
     r"requires EOS as the cross-platform provider",
     r"^\[Discord\] Full Discord integration only available when running with EOS",
+    # EOS on a fresh instance: no title-storage cache yet, and a slow HTTP response. Every load-check prints them.
+    r"^\[EOS\] \[LogEOSTitleStorage - Warning\] (?:CacheRegistry: could not open registry file|"
+    r"Deleting local invalid cache file)",
+    r"^\[EOS\] \[LogHttp - Warning\] Payload is incomplete\. Response still processing",
 ]
 _NOISE_RE = re.compile("|".join(f"(?:{n})" for n in NOISE))
 
@@ -129,11 +134,53 @@ DATA_FAILED = re.compile(r"XML loader: (?:(?:Loading and parsing|Executing post 
                          r"Compressing XML data for) '(.+?)' failed|XML is missing: (\S+))")
 
 
+# A stack frame line: `  at Ns.Type.Method (...)`, Unity's `Ns.Type:Method(...)`, maybe after `(wrapper ...)`.
+# Group 1 is the method's full name, without its arguments.
+FRAME = re.compile(r"^\s*(?:at )?(?:\(wrapper [^)]*\) )?([^\s(]*[.:][^\s(]*) ?\(")
+# Unity's own logging frames, which follow every exception: `Log:Exception(...)`, `UnityEngine.Debug:LogError(...)`.
+UNITY_LOG_FRAME = re.compile(r"^(?:Log|UnityEngine\.\w+):")
+
+
+def mod_mentions(names: list[str], folders: list[str] | None = None, assemblies: list[str] | None = None,
+                 defined: list[str] | None = None) -> Callable[[Entry], bool]:
+    """Build the test for "this log entry is about one of these mods" (#88).
+
+    A name counts only as a whole name, never inside an identifier: `Block` matches `Block "x"`,
+    `#@modfolder(Block)` and `Acme.Block::Prefix`, but not `BlocksFromXml.ParseBlock` or `Block-Extras`. In the message and other text
+    lines that goes for the mod's name, its assembly names and the names its XML adds (`brickShapes:myShape` too). A
+    stack frame counts only when its method's full name has the mod's name or an assembly name as a part
+    (`Acme.MyMod.Patch.Prefix`), never on its arguments or on Unity's logging frames, so a mod called `Log` or `Block`
+    never claims `Log:Exception(...)` or `BlockShapeNew.Init (Block _block)`. `Mods/<folder>` counts anywhere."""
+    def whole(words: list[str], prefix: str = "", end: str = r"(?![\w-])") -> re.Pattern[str] | None:
+        words = sorted({w for w in words if w}, key=len, reverse=True)
+        return re.compile(rf"(?<![\w-]){prefix}(?:{'|'.join(map(re.escape, words))}){end}") if words else None
+
+    in_text = whole([*names, *(assemblies or []), *(defined or [])])
+    in_frame = whole([*names, *(assemblies or [])])
+    in_path = whole(folders or [], r"Mods[/\\]", r"(?=[/\\'\")\]]|$)")   # the whole folder name
+
+    def mentions(e: Entry) -> bool:
+        for i, line in enumerate((e.message, *e.extra)):
+            if in_path and in_path.search(line):
+                return True
+            frame = FRAME.match(line) if i else None   # the message itself is never a frame
+            if frame:
+                method = frame.group(1)
+                if in_frame and not UNITY_LOG_FRAME.match(method) and in_frame.search(method):
+                    return True
+            elif in_text and in_text.search(line):
+                return True
+        return False
+    return mentions
+
+
 def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | None = None,
-               assemblies: list[str] | None = None) -> dict:
-    """What the log says about some mods: loaded or not, XML patches that missed, errors naming them, and config
-    files the game failed to load (`game_data_failed`), whether or not the error names a mod."""
+               assemblies: list[str] | None = None, defined: list[str] | None = None) -> dict:
+    """What the log says about some mods: loaded or not, XML patches that missed, errors naming them, other problems
+    in the log, and config files the game failed to load (`game_data_failed`), whether or not the error names a mod.
+    `assemblies` are the mods' DLL names and `defined` the names their XML adds (see `mod_mentions`)."""
     names = set(mod_names)
+    mentions = mod_mentions(mod_names, folders, assemblies, defined)
     loaded = {}
     folder_lines: dict[str, list[str]] = {}
     current_folder = None
@@ -150,8 +197,7 @@ def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | 
         if current_folder and e.message.startswith("[MODS]") and e.is_problem:
             folder_lines.setdefault(current_folder, []).append(e.text())
 
-    xml_misses, xml_errors, errors, data_failed = [], [], [], []
-    needles = [n for n in (list(names) + (assemblies or [])) if n]
+    xml_misses, xml_errors, errors, data_failed, other = [], [], [], [], []
     for e in entries:
         m = DATA_FAILED.search(e.message) if e.level in ("ERR", "EXC") else None
         if m:
@@ -167,9 +213,10 @@ def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | 
             xml_errors.append(e.text(30))
             continue
         if e.is_problem and not e.is_noise:
-            blob = e.message + "\n" + "\n".join(e.extra)
-            if any(n in blob for n in needles):
+            if mentions(e):
                 errors.append(e.text())
+            else:
+                other.append(e)
 
     result = {}
     for n in mod_names:
@@ -184,6 +231,7 @@ def mod_report(entries: list[Entry], mod_names: list[str], folders: list[str] | 
         "xml_errors": xml_errors,
         "errors_mentioning_mod": errors[:50],
         "errors_mentioning_mod_total": len(errors),
+        "other_problems_in_log": dedupe(other)[:25],
     }
 
 

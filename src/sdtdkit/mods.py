@@ -185,11 +185,8 @@ def load_check(cfg: Config, mod_paths: list[Path], instance: str | None = None, 
     entries, _ = logs.read(inst.log_file)
     # Errors from the mod's content often name what it defines (an item, a buff), not the mod itself.
     defined = sorted({n for p in mod_paths for n in defined_names(p.resolve())})
-    needles = [a for i in infos for a in i["assemblies"]] + [f"'{n}'" for n in defined] + [f" {n}'" for n in defined] + [f" {n} " for n in defined]
-    report = logs.mod_report(entries, [i["Name"] for i in infos], [i["folder"] for i in infos], assemblies=needles)
-    mentioned = [i["Name"] for i in infos] + needles
-    other = [p for p in logs.dedupe(logs.problems(entries))
-             if not any(n in (p["message"] + "".join(p.get("stack") or [])) for n in mentioned)]
+    report = logs.mod_report(entries, [i["Name"] for i in infos], [i["folder"] for i in infos],
+                             assemblies=[a for i in infos for a in i["assemblies"]], defined=defined)
     # A config file that failed to load fails the check even when no line names the mod: the game ran on partial data.
     ok = (started.get("ready") and all(m.get("loaded") for k, m in report["mods"].items() if not k.startswith("_"))
           and not report["game_data_failed"] and not report["xml_patches_not_applied"] and not report["xml_errors"]
@@ -212,7 +209,6 @@ def load_check(cfg: Config, mod_paths: list[Path], instance: str | None = None, 
         "server_ready": started.get("ready"),
         "startup_seconds": started.get("seconds"),
         **report,
-        "other_problems_in_log": other[:25],
         "shared_mods_also_loaded": server.shared_mods(cfg),
         "log": str(log_copy) if not keep_running else str(inst.log_file),
         **({"instance": instance} if keep_running else {}),
