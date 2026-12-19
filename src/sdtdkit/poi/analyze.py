@@ -3,12 +3,14 @@ a POI mod for the mistakes that keep it out of world generation or out of the ga
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
 import re
 import statistics
 from collections import Counter
+from contextvars import ContextVar
 from pathlib import Path
 
 from ..config import Config, NotConfigured
@@ -26,32 +28,45 @@ def _game(cfg: Config) -> Path:
     raise NotConfigured("No game install with Data/Prefabs configured. Run setup.")
 
 
-def _gamedata(cfg: Config):
-    os.environ["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
+# The mod folders (os.pathsep-separated) whose blocks the current call reads; None means the user's SDTDKIT_MODS.
+# A ContextVar, not os.environ: each MCP tool call runs in a worker thread with its own copy of the caller's context
+# (anyio.to_thread), so concurrent calls on prefabs from different mods can't swap each other's blocks. The scripts'
+# gamedata.mod_dirs() reads it too, for the GameData that fronts and prefab_builder make in-process.
+MODS: ContextVar[str | None] = ContextVar("sdtdkit_mods", default=None)
+
+
+def active_mods() -> str:
+    """The current call's mod list as SDTDKIT_MODS spells it (what subprocess scripts get in their environment)."""
+    mods = MODS.get()
+    return os.environ.get("SDTDKIT_MODS", "") if mods is None else mods
+
+
+@functools.lru_cache(maxsize=4)
+def _load(game: str, mods: tuple[str, ...], stamp: tuple):
+    """GameData for one game and mod set. `stamp` (game and mod config files) only keys the cache, so an edit reloads."""
     from .scripts import gamedata
-    gamedata.GAME = str(_game(cfg))
-    key = (os.environ.get("SDTDKIT_MODS", ""), gamedata.stamp())
-    if getattr(_gamedata, "key", None) != key:            # a prefab from another mod brings that mod's blocks
-        _gamedata.cache = gamedata.GameData(str(_game(cfg)))
-        _gamedata.key = key
-    return _gamedata.cache
+    return gamedata.GameData(game, mods=list(mods))
 
 
-_MODS = {"set": None, "wrote": None}      # SDTDKIT_MODS as the user set it, and as use_mod_of last wrote it
+def _gamedata(cfg: Config):
+    """The game's blocks plus the current call's mods. Cached per mod set, so interleaved calls don't reload."""
+    game = str(_game(cfg))
+    os.environ["SEVEN_DAYS_TO_DIE"] = game
+    from .scripts import gamedata
+    gamedata.GAME = game
+    mods = tuple(p for p in active_mods().split(os.pathsep) if p and os.path.isdir(p))
+    return _load(game, mods, gamedata.stamp(mods, game))
 
 
 def use_mod_of(base: Path) -> Path | None:
-    """When a prefab lives inside a mod (a folder above it holds ModInfo.xml), SDTDKIT_MODS is the user's list plus
-    that mod, so its blocks are known to every check and render; for any other prefab, just the user's list (a
-    long-running process opens many prefabs). Returns the mod folder."""
-    now = os.environ.get("SDTDKIT_MODS", "")
-    if now != _MODS["wrote"]:                      # changed since: the user's own setting
-        _MODS["set"] = now
-    mods = [p for p in _MODS["set"].split(os.pathsep) if p]
+    """When a prefab lives inside a mod (a folder above it holds ModInfo.xml), the current call's mods are the user's
+    SDTDKIT_MODS plus that mod, so its blocks are known to every check and render; for any other prefab, just the
+    user's list (a long-running process opens many prefabs). Returns the mod folder."""
+    mods = [p for p in os.environ.get("SDTDKIT_MODS", "").split(os.pathsep) if p]
     mod = next((p for p in Path(base).resolve().parents if (p / "ModInfo.xml").is_file()), None)
     if mod is not None and str(mod) not in mods:
         mods.append(str(mod))
-    os.environ["SDTDKIT_MODS"] = _MODS["wrote"] = os.pathsep.join(mods)
+    MODS.set(os.pathsep.join(mods))
     return mod
 
 

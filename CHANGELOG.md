@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.2 (2026-12-19)
+## 0.14.3 (2026-12-19)
 
 - `poi design`, `poi schemes` and `poi pack` read more buildings' outside walls. Bars, railings, chain-link and
   other screens you can see through no longer hide the wall behind them: a bare-concrete building wrapped in bars
@@ -25,6 +25,14 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   66%), since open sheds and parking decks with plainer parapets now count. Canopy and shed roofs now count as roof.
   The other per-part lines moved by 3 points or less. Run `7dtd-kit install-skill <agent>` after updating. The
   vanilla cache is measured again on first use (about 30 s).
+
+## 0.14.2 (2026-12-19)
+
+- Fixed: two MCP tool calls running at once on prefabs from different mods could read each other's blocks (#62).
+  The mod a prefab lives in now stays with the call that opened it, so `poi info`, `poi design`, `poi pack`, renders
+  and edits no longer report wrong roles or unknown blocks when another call runs alongside. The kit no longer
+  rewrites `SDTDKIT_MODS` in its own environment, and it keeps up to four mod sets loaded instead of reloading on
+  every switch.
 
 ## 0.14.1 (2026-12-19)
 

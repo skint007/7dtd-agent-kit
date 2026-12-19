@@ -26,9 +26,11 @@ EDIT_PASSES = {
 
 
 def _env(cfg: Config) -> dict:
-    from .analyze import _game
+    """Environment for a bundled script run as a subprocess: the game folder and the current call's mods."""
+    from .analyze import _game, active_mods
     env = dict(os.environ)
     env["SEVEN_DAYS_TO_DIE"] = str(_game(cfg))
+    env["SDTDKIT_MODS"] = active_mods()
     env["POI_RENDER_CACHE"] = str(cfg.cache_dir / "render")
     return env
 
