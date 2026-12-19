@@ -182,8 +182,9 @@ def _version_in(dll: str, mtime: int | None) -> tuple | None:
 
 def _logged_version(cfg: Config, game: Path, read: dict) -> tuple | None:
     """The build the newest client log or setup recorded ("V 3.5.0 (b16)" -> (1, 3, 50, 16)), for when ilspycmd
-    can't read the assembly; only for the client install, whose logs they are. The log folder and the config file
-    join the cache inputs, so a new log rebuilds."""
+    can't read the assembly; only for the client install, whose logs they are, and only when written after its
+    Assembly-CSharp.dll (an update not yet run leaves "can't tell"). The log folder and the config file join the
+    cache inputs, so a new log rebuilds."""
     client = cfg.paths.get("client_dir")
     if not client or Path(client).resolve() != game.resolve():
         return None
@@ -192,7 +193,14 @@ def _logged_version(cfg: Config, game: Path, read: dict) -> tuple | None:
     for src in (cfg.paths.get("client_log_dir"), config_path()):
         if src:
             read[str(src)] = xmlpatch.mtime(src)
-    text = version_from_logs(cfg.paths.get("client_log_dir"))[0] or cfg.client.get("game_version") or ""
+    from . import platform_paths
+    text, log = version_from_logs(cfg.paths.get("client_log_dir"))
+    if not text:
+        text, log = cfg.client.get("game_version") or "", config_path()
+    managed = platform_paths.managed_dir(game)
+    built = xmlpatch.mtime(managed / "Assembly-CSharp.dll") if managed else None
+    if built is not None and (xmlpatch.mtime(log) or 0) < built:
+        return None
     m = re.match(r"(V|Alpha)\s*(\d+)\.(\d+)\.(\d)\s*\(b(\d+)\)", text)
     return (1 if m[1] == "V" else 0, int(m[2]), int(m[3]) * 10 + int(m[4]), int(m[5])) if m else None
 

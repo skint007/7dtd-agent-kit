@@ -122,6 +122,8 @@ class GameData:
         parent, skip = None, set()
         for p in node.findall("property"):
             if p.get("name") == "Extends":
+                if parent is not None:          # the game reads the first Extends (BlocksFromXml.ParseExtendedBlock)
+                    continue
                 parent = p.get("value")
                 skip = {s.strip() for s in (p.get("param1") or "").split(",") if s.strip()}
             elif p.get("name"):
