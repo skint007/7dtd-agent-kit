@@ -96,7 +96,6 @@ def compare(cfg: Config, names: list[str]) -> dict:
     from . import catalog
     bases = _bases(cfg, names)
     data = catalog.vanilla(cfg)
-    paints = data.get("paints", {})
     geo, gd, names_ = catalog.load_shapes(), None, None
     pois, skipped = [], []
     for base in sorted(bases, key=lambda b: (b.name, str(b))):     # the same pack reads the same in any order
@@ -115,6 +114,7 @@ def compare(cfg: Config, names: list[str]) -> dict:
                           + (f" (no outside walls to speak of: {', '.join(skipped)})" if skipped else ""))
     looks = [p["look"] for p in pois]
     pairs = _pairs(looks)
+    paints = catalog.paint_names(gd)                      # with the pack's mods' paints, which vanilla's survey lacks
 
     # vanilla: random packs drawn theme for theme like this one, no vanilla POI twice in a pack
     def pool_of(theme):

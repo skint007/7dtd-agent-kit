@@ -198,7 +198,12 @@ def _slots(g: dict | None) -> tuple:
 
 
 class Names:
-    """Per block name: structural or not, its shape, material, and the flags the readings need."""
+    """Per block name: structural or not, its shape, material, and the flags the readings need.
+
+    Geometry comes from the vanilla table (shapes.json, `geo`), by shape name. With mods loaded (gd from a call with
+    mods), a Shape=New block that draws another model than in vanilla (a mod's own "#@modfolder:" model, or a shape
+    a mod points at another model) takes the geometry of that model instead: a vanilla shape's that draws it, or
+    else measured (mod_geometry). prepare() measures a prefab's names in one go."""
 
     def __init__(self, gd, geo: dict):
         import numpy as np
@@ -208,6 +213,57 @@ class Names:
         self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3, window=False, trim=False,
                           see_through=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
+        self._vanilla = None            # the game's own GameData when gd has mods loaded (manifest.json names them)
+        if gd.mod_paths:
+            from .scripts import gamedata
+            with vanilla_only():
+                self._vanilla = gamedata.current()
+        self._by_model = None           # (Model, ModelOffset, None) -> a vanilla table key that draws it
+        self._measured = {}             # model -> geometry measured for this call's mods
+
+    def _model(self, name: str, p: dict) -> tuple | None:
+        """What a Shape=New block draws when a mod changed it, as (Model, ModelOffset, (bundle, prefab) for a mod's
+        model or None): None when it draws what it draws in vanilla, or with no mods."""
+        if self._vanilla is None or p.get("Shape") != "New" or not p.get("Model"):
+            return None
+        want = (p["Model"], p.get("ModelOffset"), self.gd.mod_model(name))
+        vp = self._vanilla.props(name)
+        return None if want == (vp.get("Model"), vp.get("ModelOffset"), None) else want
+
+    def _vanilla_key(self, model: tuple) -> str | None:
+        """A vanilla table entry measured from this model, if any (shapes, then blocks with their own model, as
+        shape_geometry.main reads them)."""
+        if self._by_model is None:
+            v, found = self._vanilla, {}
+            for k in self.geo:
+                pr = v._props(v.shapes, k) if k in v.shapes else v.props(k)
+                found.setdefault((pr.get("Model"), pr.get("ModelOffset"), None), k)
+            self._by_model = found
+        return self._by_model.get(model)
+
+    def prepare(self, names) -> None:
+        """Measure, in one run, the models these block names draw that the vanilla table has no entry for, so a
+        scan starts at most one measuring subprocess, and none when no name draws a mod-changed model."""
+        todo = set()
+        for name in names:
+            if name not in self.ids:
+                m = self._model(name, self.gd.props(name))
+                if m and m not in self._measured and self._vanilla_key(m) is None:
+                    todo.add(m)
+        if todo:
+            self._measured.update(mod_geometry(sorted(todo, key=str)))
+
+    def _geometry(self, name: str, key: str, p: dict) -> dict | None:
+        """The geometry a block draws: the vanilla table's for its shape, or for a mod-changed model (see Names)."""
+        m = self._model(name, p)
+        if m is None:
+            return self.geo.get(key)
+        k = self._vanilla_key(m)
+        if k is not None:
+            return self.geo[k]
+        if m not in self._measured:
+            self.prepare([name])
+        return self._measured[m]
 
     def gid(self, name: str) -> int:
         i = self.ids.get(name)
@@ -216,7 +272,7 @@ class Names:
         p = self.gd.props(name)
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
-        g = self.geo.get(key)
+        g = self._geometry(name, key, p)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3, window=False, trim=False,
                    see_through=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
@@ -235,7 +291,7 @@ class Names:
         elif shape == "New":
             vol = g.get("vol") if g else None
             row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
-            row["plain"] = key == "cube"
+            row["plain"] = key == "cube" and g is self.geo.get(key)     # a cube a mod gave another model is not one
             # roofing, per own axis (x, y, z) as it may point up: whether it keeps the sky off the air under it. A
             # sloped roof plate fills a tenth of its cell and covers neither its top nor its bottom face, but blocks
             # the whole view up; turned on its side it blocks next to none.
@@ -299,6 +355,7 @@ class Scan:
         p = Prefab(str(base.with_name(base.name + ".tts")))
         self.sx, self.sy, self.sz = p.sx, p.sy, p.sz
         top = min(max(nim), 0xFFFF) if nim else 0          # block ids are 16 bits: a corrupt map must not size the table
+        names.prepare(nim.values())
         lut = np.array([names.gid(nim.get(i, "")) for i in range(top + 1)])
         ids = (p.blocks & 0xFFFF).astype(np.int64)
         ids[(p.blocks & CHILD_MASK) != 0] = 0
@@ -575,22 +632,73 @@ def _vanilla(cfg: Config) -> list[Path]:
     return [f.with_suffix("") for f in sorted(poi_dir.glob("*.tts")) if f.with_suffix(".blocks.nim").is_file()]
 
 
-def _geometry(cfg: Config, legacy: list[str]) -> dict:
-    """Every shape's geometry at rotation 0, read from the game's meshes (UnityPy through uv)."""
+def _shape_geometry(cfg: Config, args: list[str], out: Path):
+    """Run render/shape_geometry.py (UnityPy through uv) and read the JSON it writes to `out`."""
     from . import _env
     uv = cfg.tool("uv") or shutil.which("uv")
     if not uv:
         raise PrefabError("Measuring shape geometry needs uv on PATH (or in the kit config tools section).")
+    p = subprocess.run([uv, "run", "-q", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
+                        "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
+                        str(SCRIPTS / "render" / "shape_geometry.py"), *args],
+                       capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
+    if p.returncode != 0 or not out.is_file():
+        raise PrefabError("Shape geometry failed: " + (p.stdout + p.stderr).strip()[-600:])
+    return json.loads(out.read_text())
+
+
+def _geometry(cfg: Config, legacy: list[str]) -> dict:
+    """Every shape's geometry at rotation 0, read from the game's meshes (UnityPy through uv)."""
     with tempfile.TemporaryDirectory(prefix="shape-geo-") as d:
         out, extra = Path(d) / "geo.json", Path(d) / "names.txt"
         extra.write_text("\n".join(legacy), encoding="utf-8")
-        p = subprocess.run([uv, "run", "-q", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
-                            "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
-                            str(SCRIPTS / "render" / "shape_geometry.py"), str(out), str(extra)],
-                           capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
-        if p.returncode != 0 or not out.is_file():
-            raise PrefabError("Shape geometry failed: " + (p.stdout + p.stderr).strip()[-600:])
-        return json.loads(out.read_text())
+        return _shape_geometry(cfg, [str(out), str(extra)], out)
+
+
+def mod_geometry(models: list[tuple]) -> dict:
+    """model -> its geometry at rotation 0 (shape_geometry.measure; None when it has no mesh to read), for models
+    (Model, ModelOffset, (bundle, prefab) or None) the vanilla table has no entry for. Each is cached on disk with
+    the size and mtime of the file it comes from (a mod's bundle, or the game's shapes bundle) and of the measuring
+    code, so a rebuilt bundle is measured again; entries whose file is gone (a throwaway mod) are dropped."""
+    import hashlib
+    from ..config import load
+    cfg = load()
+    code = hashlib.sha1(b"".join((SCRIPTS / "render" / f).read_bytes()
+                                 for f in ("shape_geometry.py", "build_scene.py"))).hexdigest()[:12]
+    shapes = _game(cfg) / "Data/Addressables/Standalone/shapes_assets_all.bundle"
+
+    def entry(m):
+        """(cache key: the model and the file it comes from, that file's stamp or None when it is missing)"""
+        f = Path(m[2][0]) if m[2] else shapes
+        try:
+            st = f.stat()
+        except OSError:
+            st = None
+        return json.dumps([m[0], m[1], m[2] and m[2][1], str(f)]), st and [st.st_size, st.st_mtime_ns, code]
+    path = cfg.cache_dir / "poi" / "mod-shapes.json"
+    try:
+        cache = json.loads(path.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    out, todo = {}, {}
+    for m in models:
+        key, st = entry(m)
+        hit = cache.get(key)
+        if st is not None and hit is not None and hit["stamp"] == st:
+            out[m] = hit["geo"]
+        else:
+            todo[m] = (key, st)
+    if todo:
+        with tempfile.TemporaryDirectory(prefix="shape-geo-") as d:
+            jobs, res = Path(d) / "models.json", Path(d) / "geo.json"
+            jobs.write_text(json.dumps([[m[0], m[1], m[2] and list(m[2])] for m in todo]), encoding="utf-8")
+            measured = _shape_geometry(cfg, ["--models", str(jobs), str(res)], res)
+        cache = {k: v for k, v in cache.items() if os.path.exists(json.loads(k)[3])}
+        for (m, (key, st)), g in zip(todo.items(), measured):
+            cache[key] = {"stamp": st, "geo": g}
+            out[m] = g
+        _write_whole(path, json.dumps(cache, separators=(",", ":")))
+    return out
 
 
 def _legacy_names(cfg: Config, bases: list[Path]) -> list[str]:
@@ -784,6 +892,12 @@ def look(scheme: dict) -> dict:
     shows its paint's texture whatever the block is made of, an unpainted one its block's own (paint 2 Concrete and
     unpainted concreteShapes are the same texture)."""
     return scheme["look"]
+
+
+def paint_names(gd) -> dict:
+    """str(paint id) -> its painting.xml name less "txName_", from a GameData: with the call's mods' paints, for
+    texture_label and finish_label."""
+    return {str(pid): (p.get("name") or "").replace("txName_", "") for pid, p in gd.paints.items()}
 
 
 def texture_label(texture, paints: dict) -> str:

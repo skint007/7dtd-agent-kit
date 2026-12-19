@@ -1943,7 +1943,7 @@ def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, b
                                 f" Build it with: {how}."))
     cb = catalog.bare_concrete_band(cfg, theme)
     if cb and s.get("outside_bare_concrete_pct", 0) > max(cb["p90"], 20):
-        paints = catalog.vanilla(cfg).get("paints", {})
+        paints = catalog.paint_names(_gamedata(cfg))      # with the prefab's mods' paints
         shown = ", ".join(f"{m}{' paint ' + str(p) + ' ' + paints.get(str(p), '') if p else ' unpainted'} {pct}%"
                           for m, p, pct in s.get("outside_finish", []))
         out.append(dict(check="bare-concrete-outside", severity="warn",
