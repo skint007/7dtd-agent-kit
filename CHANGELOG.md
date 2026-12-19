@@ -22,13 +22,13 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   follows how a piece is turned, so a plate standing on its edge no longer keeps the sky off the air under it.
 - shapes.json has a new `blocks` field: per axis, the share of the view through the cell that a shape's solid
   parts block. The file grows from 594 KB to 642 KB.
-- The vanilla figures moved. 861 vanilla POIs have enough outside wall to grade, up from 854. Indoor air rose 5%
-  (factories and warehouses under plate or catwalk roofs gained the most), so inside walls, floors and ceilings
-  grew about 5% and the lot shrank 12%. Bare concrete on outside walls: the median house or farm 1-5% (was 0-4%),
-  shops and factories 11-12% (was 10-11%), downtown 17% (was 16%). Nine in ten POIs of a theme stay under 22-33%
-  (was 24-31%). The `poi design` lines moved by up to 10 points at tier 0 (10 POIs) and up to 8 at tiers 1-5. In
-  `poi pack`, `apartments_*` (now 34% in common) is no longer flagged as alike. The vanilla cache is measured
-  again on first use (about 30 s).
+- The vanilla figures moved. 862 vanilla POIs have enough outside wall to grade, up from 854. Indoor air rose 9%
+  (shops with flat glass skylights, and factories and warehouses under plate or catwalk roofs, gained the most),
+  so inside walls, floors and ceilings grew 6-7% and the lot shrank 8%. Bare concrete on outside walls: the median
+  house or farm 1-5% (was 0-4%), shops and factories 10-12% (was 10-11%), downtown 17% (was 16%). Nine in ten POIs
+  of a theme stay under 22-33% (was 24-31%). The `poi design` lines moved by up to 10 points at tier 0 (10 POIs)
+  and up to 6 at tiers 1-5. In `poi pack`, `apartments_*` (34% in common) and `cabin_*` (35%) are no longer
+  flagged as alike. The vanilla cache is measured again on first use (about 30 s).
 
 ## 0.14.7 (2026-12-19)
 
