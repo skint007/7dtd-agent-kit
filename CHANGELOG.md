@@ -9,6 +9,30 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.12 (2026-12-19)
+
+- Fixed: road paint and other flat pieces on the ground beside a building no longer count as its outside wall (#75).
+  A carport with brick walls and `roadPaintDash` stripes beside them read 12.8% bare concrete and now reads 0%.
+  Pieces lying flat on the ground outdoors (road paint, sidewalk plates) are part of the lot and don't hide the wall
+  behind them.
+- Fixed: an open shed with walls two thick reads its outer layer as the outside wall (#71). A 12x12 shed with concrete
+  outside and a wood lining read its bottom course as wood. Now the wall counts wherever the shed's roof reaches over
+  it, so the concrete counts and a wall out on the lot near a canopy still doesn't.
+- Fixed: a walkway between a railing and a wall under an overhang is outdoors (#68). The wall behind it counts as an
+  outside wall again, as it does without the railing. A one-cell corridor behind barred windows in an outside wall
+  stays indoors.
+- Fixed: a narrow canopy with a plate cap over its slab has a roof again, and a parapet three blocks wide on an
+  open deck is no longer roof (#73).
+- Bridges, tunnels and culverts (`bridge_*`, `rwg_bridge_*`, `departure_bridge_*`, `perishton_bridge`,
+  `perishton_tunnel_*`, `culvert_01`) are left out of vanilla's building figures, and `poi design` says it doesn't
+  grade their parts or outside finish (#73).
+- The vanilla figures moved a little. 849 vanilla POIs have enough outside wall to grade (was 862: 16 road
+  structures left out, 4 new). Bare concrete on outside walls barely moved: downtown's median is 18% (was 17%) and
+  nine in ten POIs of a theme stay under 22-33% (wilderness 32%, was 35%; downtown 42%, was 41%). At tiers 1-5 the
+  `poi design` lines moved by under 2 points. Tier 0 moved by up to 13 (the culvert is no longer graded there). In
+  `poi pack`, `utility_*` (35% in common) is now flagged as alike and `cabin_*` (35%) no longer is. The vanilla
+  cache is measured again on first use (about 30 s).
+
 ## 0.14.9 (2026-12-19)
 
 - Fixed: corner, diagonal and broken screens no longer hide the wall behind them (#72). A broken chain-link fence,
