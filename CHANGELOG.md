@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.13 (2026-12-19)
+## 0.14.11 (2026-12-19)
 
 - Fixed: `poi design` and `poi pack` read a mod's shapes by the model the mod gives them (#77). A mod that points
   `cube` at the half-cube model no longer has its cubes counted as plain full cubes. A mod block with `Shape="New"`
