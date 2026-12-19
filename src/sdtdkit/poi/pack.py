@@ -143,7 +143,7 @@ def compare(cfg: Config, names: list[str]) -> dict:
     key = {t: "all" if pool is every else t for t, pool in pools.items()}
     start = {"all": [at[poi] for poi, _ in every]}
     start.update({key[t]: [at[poi] for poi, _ in pool] for t, pool in pools.items()})
-    members = {k: set(v) for k, v in start.items()}
+    members = {k: Counter(v) for k, v in start.items()}  # how often each POI is in each pool (a draw takes every copy)
     upper = np.triu_indices(len(pois), 1)
 
     rng = random.Random(len(pois))                        # one baseline per pack size, whatever the files are called
@@ -157,7 +157,7 @@ def compare(cfg: Config, names: list[str]) -> dict:
             i = rng.choice(free[k] or free["all"])
             pack.append(i)
             for f, v in free.items():
-                if i in members[f]:
+                for _ in range(members[f][i]):
                     v.remove(i)
         pack = np.array(pack)
         medians.append(float(np.median(over[np.ix_(pack, pack)][upper])))      # pairs in draw order, as _pairs
