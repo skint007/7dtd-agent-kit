@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.5 (2026-12-19)
+## 0.14.4 (2026-12-19)
 
 - `poi design`, `poi schemes` and `poi pack` read each outside wall face from every paint slot it shows, by its
   share of the face (#60). A `cubeTrimHalfSplit` band now counts its trim paint on the half it covers: white siding
