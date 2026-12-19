@@ -227,22 +227,25 @@ class GameData:
         shape's model and settings this way."""
         return _own(table.get(name))
 
-    def props(self, name):
+    def props(self, name, _seen=()):
         """A block's properties as the game registers it. A name the game doesn't register (a family, a variant its
-        filter leaves out or whose family is missing, a block whose Extends is missing) is built from what is defined
-        under its name, or its family and shape, as if it were, so a stale name in a prefab still gets its family's
-        texture and its shape's size. Its Extends resolves against every registered block."""
+        filter leaves out or whose family is missing, a block whose Extends is missing or that comes after one) is
+        built from what is defined under its name, or its family and shape, as if it were, so a stale name in a prefab
+        still gets its family's texture and its shape's size. Its Extends is looked up the same way."""
         d = self._defs.get(name)
-        if d is None:
-            family, _, shape = name.partition(":")
-            el, shape_el = self.blocks.get(name), None
-            if el is None and shape:
-                el, shape_el = self.blocks.get(family), self.shapes.get(shape)
-            if el is None and shape_el is None:
-                return {}
-            ext = _extends(el) or _extends(shape_el)
-            d = _Def(el, shape_el, ext and self._defs.get(ext[0]), ext[1] if ext else frozenset())
-        return self._build(d)
+        if d is not None:
+            return self._build(d)
+        family, colon, shape = name.partition(":")
+        el, shape_el = self.blocks.get(name), None
+        if el is None and colon:
+            el, shape_el = self.blocks.get(family), self.shapes.get(shape)
+        ext = _extends(el) or _extends(shape_el)
+        props = {}
+        if ext and ext[0] not in _seen:         # unregistered names can extend each other in a loop
+            props = {k: v for k, v in self.props(ext[0], (*_seen, name)).items() if k not in ext[1]}
+        for e in (el, shape_el):
+            props.update(_own(e))
+        return props
 
     def multidim(self, name):
         dim = self.props(name).get("MultiBlockDim")
