@@ -10,7 +10,17 @@ destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
   vol      share of the cell it fills (None when the mesh is not a closed solid: panes, fences, decals)
   cen      centre of mass (of the surface when vol is None)
   cover    how much of each cell face it covers, in the order top, bottom, north, west, south, east
-  split    cell faces drawn from more than one texture slot: where a baseboard, trim line or wainscot shows
+  slots    per cell face, the paint slots (T B N W S E, M the middle one) a player looking straight at it sees, each
+           with its percent of what shows, where that is not just the face's own slot: "B50N50" for cubeTrimHalfSplit's
+           north face (half its trim line), "M85E15" for a window's glass and frame, "N50E50" for wedge60TipCorner's
+           top (its two slopes), "N" for a pole drawn from its north slot all round. Slots under 2% are left out.
+  hide     for the slots slots lists on another face than their own, as slot and letter pairs ("EOWO"): the game's
+           rule for dropping that slot's mesh next to a neighbour (the last occlusion letter of its mesh name,
+           BlockShapeNew). Y: next to anything; O, A: next to the same block; H: the same block at the same turn;
+           F, P, C: next to a full block or terrain. A run of panels or crown shows no ends between its pieces, nor
+           their paint.
+  split    cell faces with a flat part on the face drawn from more than one slot (a baseboard, a trim line): read by
+           catalog.build to find a full cube's front, not written to shapes.json
   edges    sides (S W N E) of the cell where a thin shape stands upright: a catwalk's rails, a railing, a pane
   ends     per cell face (same order as cover), which sixteenths of it the shape closes, as a 16-bit mask: what a
            neighbour meets there. A destroyed piece's tall end closes most of its face, its broken end little.
@@ -28,6 +38,51 @@ from gamedata import GameData  # noqa: E402
 
 # cell faces in the paint order used everywhere else: top, bottom, north, west, south, east
 PLANES = ((1, 1.0), (1, 0.0), (2, 1.0), (0, 0.0), (2, 0.0), (0, 1.0))
+FACING = np.array([(0, 1, 0), (0, -1, 0), (0, 0, 1), (-1, 0, 0), (0, 0, -1), (1, 0, 0)], float)
+SLOTS = "TBNWSEM"
+
+
+RAYS = (np.arange(128) + 0.5) / 128                            # a 128 x 128 grid of sight lines per cell face
+GRID = np.stack([g.ravel() for g in np.meshgrid(RAYS, RAYS)], 1)
+HIDE = "FPACYOHT"                                              # BlockShapeNew's occlusion letters, as build_scene reads them
+
+
+def face_slots(tri, cross, slot):
+    """Per cell face letter, the slots a player sees from that side as "B50N50" (one slot alone: just its letter),
+    for faces not drawn from their own slot alone. Each of a grid of sight lines straight at the face takes the slot
+    of the first triangle facing it that it meets, so surfaces hidden behind others count for nothing. tri: (n, 3, 3)
+    triangles; cross: their edge cross products; slot: each one's paint slot (0-6). Slots under 2% are left out."""
+    out = {}
+    for f, (axis, _at) in enumerate(PLANES):
+        sign = FACING[f][axis]
+        front = cross[:, axis] * sign > 1e-9                     # back faces are culled, as in game
+        if not front.any():
+            continue                                             # nothing faces that way: the face's own slot stands
+        u, v = [a for a in range(3) if a != axis]
+        t, ts = tri[front], slot[front]
+        (x0, y0), (x1, y1), (x2, y2) = (t[:, i][:, [u, v]].T for i in range(3))
+        det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+        det = np.where(np.abs(det) < 1e-12, np.nan, det)
+        flat = t[:, :, [u, v]].reshape(-1, 2)                    # only sight lines that can meet something
+        pts = GRID[((GRID >= flat.min(0) - 1e-9) & (GRID <= flat.max(0) + 1e-9)).all(1)]
+        seen = np.zeros(7, np.int64)
+        for at in range(0, len(pts), 2048):                     # in batches: a mesh can have thousands of triangles
+            px, py = pts[at:at + 2048, :1], pts[at:at + 2048, 1:]
+            l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / det
+            l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / det
+            l2 = 1 - l0 - l1
+            inside = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
+            near = np.where(inside, (l0 * t[:, 0, axis] + l1 * t[:, 1, axis] + l2 * t[:, 2, axis]) * sign, -np.inf)
+            hit = np.isfinite(near.max(1))
+            seen += np.bincount(ts[near[hit].argmax(1)], minlength=7)
+        if not seen.any():
+            continue
+        pct = {SLOTS[i]: 100 * int(n) / int(seen.sum()) for i, n in enumerate(seen) if 100 * n >= 2 * seen.sum()}
+        total = sum(pct.values())
+        pct = {k: round(100 * v / total) for k, v in sorted(pct.items(), key=lambda kv: -kv[1])}
+        if list(pct) != [SLOTS[f]]:
+            out[SLOTS[f]] = next(iter(pct)) if len(pct) == 1 else "".join(f"{k}{v}" for k, v in pct.items())
+    return out
 
 
 def measure(model, offset):
@@ -84,11 +139,18 @@ def measure(model, offset):
         for letter, near in (("S", mid[:, 2] < 0.12), ("W", mid[:, 0] < 0.12), ("N", mid[:, 2] > 0.88), ("E", mid[:, 0] > 0.88)):
             if float(area[up & near].sum()) >= 0.15:
                 edges += letter
-    # A ridge can draw both slopes from side slots. Record the paint slots of upward-facing triangles.
-    roof = sorted({faces[i][0] for i in group[cross[:, 1] > 1e-5] if faces[i][0] < 6})
-    return {"roof_slots": roof, "lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
+    slots = face_slots(tri, cross, np.array([faces[i][0] for i in group]))
+    letters = {}                                                # paint slot -> the occlusion letter its mesh carries
+    for face, occ, *_ in faces:
+        letter = next((c for c in reversed(occ) if c in HIDE), "")
+        if face < 6 and letter:
+            letters.setdefault(SLOTS[face], letter)
+    used = {c for f, v in slots.items() for c in v if c in SLOTS and c != f}
+    hide = "".join(k + letters[k] for k in SLOTS if k in used and k in letters)       # "EOWO": E and W, rule O
+    return {"lo": [round(float(c), 3) for c in lo], "hi": [round(float(c), 3) for c in hi],
             "vol": round(vol, 3) if closed else None, "cen": [round(float(c), 3) for c in cen],
-            "cover": cover, "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
+            "cover": cover, "slots": slots, "hide": hide,
+            "split": "".join("TBNWSE"[i] for i, s in enumerate(split) if s), "edges": edges,
             "ends": ends}
 
 
@@ -113,8 +175,6 @@ def main():
         if seen[key] is None:
             continue
         entry = dict(seen[key])
-        if not name.startswith(("wedgeTip", "gable")) or entry["roof_slots"] in ([], [0]):
-            entry.pop("roof_slots")
         if pr.get("ShapeCategories"):
             entry["cat"] = pr["ShapeCategories"]
         result[name] = entry

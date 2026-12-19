@@ -9,6 +9,23 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.4 (2026-12-19)
+
+- `poi design`, `poi schemes` and `poi pack` read each outside wall face from every paint slot it shows, by its
+  share of the face (#60). A `cubeTrimHalfSplit` band now counts its trim paint on the half it covers: white siding
+  over a grey concrete band read 0% bare concrete and the same as a blue band; it now reads 11% bare and 89% alike. A
+  window's glass and frame are read from the slots they are drawn from, so paint stored where nothing shows no
+  longer counts as bare concrete. Corner roof pieces like `wedge60TipCorner` read their slopes:
+  `house_old_tudor_06`'s roof is paint 66 asphalt shingles, not unpainted wood. Poles, door and window trim,
+  crown and other pieces drawn from one slot all round are read from that slot at any turn.
+- The vanilla figures moved a little. Bare concrete on outside walls: downtown median 16% (was 18%), nine in ten
+  downtown POIs under 41% (was 40%). Elsewhere the bands moved by 3 points or less, and nine in ten POIs of a theme
+  still stay under 24-31%. 98 of 854 POIs changed main wall finish (unpainted corrugated metal is the main one on
+  27, was 37) and 27 their roof. In `poi pack`, most vanilla families read a little less alike, but
+  `apartments_*` went from 32% to 36% in common and is now flagged, like `army_*`, `cabin_*` and `warehouse_*`.
+  shapes.json drops `split` and `roof_slots` for a per-face `slots` table. The vanilla cache is measured again on
+  first use (about 30 s).
+
 ## 0.14.3 (2026-12-19)
 
 - `poi design`, `poi schemes` and `poi pack` read more buildings' outside walls. Bars, railings, chain-link and
