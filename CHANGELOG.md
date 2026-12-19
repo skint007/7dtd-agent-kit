@@ -17,7 +17,19 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   reserved no room for its other half and could export a prefab where it overwrites a neighbour. The tools also
   keep every definition of a repeated name now, as the game does. A family a mod defines twice has the variants of
   both, and a plain block keeps its name when a family by that name follows. Where two definitions make the same
-  name, the later one wins. Vanilla blocks read exactly as before.
+  name, the later one wins. When a mod's `Extends` names a block that isn't defined yet, the game stops reading
+  blocks.xml there, and the tools now treat every block after that point as missing too. Vanilla blocks read
+  exactly as before.
+
+## 0.14.8 (2026-12-19)
+
+- Fixed: `mod load-check` fails when the game can't load one of its config files (#83). A mod whose block named a
+  prefab missing from its bundle broke `blocks.xml`, and then items, recipes, loot and more, yet the check said
+  `ok: true`. The result now has `game_data_failed`, listing each file that failed with its first error lines, and
+  any entry there fails the check whether or not it names the mod. The log reader also kept only the first line of
+  each exception, so the line naming the mod was dropped. It now keeps the whole exception, which lets
+  `errors_mentioning_mod`, `server log --grep` and `client log --grep` find text in an exception's later lines. A
+  grep hit now shows the whole exception, so the matching line is never cut off.
 
 ## 0.14.7 (2026-12-19)
 
