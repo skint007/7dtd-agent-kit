@@ -7,7 +7,17 @@ someone deciding whether to update.
 Releasing: every merged change people get bumps `__version__` in `src/sdtdkit/__init__.py` (minor for features,
 patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the two disagree. The AgentBridge
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
-bridge changes, so `7dtd-kit status` can tell people to reinstall it.
+bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
+the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
+
+## 0.14.19 (2026-12-20)
+
+- Fixed: the vanilla caches no longer go stale or get shared between checkouts (#111). The vanilla tables and
+  `poi design`'s bands were keyed on the game build and a counter someone had to bump by hand, and `tier-spec` on the
+  game build alone. Now each is keyed on a hash of the kit files it is measured by too. An upgrade that changes the
+  scan measures vanilla again on first use (a minute or two, plus a few minutes for each tier's design band), and
+  two branches with different scan code each keep their own files. The figures themselves don't change. Cache files
+  from older versions are left in the cache folder (`<cache_dir>/poi`) and can be deleted.
 
 ## 0.14.17 (2026-12-20)
 

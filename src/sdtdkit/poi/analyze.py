@@ -284,12 +284,28 @@ def _vanilla_stamp(poi_dir: Path) -> str:
     return digest.hexdigest()
 
 
+POI = Path(__file__).resolve().parent
+TIER_CODE = ("analyze.py", "scripts/tts.py", "scripts/gamedata.py")     # the kit files tier_spec's figures come from
+
+
+def _code_key(files: tuple[str, ...]) -> str:
+    """A hash of the kit files (paths under sdtdkit/poi) a cache is computed by, for its file name: editing any of
+    them builds the cache again, and two checkouts with different code never share a file. Each cache lists its own
+    files beside it; add one there when its figures start depending on it."""
+    digest = hashlib.blake2b(digest_size=8)
+    for f in files:
+        data = (POI / f).read_bytes()
+        digest.update(f"{f}:{len(data)}\n".encode())
+        digest.update(data)
+    return digest.hexdigest()
+
+
 @vanilla_only()
 def tier_spec(cfg: Config, tier: int, with_census: bool = True, refresh: bool = False) -> dict:
     """What the game's own POIs of one DifficultyTier look like: sizes, sleepers, quest types, loot."""
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"
     stamp = _vanilla_stamp(poi_dir)
-    cache = cfg.cache_dir / "poi" / f"tier{tier}-{stamp}-{int(with_census)}.json"
+    cache = cfg.cache_dir / "poi" / f"tier{tier}-{stamp}-{_code_key(TIER_CODE)}-{int(with_census)}.json"
     if cache.is_file() and not refresh:
         return json.loads(cache.read_text())
     rows = []
