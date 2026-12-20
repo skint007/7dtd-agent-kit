@@ -9,6 +9,20 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.16 (2026-12-20)
+
+- Fixed: a shape that reaches into the cells around it no longer reads as a full block when it fills only part of
+  its own cell (#95). `arch3mFull` fills its cell only above half height, but its whole mesh measures just over one
+  cell, so the POI scan read it as a solid cube. A painted `catwalkV1RailSingle` beside one lost the 40% of its west
+  face drawn from its north slot. It keeps it now. Eight shapes move from full block to part: `arch3mFull` and the
+  destroyed and half 3x3 trap blocks (`cube3x3x1Destroyed`, `looseBoardsTrapBlock3x3Destroyed`, `...Half`,
+  `...HalfOffset`, and the same for `looseConcrete`). The whole 3x3 trap blocks and `cubeTileBroken` fill their own
+  cell and stay full blocks, as do all the cubes. Mod shapes follow the same rule.
+- Vanilla's figures barely move. Graded POIs, bare concrete, the `poi design` lines and `poi pack` families read
+  exactly as before. Full-block materials move by 1 point or less, mostly in the top course of outside walls, and
+  `poi shape arch3mFull` now counts the arch beside it as a shape, not a full block. The vanilla cache is measured
+  again on first use.
+
 ## 0.14.15 (2026-12-20)
 
 - Fixed: `xml-check` (and the offline half of `mod load-check`) now reads each `Extends` in blocks.xml the way the
