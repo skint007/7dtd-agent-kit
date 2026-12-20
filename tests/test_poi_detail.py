@@ -245,6 +245,66 @@ def test_indoors_survives_a_doorway_but_not_an_open_front(kit, tmp_path):
         assert indoors(b, f"bars{len(bars)}") == inside
 
 
+def test_roof_tells_a_cap_from_a_parapet(kit, tmp_path):
+    cfg, Builder, paint, d, s = kit
+    from sdtdkit.poi import catalog
+    from sdtdkit.poi.analyze import _gamedata
+    names = catalog.Names(_gamedata(cfg), catalog.load_shapes())
+
+    def roles(b, name):
+        base = tmp_path / name
+        b.save(str(base))
+        return catalog.Scan(base, names).roles()
+
+    def lot(sx, sz):
+        b = Builder(sx, 10, sz)
+        b.props = [("PrefabSize", f"{sx}, 10, {sz}"), ("YOffset", "-1"), ("DifficultyTier", "1"), ("Tags", "commercial")]
+        b.fill(0, 0, 0, sx - 1, 0, sz - 1, "terrDirt")
+        return b
+
+    def canopy(b, x1, z1):
+        """A concrete slab at y 5 from (2, 2) to (x1, z1), on posts at its corners."""
+        for x in (2, x1):
+            for z in (2, z1):
+                b.fill(x, 1, z, x, 4, z, "concreteShapes:cube")
+        b.fill(2, 5, 2, x1, 5, z1, "concreteShapes:cube")
+    # a 16x2 walkway canopy capped with plates is roof on its cap, not top course (#73 b); the cells over the posts
+    # have no sheltered air under them
+    b = lot(20, 6)
+    canopy(b, 17, 3)
+    b.fill(2, 6, 2, 17, 6, 3, "concreteShapes:plate")
+    r = roles(b, "cap")
+    assert r["roof"][2:4, 6, 2:18].sum() == 32 - 4 and not r["roof"][:, 5].any()
+    # a parapet three wide round a 16x16 deck stands on it: top course, never roof (#73 c); the deck is all roof
+    b = lot(20, 20)
+    canopy(b, 17, 17)
+    for x in range(2, 18):
+        for z in range(2, 18):
+            if min(x - 2, 17 - x, z - 2, 17 - z) < 3:
+                b.put(x, 6, z, "brickShapes:cube")
+    r = roles(b, "parapet")
+    assert not r["roof"][:, 6].any() and r["wall_out_top"][:, 6].sum() == 16 * 16 - 10 * 10
+    assert r["roof"][5:15, 5, 5:15].all()
+    # a porch roof over open air two deep beside the rooms is roof, all the way to the wall (#99)
+    b = lot(20, 20)
+    b.fill(3, 1, 6, 16, 1, 15, "woodShapes:cube")
+    for y in range(2, 5):
+        for x in range(3, 17):
+            for z in (6, 15):
+                b.put(x, y, z, "woodShapes:cube")
+        b.fill(3, y, 6, 3, y, 15, "woodShapes:cube")
+        b.fill(16, y, 6, 16, y, 15, "woodShapes:cube")
+    b.fill(3, 5, 4, 16, 5, 15, "woodShapes:cube")                     # ceiling and porch roof, z 4-5 over the porch
+    b.fill(3, 1, 3, 16, 1, 5, "woodShapes:plate")
+    b.fill(3, 2, 3, 3, 4, 3, "woodShapes:pole")
+    b.fill(16, 2, 3, 16, 4, 3, "woodShapes:pole")
+    b.fill(3, 5, 3, 16, 5, 3, "woodShapes:wedge60Tip", 2)
+    b.fill(3, 6, 4, 16, 6, 4, "woodShapes:wedge60", 2)
+    b.fill(3, 6, 5, 16, 6, 15, "woodShapes:cube")
+    r = roles(b, "porch")
+    assert r["roof"][4:6, 6, 3:17].all()
+
+
 def test_design_names_the_plain_parts(kit):
     cfg = kit[0]
     from sdtdkit.poi.design import DETAIL, _detail_findings
