@@ -16,7 +16,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   blocks wide round an open deck no longer counts as roof, and neither does one with a coping on it. On a 16x16
   deck with a parapet three wide, 56 brick cells were roof and now none are, and the deck is all roof. A parapet is
   a band up to three wide on the slab its deck's open air lands on, with air dropping past the slab on its other
-  side. A wall, sign or rooftop unit with the deck on both sides stands on the roof too. A cap has air dropping past
+  side. The deck can be soil in a bed on the slab. A wall, sign or rooftop unit with the deck on both sides stands
+  on the roof too, and so does a ledge between a wall going on up and the drop. A cap has air dropping past
   the slab on both sides, so it stays roof. A pitched roof's courses run into the next course up, and the slopes
   either side of its ridge are no deck, so all of it stays roof.
 - Fixed: a porch roof is roof again when the porch is open (#99). Next to the rooms, the scan only counted a slab
@@ -28,7 +29,7 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   of the view up.
 - A parapet over a closed room still reads as roof, as before (#108).
 - Vanilla's roofs gain 6% of their cells, mostly slabs over open halls and garage decks next to rooms that had no
-  part at all before. The top course loses 1.5%. Graded POIs (852) and bare concrete move by half a point or less.
+  part at all before. The top course loses 1.7%. Graded POIs (852) and bare concrete move by half a point or less.
   The `poi design` lines move by under 2.5 points, most in the low end of the top course (tier 2 p10 90 -> 87) and
   the roof (tier 0 p10 58 -> 60). Houses' roofs are 9% plain cubes (was 8%) and their outside walls 40% (was 41%).
   `poi pack` flags the same families. The vanilla cache is measured again on first use.

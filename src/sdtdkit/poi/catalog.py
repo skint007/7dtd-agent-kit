@@ -613,13 +613,14 @@ class Scan:
         a pillar), and it is the slab the band stands on: the deck air lands at or above the band's `foot` (the
         bottom of each solid run), so a fascia under the band doesn't matter and a lower canopy beside it is another
         roof. A cap over a canopy has air dropping past the slab on both sides, and a course of a pitched roof or a
-        ramp runs on into the next one up, so both stay roof. Returns the top cells that stand: the sky above them
-        and not right over air."""
+        ramp runs on into the next one up, so both stay roof. A cell between a wall going on up and such a drop is
+        a ledge on the wall and stands too. Returns the top cells that stand: the sky above them and not right over
+        air."""
         np = self.np
         ys = np.arange(self.sy)[None, :, None]
         last = np.maximum.accumulate(np.where(s | (self.kind == TERRAIN), ys, -1), axis=1)    # what air drops onto
-        cover = s & _shift(np.logical_or.accumulate(under, axis=1), dy=-1)
-        cover |= s & _beside(cover)
+        cover = (s | (self.kind == TERRAIN)) & _shift(np.logical_or.accumulate(under, axis=1), dy=-1)
+        cover |= s & _beside(cover)                                         # soil on a slab too
         deck = np.where(sky & np.take_along_axis(cover, np.maximum(last, 0), axis=1) & (last >= 0), last, -1)
 
         def onto(dz, dx, n, level=False):
@@ -641,12 +642,15 @@ class Scan:
         out, rim = np.zeros_like(s), np.zeros_like(s)
         for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):                      # the deck air on this side
             edge = s & _shift(~s, dz=-dz, dx=-dx, fill=True) & (_shift(last, dz=-dz, dx=-dx, fill=-1) < ys - 1)
-            out |= (onto(dz, dx, 1) & edge) | band(onto(dz, dx, 6), edge, dz, dx)
+            rise = _shift(sky, dy=1, fill=True) & _shift(s & _shift(s, dy=1), dz=dz, dx=dx)   # a wall going on
+            # up beside it, from a cell open to the sky
+            out |= ((onto(dz, dx, 1) | rise) & edge) | band(onto(dz, dx, 6), edge, dz, dx)
             out |= band(onto(dz, dx, 3, True), onto(-dz, -dx, 1), dz, dx)
             rim |= band(s, edge, dz, dx) | onto(dz, dx, 1)
+        open_up = _shift(sky, dy=1, fill=True)
         for _ in range(5):                    # a corner, where no deck air or drop lines up across it: a cell
             n = sum(_shift(out, dz=dz, dx=dx).astype(np.int8) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-            out |= rim & (n >= 2)             # with the band on two sides of it, not one (a roof's edge)
+            out |= rim & (n >= 2) & open_up   # with the band on two sides of it, not one (a roof's edge)
         while True:                           # what stands on it, up to the top
             grow = s & _shift(out, dy=-1) & ~out
             if not grow.any():
