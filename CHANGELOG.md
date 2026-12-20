@@ -19,11 +19,21 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   missing in game. `xml-check` passed that mod. It now names the element the game stops at and says how to fix it
   (put the base before the vanilla families, for example with `insertBefore xpath="/blocks/block[1]"`). A block
   extending one defined further down is caught the same way.
-- `xml-check` also catches a block named without a `:` that extends a shape variant or a `VariantHelper` (#87). It
+- Fixed: `xml-check` also catches a block named without a `:` that extends a shape variant or a `VariantHelper` (#87). It
   inherits the variant's `AutoShape`, and `Block.Init` throws on it, so blocks.xml stops there too. Add
   `param1="AutoShape"` to the `Extends`, or give the block `<property name="AutoShape" value="None"/>`. A stop at a
   block or shape a mod adds inside a `<conditional>` is a warning, since the kit can't always tell which branch the
   game takes.
+
+## 0.14.14 (2026-12-20)
+
+- Fixed: `poi render`, `poi shapes --rebuild` and the measuring of mod shape models work when the kit runs inside
+  another Python project (#94). They ran their UnityPy scripts through `uv run`, which read the folder's
+  `pyproject.toml` and refused to start when it asked for another Python (`requires-python = ">=3.13"`). They now
+  pass `--no-project`.
+- The POI reference quotes the current figure for framed windows (#86). In the median vanilla `residential` POI 69%
+  of the window cells have trim next to them (it said 84% of a house's), and in the median `commercial` POI none do
+  (it said 14%). The old figures came from an early measure. `poi design`'s `windows-unframed` check is unchanged.
 
 ## 0.14.13 (2026-12-19)
 

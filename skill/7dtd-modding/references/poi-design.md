@@ -145,8 +145,9 @@ Things the measuring settled, that a guess gets wrong:
   against the east wall). `shapes.rot_facing(name, side)` turns a carved cube's trim face (or a roof wedge's low
   side) to a side. Both raise `UnknownShape` instead of guessing.
 - **A window frame is three pieces**, all outside the wall: `windowTrimBottom` under it (sill) and, upside down,
-  over it (lintel), and a `windowTrim` strip up each side, mirrored. 84% of the window cells of a vanilla house
-  have a trim piece next to them (median), 14% of a shop's (shops band the wall blocks instead). Each piece runs
+  over it (lintel), and a `windowTrim` strip up each side, mirrored. In the median vanilla `residential` POI, 69%
+  of the window cells have a trim piece next to them (`countryresidential` 69%, `oldwest` 83%). In the median
+  `commercial` POI none do, and nine in ten frame under a fifth (shops band the wall blocks instead). Each piece runs
   its whole length or is left out: `window_trim` skips a side strip a cupboard cuts short, and where a window
   reaches the ceiling its side strips take the crown's cells (half a strip up a window, with the crown over it,
   was read as a broken frame on a walk-through).
