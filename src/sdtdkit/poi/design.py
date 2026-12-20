@@ -1883,7 +1883,7 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
         if f'name="DifficultyTier" value="{tier}"' not in t or "QuestTags" not in t:
             continue
         base = xmlf.with_suffix("")
-        if not base.with_name(base.name + ".tts").is_file():
+        if not base.with_name(base.name + ".tts").is_file() or not catalog.is_building(base.name):     # a culvert
             continue
         try:
             m = measure(cfg, base)

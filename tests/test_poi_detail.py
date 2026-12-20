@@ -235,6 +235,14 @@ def test_indoors_survives_a_doorway_but_not_an_open_front(kit, tmp_path):
     assert indoors(plates, "plates") == room
     plates.fill(1, 5, 1, 12, 5, 10, "woodShapes:plateWedge60Tip", 9)  # the same plates on their side: open sky
     assert indoors(plates, "sideways") == 0
+    # bars along the front with a wall a cell behind (#68): a walkway under the roof is outdoors, but a corridor behind
+    # barred windows in the outside wall stays indoors
+    for bars, inside in (((2, 3, 4, 5, 6, 7, 8, 9, 10, 11), 10 * 6 * 3), ((5, 6, 9, 10), 10 * 7 * 3)):
+        b = _box(Builder, paint)
+        b.fill(2, 2, 3, 11, 4, 3, "woodShapes:cube")
+        for x in bars:
+            b.fill(x, 2, 1, x, 4, 1, "steelShapes:barsCentered")
+        assert indoors(b, f"bars{len(bars)}") == inside
 
 
 def test_design_names_the_plain_parts(kit):

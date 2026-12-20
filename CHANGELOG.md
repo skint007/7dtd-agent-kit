@@ -9,6 +9,31 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.13 (2026-12-19)
+
+- Fixed: road paint and other flat pieces on the ground beside a building no longer count as its outside wall (#75).
+  A carport with brick walls and `roadPaintDash` stripes beside them read 12.8% bare concrete and now reads 0%.
+  Pieces lying flat on the lot (road paint, sidewalk plates, on the ground or a kerb) are lot now and don't hide the
+  wall behind them. Plate floors indoors and coping on a wall stay as they were.
+- Fixed: an open shed with walls two thick reads its outer layer as the outside wall (#71). A 12x12 shed with concrete
+  outside and a wood lining read 13% bare concrete with a wood bottom course, and now reads 62% with a concrete one.
+  A wall counts where structure touching the shed's roof face to face reaches it within four cells, corners,
+  stepped eaves and a facade rising past the roof included, while a wall out on the lot near a canopy stays lot.
+- Fixed: a walkway between a railing and a wall under an overhang is outdoors (#68). The wall behind it counts as an
+  outside wall again, as it does without the railing. A corridor behind barred windows in an outside wall stays
+  indoors.
+- Bridges, tunnels and culverts (`bridge_*`, `rwg_bridge_*`, `departure_bridge_*`, `perishton_bridge`,
+  `perishton_tunnel_*`, `culvert_01`) are left out of vanilla's building figures and `poi design`'s tier bands, and
+  `poi design` says it doesn't grade their parts or outside finish (#73). A capped canopy's roof and wide parapets
+  on an open deck still read as before.
+- The vanilla figures moved a little. 852 vanilla POIs have enough outside wall to grade (was 862: 16 road
+  structures left out, 6 new). Bare concrete on outside walls: the median shop or factory 11-12% (was 10-12%),
+  downtown 18% (was 17%), and nine in ten POIs of a theme stay under 23-33% (wilderness 31%, was 35%; downtown 42%,
+  was 41%). The lot shrank 5% as roof trim, upper-floor facade pieces and decals moved between the walls and the
+  lot. At tiers 1-5 the `poi design` lines moved by under 3 points. Tier 0 moved more because `culvert_01` left it:
+  nine in ten POIs use 49 shapes or more (was 19). In `poi pack`, `utility_*` (36% in common) is now flagged as alike
+  and `cabin_*` (35%) no longer is. The vanilla cache is measured again on first use (about 30 s).
+
 ## 0.14.12 (2026-12-19)
 
 - Fixed: the POI tools build a mod's shape variants the way the game does (#84). A variant starts from the block
