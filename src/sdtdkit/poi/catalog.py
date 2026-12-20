@@ -146,6 +146,15 @@ def _flat(g: dict | None) -> int:
     return out
 
 
+def _touch(g: dict | None) -> int:
+    """The own faces (bits in SIX order) a shape's bounding box reaches; a shape with no geometry reaches all six."""
+    if not g:
+        return 0b111111
+    lo, hi = g["lo"], g["hi"]
+    return sum(1 << i for i, ok in enumerate((hi[1] >= 0.98, lo[1] <= 0.02, hi[2] >= 0.98, lo[0] <= 0.02, lo[2] <= 0.02,
+                                              hi[0] >= 0.98)) if ok)
+
+
 def _panel(g: dict | None) -> bool:
     """A thin panel across a whole cell (a trellis, a railing, bars): no thicker than FLAT one way across and
     spanning the cell the other way. A ladder is narrower and an open truss fills the cell."""
@@ -271,7 +280,7 @@ class Names:
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
         self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3, window=False, trim=False,
-                          see_through=0, flat=0, panel=False, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
+                          see_through=0, flat=0, panel=False, touch=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
         self._vanilla = None            # the game's own GameData when gd has mods loaded (manifest.json names them)
         if gd.mod_paths:
@@ -334,7 +343,7 @@ class Names:
         key = name.split(":", 1)[1] if ":" in name else name
         g, src, final = self._geometry(name, key, p)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3, window=False, trim=False,
-                   see_through=0, flat=0, panel=False, door=None)
+                   see_through=0, flat=0, panel=False, touch=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
         tex = (tex + [tex[0]] * 7)[:7]                     # per paint slot, unpainted; missing slots take the first, as in game
         row["paintable"] = p.get("Mesh", "opaque") == "opaque"                             # glass ignores paint, as in game
@@ -365,10 +374,13 @@ class Names:
             row["see_through"] = _see_through(key, g)
             row["flat"] = _flat(g)
             row["panel"] = bool(row["see_through"]) and _panel(g)
+            row["touch"] = _touch(g)
         elif shape == "ModelEntity":
             row["kind"] = MODEL
         else:
             row["kind"] = OTHER
+        if row["kind"] == FULL or shape != "New":
+            row["touch"] = 0b111111                         # a full block or a legacy shape reaches every face
         row["window"] = row["kind"] in (PART, FULL, MODEL) and bool(WINDOW.search(key)) and not NOT_WINDOW.search(key)
         if final:
             self.ids[name] = len(self.rows)
@@ -379,7 +391,7 @@ class Names:
     def arrays(self) -> dict:
         if self._arrays is None:
             np = self.np
-            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "window", "trim", "see_through", "flat", "panel")}
+            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "window", "trim", "see_through", "flat", "panel", "touch")}
         return self._arrays
 
 
@@ -497,16 +509,18 @@ class Scan:
         fat[[0, -1], :, :] = True                         # beyond the prefab's sides is the open too
         fat[:, :, [0, -1]] = True
         open_air = space & (fat | ~covered)
-        # shapes lying flat on the lot outdoors: on terrain or a block that is not a screen panel standing upright
-        # (a trellis; a grate lying flat, a ladder or an open truss holds them) at the world's ground level or a kerb above it, with no indoor air
+        # shapes lying flat on the lot outdoors: on terrain or a block that reaches the top of its cell and is not a
+        # screen panel standing upright (a trellis; a grate lying flat, a ladder or an open truss holds them) at the world's ground level or a kerb above it, with no indoor air
         # over it unless open air is beside it, and beside air standing on anything at that level or a block lower (a
         # kerb), or the world's ground past the prefab's edge, or joined to one that is through others: paving, a
         # slab on the ground (over a cellar too); not a wall top, a roof deck or a room's floor
         flat = self.struct & ((a["flat"][self.gid] >> _down_face()[self.rot]) & 1 > 0)
         level = self._ground_level()                      # 0: the prefab's bottom layer stands on the world's ground
         upright = a["panel"][self.gid] & (_upright()[a["see_through"][self.gid], self.rot] > 0)
+        up = np.array((1, 0, 4, 5, 2, 3), np.int8)[_down_face()[self.rot]]          # the own face opposite the bottom
+        reaches = (a["touch"][self.gid] >> up) & 1 > 0
         on_ground = _shift(terrain | self.struct, dy=-1, fill=level == 0)
-        held = _shift(terrain | (self.struct & ~upright), dy=-1, fill=level == 0)
+        held = _shift(terrain | (self.struct & reaches & ~upright), dy=-1, fill=level == 0)
         lot_level = np.zeros((1, self.sy, 1), bool)        # the world's ground level and a kerb above it
         if level is not None:
             lot_level[:, level:level + 2, :] = True
