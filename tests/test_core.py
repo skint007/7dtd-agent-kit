@@ -158,12 +158,19 @@ def test_deploy_excludes_sources_and_protects_foreign_copies(tmp_path, monkeypat
     assert "ModInfo.xml" in marker["files"]
 
 
-def test_legacy_modinfo_is_explained(tmp_path):
+def test_modinfo_the_game_refuses_is_explained(tmp_path):
+    """Each ModInfo.xml Mod.parseModInfoV2 ignores, so the game loads none of the mod (#103)."""
     d = tmp_path / "old"
     d.mkdir()
-    (d / "ModInfo.xml").write_text('<xml><ModInfo><Name value="Old"/></ModInfo></xml>')
-    with pytest.raises(mods.ModError, match="legacy"):
-        mods.mod_info(d)
+    for xml, reason in (('<ModInfo><Name value="Old"/></ModInfo>', "legacy"),
+                        ('<Name value="M"/><Version value="1.0"/>', "non-empty DisplayName"),
+                        ('<Name value="My Mod"/><DisplayName value="M"/>', "valid non-empty Name"),
+                        ('<Name value="M"/><Name value="N"/><DisplayName value="M"/>', "exactly one 'Name'")):
+        (d / "ModInfo.xml").write_text(f"<xml>{xml}</xml>")
+        with pytest.raises(mods.ModError, match=reason):
+            mods.mod_info(d)
+    (d / "ModInfo.xml").write_text('<xml><Name value="M"/><DisplayName value="M"/><Version value=""/></xml>')
+    assert mods.mod_info(d)["Version"] is None           # a missing or bad Version only gets a warning in game
 
 
 def test_deploy_refuses_when_source_is_the_installed_copy(tmp_path, monkeypatch):

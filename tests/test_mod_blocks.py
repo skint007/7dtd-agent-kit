@@ -48,7 +48,7 @@ def mod(tmp_path, monkeypatch):
     folder = tmp_path / "test-mod"
     (folder / "Config").mkdir(parents=True)
     (folder / "Config" / "blocks.xml").write_text(MOD_BLOCKS)
-    (folder / "ModInfo.xml").write_text('<xml><Name value="TestMod"/></xml>')
+    (folder / "ModInfo.xml").write_text('<xml><Name value="TestMod"/><DisplayName value="Test"/></xml>')
     monkeypatch.setenv("SDTDKIT_MODS", "")
     from sdtdkit.poi.analyze import MODS
     token = MODS.set(None)        # find() keeps a prefab's mod for the rest of the call (here: this thread's context)
@@ -103,6 +103,7 @@ def test_mod_blocks_review_round_one(mod, tmp_path):
     (addon / "Config").mkdir(parents=True)
     (addon / "Config" / "blocks.xml").write_text('<configs><append xpath="/blocks"><block name="testPropChild">'
                                                  '<property name="Extends" value="testPropSlot"/></block></append></configs>')
+    (addon / "ModInfo.xml").write_text('<xml><Name value="TestAddon"/><DisplayName value="Addon"/></xml>')
     g = GameData(mods=[str(folder), str(addon)])
     assert g.mod_model("testPropMore") == (str(folder / "Resources/More.unity3d"), "testMore")
     assert g.mod_model("testPropChild") == (str(folder / "Resources/TestProps.unity3d"), "testSlot")
@@ -165,6 +166,8 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
     addon = tmp_path / "addon2"
     addon.mkdir()
     (addon / "ModInfo.xml").write_text('<xml><Name value="TestAddon"/></xml>')
+    assert GameData(mods=[str(folder), str(addon)]).props("testCabinet")["Model"] == "SD"   # no DisplayName: skipped (#103)
+    (addon / "ModInfo.xml").write_text('<xml><Name value="TestAddon"/><DisplayName value="Addon"/></xml>')
     g = GameData(mods=[str(folder)])
     assert g.props("concreteShapes:cube")["Texture"] == "7"
     assert g.paint_texture[250] == 7
@@ -202,7 +205,7 @@ def test_concurrent_calls_keep_their_own_mods(mod, tmp_path):
         (folder / "Config").mkdir(parents=True)
         (folder / "Config" / "blocks.xml").write_text(f'<configs><append xpath="/blocks"><block name="testSame">'
                                                       f'<property name="Place" value="{place}"/></block></append></configs>')
-        (folder / "ModInfo.xml").write_text(f'<xml><Name value="{name}"/></xml>')
+        (folder / "ModInfo.xml").write_text(f'<xml><Name value="{name}"/><DisplayName value="{name}"/></xml>')
         (folder / "Prefabs").mkdir()
         (folder / "Prefabs" / "poi.tts").write_bytes(b"")
         prefabs[name] = str(folder / "Prefabs" / "poi")

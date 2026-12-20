@@ -19,6 +19,18 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   two branches with different scan code each keep their own files. The figures themselves don't change. Cache files
   from older versions are left in the cache folder (`<cache_dir>/poi`) and can be deleted.
 
+## 0.14.18 (2026-12-20)
+
+- Fixed: `xml-check`, `mod info` and `mod load-check` refuse a ModInfo.xml the game ignores (#103). Before, they
+  only wanted a `Name`, so a mod with just `<Name>` and `<Version>` passed `xml-check`, and the game then skipped
+  it and loaded none of its patches. Now they fail with the line the game logs, before any server boots. That
+  covers a missing or empty `DisplayName`, a `Name` with anything but letters, digits, `_` and `-` (such as a
+  space), a missing, empty or doubled `Name`, and the legacy `<ModInfo>` layout. A missing or bad `Version` still
+  passes, since the game only warns about it.
+- The POI tools apply the same rule to the mods they load blocks from. A mod the game skips no longer counts for
+  `mod_loaded()`, and its patches are left out. Before, the kit applied them, and a mod without a ModInfo.xml at
+  all counted under its folder name.
+
 ## 0.14.17 (2026-12-20)
 
 - Fixed: the POI scan tells a capped canopy from a parapet (#73). A 16x2 walkway canopy with a plate cap over its
