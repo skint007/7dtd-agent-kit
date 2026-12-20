@@ -124,7 +124,7 @@ paints and props vanilla uses in each part of a building, with shares. What it s
 | Inside walls at the ceiling (`wall_in_top`) | 30-40% | `crown` (10% of those cells in houses, paint 121 Crown_oak), half-block bulkheads, floor joists, trusses |
 | Inside walls at the floor (`wall_in_base`) | 28-40% | `cubeBaseboard` (also 4Sided, ChairRail), half blocks, plates |
 | Ceilings | 49% houses, 59% shops | Houses: paint 62 Drywall_ceiling, wedges under a pitched roof. Shops: paint 106 Drop_ceiling01, half blocks and plates |
-| Roofs | 8% houses, 39% shops | Houses: `wedge60Tip` 26%, `wedge60Incline` 12%, `wedge60` 11%, ramps; paint 66 Shingles_asphalt or 47 Clay_roof. Shops: flat, paint 148 Tarpaper, half blocks, plates |
+| Roofs | 9% houses, 39% shops | Houses: `wedge60Tip` 26%, `wedge60Incline` 12%, `wedge60` 11%, ramps; paint 66 Shingles_asphalt or 47 Clay_roof. Shops: flat, paint 148 Tarpaper, half blocks, plates |
 | Floors | 61-85% | Mostly cubes; the paint does the work (75 polished wood, 36 carpet, 114 / 37 tile) |
 
 **How a shape sits.** `7dtd-kit poi shape <name>` gives a shape's size and place in its cell (from the game's

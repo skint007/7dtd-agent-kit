@@ -27,10 +27,10 @@ SHARED = 0.10          # a finish counts as one a POI is built in when it covers
 SAMPLES = 1000         # random vanilla packs drawn for the baseline (ten past the 99th percentile)
 # Findings fire past the 99th percentile of the random vanilla packs and, for pack-looks-alike, over 35% in
 # common. Vanilla families built as a set share a look on purpose: house_old_* (14%) and farm_* (28%) are past their
-# p99 but under the floor. At these lines five vanilla families of four POIs or more (by name prefix) are flagged as
-# alike: army_* (40%, rust black throughout), warehouse_* (52%), water_* (40%), motel_* (36%) and utility_* (36%);
-# cabin_* (35%) and apartments_* (34%) sit at or just under the floor. The first scripted pack (59%) is flagged on
-# both.
+# p99 but under the floor. At these lines six vanilla families of four POIs or more (by name prefix) are flagged as
+# alike: army_* (40%, rust black throughout), warehouse_* (52%), water_* (40%), motel_* (36%), utility_* (36%) and
+# cabin_* (35.2%, just over the floor); apartments_* (34%) sits just under it. The first scripted pack (59%) is
+# flagged on both.
 OVER_PCT = 99
 ALIKE_FLOOR = 0.35
 
