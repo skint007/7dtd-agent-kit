@@ -1,7 +1,7 @@
 """Measures the geometry of every block shape from the game's own meshes, at rotation 0.
 
 Usage (needs UnityPy, so run it through uv; `7dtd-kit poi shapes --rebuild` does):
-  uv run -q --python 3.12 --with UnityPy --with numpy --with pillow --with lz4 --with texture2ddecoder \
+  uv run -q --no-project --python 3.12 --with UnityPy --with numpy --with pillow --with lz4 --with texture2ddecoder \
       python -I shape_geometry.py <out.json> [extra block names, one per line, in a file]
   ... python -I shape_geometry.py --models <models.json> <out.json>
 The second form measures the models a call's mods draw (catalog.Names): models.json is a list of
