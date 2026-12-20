@@ -477,7 +477,7 @@ def build_parser() -> argparse.ArgumentParser:
                                      "building, shapes in use, window trim)")
     c.add_argument("prefab")
     c.add_argument("--tier", type=int)
-    c.add_argument("--refresh", action="store_true", help="Re-measure the vanilla band (cached per game build)")
+    c.add_argument("--refresh", action="store_true", help="Re-measure the vanilla band (cached per game build and measuring code)")
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("palette", help="What vanilla builds each part of a building from (materials, shapes, paints, props), "
                                       "by theme: outside walls and their top and bottom courses, inside walls, floors, "

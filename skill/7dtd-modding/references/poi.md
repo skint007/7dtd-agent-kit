@@ -36,7 +36,7 @@ itself; for a prefab elsewhere export `SDTDKIT_MODS` before running them. Render
 
 Shape geometry ships with the kit (`scripts/shapes.json`); `poi shapes --rebuild` re-measures it after a game
 update (needs uv, like renders). Vanilla usage and the palette are measured from the installed game on first
-use (about 15 s) and cached per game build.
+use (about 15 s) and cached per game build. An edit to the kit's scan code measures them again.
 
 ## Files
 

@@ -52,7 +52,7 @@ from collections import Counter, deque
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
+from .analyze import PrefabError, _code_key, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
 
 # Block families, by name. Measured on v3.4 vanilla POIs (see references/poi-design.md).
 DEBRIS = re.compile(r"^(garbage_decor|bloodDecor|glassBroken|rubble|cntTrashPile|rubbishDecor|newspaperDecor|glassDebris|gore|"
@@ -1863,7 +1863,10 @@ DETAIL = ("plain_cube_pct", "distinct_shapes", "windows_framed_pct") + tuple(f"{
 BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_100_floor", "surface_worn_pct",
           "windows_broken_or_boarded_pct", "lot_debris", "wall_furniture_against_something_pct",
           "loot_room_containers") + DETAIL
-BAND = 9        # bump when a banded figure is added or measured differently: the cached bands are keyed on it
+# The kit files measure() is computed by on top of catalog.SCAN_CODE (paths under sdtdkit/poi). The cached bands are
+# keyed on a hash of both.
+BAND_CODE = ("design.py", "layout.py", "facing.py", "scripts/fronts.py", "scripts/fronts.json", "scripts/furnish.py",
+             "scripts/prefab_builder.py", "scripts/terrain.py")
 
 
 @vanilla_only()
@@ -1872,7 +1875,7 @@ def vanilla_band(cfg: Config, tier: int, refresh: bool = False) -> dict:
     poi_dir = _game(cfg) / "Data/Prefabs/POIs"
     stamp = _vanilla_stamp(poi_dir)
     from . import catalog
-    cache = cfg.cache_dir / "poi" / f"design-tier{tier}-{stamp}-d{catalog.MEASURE}-b{BAND}.json"
+    cache = cfg.cache_dir / "poi" / f"design-tier{tier}-{stamp}-{_code_key(catalog.SCAN_CODE + BAND_CODE)}.json"
     if cache.is_file() and not refresh:
         return json.loads(cache.read_text())
     vals = {k: [] for k in BANDED}

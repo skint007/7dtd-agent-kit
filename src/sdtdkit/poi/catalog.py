@@ -8,10 +8,10 @@ nobody can learn by reading a list, so this module reads the game instead:
   - scripts/shapes.json (ships with the kit): each shape's bounding box, volume, centre of mass and face coverage,
     measured from its mesh, and the side it faces. scripts/shapes.py turns that into rotations. Rebuilt by
     `7dtd-kit poi shapes --rebuild` (needs uv, like renders).
-  - vanilla usage (measured from the installed game on first use, cached per game build): where vanilla puts each
-    shape (how often, what stands on each side of it, in which part of a building, in which POIs), and the
-    palette: per theme (residential, commercial, industrial...) and per part of a building (outside walls and
-    their top and bottom courses, inside walls, floors, ceilings, roofs, the lot), the materials, shapes, paints
+  - vanilla usage (measured from the installed game on first use, cached per game build and SCAN_CODE): where
+    vanilla puts each shape (how often, what stands on each side of it, in which part of a building, in which POIs),
+    and the palette: per theme (residential, commercial, industrial...) and per part of a building (outside walls
+    and their top and bottom courses, inside walls, floors, ceilings, roofs, the lot), the materials, shapes, paints
     and props vanilla uses there.
 
 `Scan` is the per-prefab reading both come from; `poi design` uses it to grade a prefab's detail against the same
@@ -31,13 +31,16 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..config import Config
-from .analyze import PrefabError, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
+from .analyze import PrefabError, _code_key, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 21           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+# The kit files Scan and the vanilla tables are computed by (paths under sdtdkit/poi). The vanilla cache is keyed on
+# a hash of them, so an edit to one measures vanilla again.
+SCAN_CODE = ("catalog.py", "analyze.py", "scripts/shapes.py", "scripts/shapes.json", "scripts/tts.py",
+             "scripts/poi_edit.py", "scripts/gamedata.py")
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -1215,7 +1218,7 @@ def _tables(s: dict, geo: dict) -> dict:
 
 def _cache(cfg: Config) -> Path:
     stamp = _vanilla_stamp(_game(cfg) / "Data/Prefabs/POIs")
-    return cfg.cache_dir / "poi" / f"vanilla-build-{MEASURE}-{stamp}.json"
+    return cfg.cache_dir / "poi" / f"vanilla-build-{stamp}-{_code_key(SCAN_CODE)}.json"
 
 
 def _write_whole(path: Path, text: str) -> None:
@@ -1229,7 +1232,7 @@ def _write_whole(path: Path, text: str) -> None:
 
 def vanilla(cfg: Config, refresh: bool = False) -> dict:
     """Where vanilla puts every shape and what it builds each part of a building from: measured from the
-    installed game on first use (about 15 s), then cached per game build."""
+    installed game on first use (about 15 s), then cached per game build and SCAN_CODE."""
     cache = _cache(cfg)
     if cache.is_file() and not refresh:
         return json.loads(cache.read_text())
