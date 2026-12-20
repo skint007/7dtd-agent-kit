@@ -198,7 +198,8 @@ modular closet piece without walls round it: a hanger floating in the bedroom; 9
 `umbrella-without-table`, `prop-floating`, `device-facing-away`, `desk-facing-wall`, `lights-unlit`,
 `live-workstation`, `exterior-door-no-steps`, `weak-gated-door`, `post-cap-off-centre` (a pole in a corner of a
 post's top or a half-depth bar sticking up; finish posts flush with `pillar100` or a cube; 1 of 387),
-`floating-on-slab` (a block or prop on a plate laid flat or a bottom half block hovers over it; 8 of 387), and
+`floating-on-slab` (a block or prop on a plate laid flat or a bottom half block hovers over it; 8 of 387),
+`sign-letters-off-board` (letters whose board doesn't touch them: a sheet on the far side of its cell; vanilla 2 of 679 letters), and
 `multiblock-overlaps` (an error: 13 of 1,105 vanilla POIs, where truck parts and rubble ramps are laid over each
 other).
 Two are listed for a person to judge, because vanilla does them on purpose too: `door-blocked` (4% of vanilla

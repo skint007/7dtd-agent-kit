@@ -34,6 +34,9 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   has a block keeps what was there. When that block doesn't reach the top of its cell (a roof's plates, a bottom half
   block, a prop, water), the part's block above it now shows up in the result's `floating` list. The result also gets
   a `warning`, and stamp raises a `UserWarning`. Existing callers work unchanged.
+- New `sign-letters-off-board`: `signLetter_*` letters whose board doesn't reach the face they sit on (a sheet at
+  the far side of the next cell, or air), so they float off it in game. Vanilla mounts all but 2 of its 679 letters on
+  something that touches them, so it fires from 3.
 - Fixed: `Builder.save` (and `poi edit blend-terrain`, `terrain-gap`) now blend the floor slab under a doorway or an
   open building front where it meets the yard's terrain. Those cells are marked inside, so they were skipped and kept
   air density, and in game the dirt dipped away from the sill. The terrain side still has to be outdoors.

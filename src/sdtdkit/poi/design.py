@@ -1062,6 +1062,58 @@ def _exterior(g: _Grid, n_arr, solid) -> dict:
 FACE_DIR = {2: (0, 1), 3: (-1, 0), 4: (0, -1), 5: (1, 0)}      # paint byte -> outward direction (north, west, south, east)
 
 
+def _letters_off_board(g: _Grid) -> tuple[dict, list]:
+    """Sign letters with nothing at their back face. A `signLetter_*` shape is a thin cut-out against one face of its
+    cell; the board behind it must reach that face. Vanilla mounts them on cubes, plates on the near side, bars,
+    rails, trim and security grilles, all of which touch the shared face. A sheet standing at the far side of the
+    next cell leaves the letters floating nearly a block off it (seen in game on a pole sign)."""
+    from .scripts import shapes
+    np = g.np
+    ids = [i for i, n in g.nim.items() if ":signLetter" in n]
+    if not ids:
+        return {"sign_letters": 0, "sign_letters_off_board": 0}, []
+    total, off = 0, []
+    for z, y, x in np.argwhere(np.isin(g.type, ids)):
+        x, y, z = int(x), int(y), int(z)
+        n, r = g.name(x, y, z), int(g.rot[z, y, x])
+        if r >= 24 or not shapes.known(n):
+            continue
+        lo, hi = shapes.box(n, r)
+        if hi[2] - lo[2] < 0.15:
+            back = "south" if lo[2] < 0.5 else "north"
+        elif hi[0] - lo[0] < 0.15:
+            back = "west" if lo[0] < 0.5 else "east"
+        else:
+            continue                                            # lying flat on a roof or a floor
+        total += 1
+        dx, dz = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}[back]
+        nx, nz = x + dx, z + dz
+        if not (0 <= nx < g.sx and 0 <= nz < g.sz):
+            off.append((x, y, z))
+            continue
+        nn = g.name(nx, y, nz)
+        if nn == "air" or not nn:
+            off.append((x, y, z))
+            continue
+        nr = int(g.rot[nz, y, nx])
+        if not shapes.known(nn) or nr >= 24:
+            continue                                            # a model or a full block: assume it reaches
+        nlo, nhi = shapes.box(nn, nr)
+        reaches = {"north": nlo[2] <= 0.05, "south": nhi[2] >= 0.95, "east": nlo[0] <= 0.05, "west": nhi[0] >= 0.95}[back]
+        if not reaches:
+            off.append((x, y, z))
+    findings = []
+    # vanilla: 2 of 679 letters in 97 POIs, both in one ruined skyscraper (remnant_skyscraper_04)
+    if len(off) >= 3:
+        findings.append(dict(check="sign-letters-off-board", severity="warn", cells=off[:20],
+                             message=f"{len(off)} of {total} sign letters have nothing at their back: the board behind "
+                                     "doesn't reach the face they sit on (a sheet or plate on the far side of the next "
+                                     "cell, or air), so in game they float off it. Put the board's plate on the letters' "
+                                     "side of its cell (details.put_toward(..., <letters' side>)) or use a full cube; "
+                                     "vanilla mounts all but 2 of its 679 letters on something that touches them."))
+    return {"sign_letters": total, "sign_letters_off_board": len(off)}, findings
+
+
 def _paint_columns(g: _Grid) -> tuple[dict, list]:
     """Banded paints on 1-wide vertical strips (pilasters, pillars, door jambs 3+ tall)."""
     np = g.np
@@ -2027,7 +2079,7 @@ def measure(cfg: Config, base: Path) -> dict:
     s_stats, s_find = _stairs(g, view)
     t_stats, t_find = _traps(g)
     p_stats, p_find = _paint_columns(g)
-    for check in (_stair_paint(g), _post_caps(g), _on_slabs(g, view)):
+    for check in (_stair_paint(g), _post_caps(g), _on_slabs(g, view), _letters_off_board(g)):
         p_stats.update(check[0])
         p_find += check[1]
     o_stats, o_find = _facing(g, view)

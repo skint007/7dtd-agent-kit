@@ -755,3 +755,23 @@ def test_door_sill_meeting_yard_terrain_is_blended(kit, tmp_path):
     assert p.density[5, 2, 5] == terrain.EDGE_DENSITY            # the sill under the doorway
     assert p.density[5, 2, 3] == terrain.EDGE_DENSITY            # the slab under the wall beside it, as before
     assert not [f for f in measure(cfg, Path(base))["findings"] if f["check"] == "terrain-gap"]
+
+
+def test_sign_letters_off_their_board_are_flagged(kit, tmp_path):
+    """A pole sign's board was a sheet at the far side of its cell, and the letters floated nearly a block off it in
+    game. On a cube, or a sheet on the letters' side of its cell, they touch."""
+    cfg, Builder, paint, _ = kit
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/sdtdkit/poi/scripts"))
+    import details
+
+    def sign(toward):
+        b = Builder(10, 6, 6)
+        b.props = [("PrefabSize", "10, 6, 6"), ("YOffset", "0"), ("DifficultyTier", "1")]
+        b.fill(0, 0, 0, 9, 0, 5, "concreteShapes:cube", 0, paint(2))
+        for x in range(2, 8):
+            details.put_toward(b, x, 3, 3, "corrugatedMetalShapes:plate", toward, tex=paint(153))
+        for i, c in enumerate("truck"):
+            details.put_facing(b, 2 + i, 3, 2, "corrugatedMetalShapes:signLetter_" + c, "south", tex=paint(151))
+        return b
+    assert "sign-letters-off-board" in _findings(cfg, sign("north"), tmp_path, "far")
+    assert "sign-letters-off-board" not in _findings(cfg, sign("south"), tmp_path, "near")
