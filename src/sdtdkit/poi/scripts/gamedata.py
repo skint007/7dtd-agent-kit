@@ -112,6 +112,23 @@ class _Meta(NamedTuple):
 NO_META = _Meta(None, None, False, False)
 
 
+class Stop(NamedTuple):
+    """The <block> element the game stops reading blocks.xml at (GameData.blocks_stop): the shape whose variant it
+    couldn't build (None for a plain block), the Extends value to blame and the <block> or <shape> it's on, why it
+    throws, whether that name is registered further down, and how many <block> elements follow, which the game never
+    reads. `reason` is "missing" (the first Extends names no block yet: "Could not find Extends block"), "drops" (the
+    last Extends loaded does, which the drop copy reads: a NullReferenceException in Block.CopyDroppedFrom) or
+    "autoshape" (a block whose name has no ':' extends a family:shape variant or a VariantHelper and inherits its
+    AutoShape, so Block.Init splits its name at ':' and throws an IndexOutOfRangeException)."""
+    element: ET.Element
+    shape: str | None
+    missing: str
+    owner: ET.Element
+    reason: str
+    defined_later: bool
+    later: int
+
+
 def _meta(el):
     """The _Meta of an element (NO_META for none, or one with no Extends and no drop elements)."""
     if el is None:
@@ -341,6 +358,41 @@ class GameData:
             return False
         last = sm.last if sm.last is not None else fm.last
         return fm.dropoff or sm.dropoff or sm.drop or last == ext[0] or self._where(last, False) is not None
+
+    def blocks_stop(self):
+        """Where the game stops reading blocks.xml, as a Stop, or None when it reads it all: where _register stops, or
+        before that at a block that inherits a variant's AutoShape. exists() doesn't model the AutoShape case."""
+        pos = self._stop
+        for p in range(pos):
+            el = self._elements[p]
+            name, ext = el.get("name") or "", _meta(el).ext
+            if ("shapes" in el.attrib or ":" in name or not ext or ":" not in ext[0] or "AutoShape" in _skip(ext[1])
+                    or el.find("property[@name='AutoShape']") is not None):
+                continue
+            found = self._where(ext[0], False, p)
+            if found and found[0] is not None:         # a family's variant or helper
+                return Stop(el, None, ext[0], el, "autoshape", False, len(self._elements) - p - 1)
+        if pos >= len(self._elements):
+            return None
+        el = self._elements[pos]
+        shape, fam, mine = None, None, ()
+        if "shapes" in el.attrib:
+            fam = next(f for fams in self._fams.values() for f in fams if f.pos == pos)
+            shape = fam.order[fam.upto]
+            mine = {f"{el.get('name')}:{n}" for n in fam.order[:fam.upto]}    # its own variants made before it
+        shape_el = self.shapes[shape] if shape is not None else None
+        fm, sm = _meta(el), _meta(shape_el)
+        # (name, the element whose Extends it is) for the first Extends, then the drop copy's
+        first = (fm.ext[0], el) if fm.ext else (sm.ext[0], shape_el)
+        last = (sm.last, shape_el) if sm.last is not None else (fm.last, el)
+        missing, owner = next((n for n in (first, last) if n[0] not in mine and self._where(n[0], False, pos) is None),
+                              first)
+        # registered further down: not the element that failed (it may extend itself), nor its own earlier variants
+        found = self._where(missing, False)
+        later = found is not None and (found[1] > pos if found[0] is None else found[0].pos > pos or (
+            found[0] is fam and (found[1] is HELPER or fam.index[found[1]] > fam.upto)))
+        return Stop(el, shape, missing, owner, "drops" if missing != first[0] else "missing", later,
+                    len(self._elements) - pos - 1)
 
     def exists(self, name):
         """Whether the game registers a block by this name (see _register). A family such as woodShapes is not a block
