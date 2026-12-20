@@ -1959,7 +1959,7 @@ def _detail_findings(cfg: Config, s: dict, band: dict, tier: int, props: dict, b
         out.append(dict(check="windows-unframed", severity="warn",
                         message=f"{s['windows_framed_pct']}% of {s['windows_to_outside']} outside window cells have trim next to them. "
                                 f"Vanilla tier {tier}: median {b['median']}%, nine in ten POIs over {b['p10']}% (houses "
-                                "frame nearly all, shop fronts fewer). details.window_trim adds the sill, lintel and "
+                                "frame most, shop fronts few). details.window_trim adds the sill, lintel and "
                                 "side strips vanilla uses (windowTrimBottom, windowTrim).",
                         cells=bare.get("windows", [])))
     return out
