@@ -22,14 +22,16 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 - Fixed: a porch roof is roof again when the porch is open (#99). Next to the rooms, the scan only counted a slab
   as roof with indoor air under it. So when 0.14.13 opened the porch walkway in `remnant_farm_02`, 24 cells of the
   farmhouse's eave course turned into top course. Sheltered air two deep right under a slab now counts too, such as
-  a porch, an open hall or a garage deck. Under a one-cell eave the air has the sky beside it, or the air under a
-  higher canopy past it, so eaves stay top course. A sign hanging over a garage deck is a wall, not roof.
+  a porch, an open hall or a garage deck. That includes an overhang two cells deep, like the rest of that eave
+  ring and `house_old_pyramid_01`'s. A one-cell eave stays top course, because its air has the sky beside it or
+  the air under a roof at another height past it. A sign over a deck or a canopy stays wall, since it covers none
+  of the view up.
 - A parapet over a closed room still reads as roof, as before (#108).
 - Vanilla's roofs gain 6% of their cells, mostly slabs over open halls and garage decks next to rooms that had no
-  part at all before. Graded POIs (852) and bare concrete move by half a point or less. The `poi design` lines move
-  by up to 3 points, most in the low end of the top course (tier 2 p10 90 -> 86) and the roof (tier 0 p10 58 ->
-  61). Houses' roofs are 9% plain cubes (was 8%) and their outside walls 40% (was 41%). `poi pack` flags the same
-  families. The vanilla cache is measured again on first use.
+  part at all before. The top course loses 1.5%. Graded POIs (852) and bare concrete move by half a point or less.
+  The `poi design` lines move by under 2.5 points, most in the low end of the top course (tier 2 p10 90 -> 87) and
+  the roof (tier 0 p10 58 -> 60). Houses' roofs are 9% plain cubes (was 8%) and their outside walls 40% (was 41%).
+  `poi pack` flags the same families. The vanilla cache is measured again on first use.
 
 ## 0.14.16 (2026-12-20)
 

@@ -294,7 +294,8 @@ class Names:
         self.np = np
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
-        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3, window=False, trim=False,
+        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3,
+                          covers=(False,) * 3, window=False, trim=False,
                           see_through=0, flat=0, panel=False, touch=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
         self._vanilla = None            # the game's own GameData when gd has mods loaded (manifest.json names them)
@@ -357,7 +358,8 @@ class Names:
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
         g, src, final = self._geometry(name, key, p)
-        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3, window=False, trim=False,
+        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3,
+                   covers=(False,) * 3, window=False, trim=False,
                    see_through=0, flat=0, panel=False, touch=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
         tex = (tex + [tex[0]] * 7)[:7]                     # per paint slot, unpainted; missing slots take the first, as in game
@@ -385,6 +387,7 @@ class Names:
             # the whole view up; turned on its side it blocks next to none.
             solid = g is None or (vol is not None and vol >= 0.3)
             row["roofing"] = tuple(solid or b >= ROOF for b in (g or {}).get("blocks", (1, 1, 1)))
+            row["covers"] = tuple(solid or b > 0 for b in (g or {}).get("blocks", (1, 1, 1)))   # any of the view up
             # Generic trim panels also run the full length of a wall, even under bare windows.
             row["trim"] = bool(WINDOW_TRIM.search(key)) and (vol is None or vol < 0.25)
             row["see_through"] = _see_through(key, g)
@@ -407,7 +410,7 @@ class Names:
     def arrays(self) -> dict:
         if self._arrays is None:
             np = self.np
-            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "window", "trim", "see_through", "flat", "panel", "touch")}
+            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "covers", "window", "trim", "see_through", "flat", "panel", "touch")}
         return self._arrays
 
 
@@ -605,8 +608,8 @@ class Scan:
         a band of a layer's solid cells between open air that drops onto the roof (the deck) and, on the far side,
         air that drops past it (two cells or more below the layer). The band is one cell across, or two or three on
         a deck at least six across (a stepped roof's top course is about as wide as the step below it). With the
-        deck on both sides it is up to three across, each deck level for three cells, so the courses of a pitched
-        roof are no deck to its ridge. The roof is a slab with `under` air somewhere below it (or beside that, over
+        deck on both sides it is up to three across, one of them level for three cells, so the slopes either side of
+        a pitched roof's ridge are no deck to it. The roof is a slab with `under` air somewhere below it (or beside that, over
         a pillar), and it is the slab the band stands on: the deck air lands at or above the band's `foot` (the
         bottom of each solid run), so a fascia under the band doesn't matter and a lower canopy beside it is another
         roof. A cap over a canopy has air dropping past the slab on both sides, and a course of a pitched roof or a
@@ -639,10 +642,11 @@ class Scan:
         for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):                      # the deck air on this side
             edge = s & _shift(~s, dz=-dz, dx=-dx, fill=True) & (_shift(last, dz=-dz, dx=-dx, fill=-1) < ys - 1)
             out |= (onto(dz, dx, 1) & edge) | band(onto(dz, dx, 6), edge, dz, dx)
-            out |= band(onto(dz, dx, 3, True), onto(-dz, -dx, 3, True), dz, dx)
+            out |= band(onto(dz, dx, 3, True), onto(-dz, -dx, 1), dz, dx)
             rim |= band(s, edge, dz, dx) | onto(dz, dx, 1)
-        for _ in range(3):                    # a corner, where no deck air or drop lines up across it
-            out |= rim & _beside(out)
+        for _ in range(5):                    # a corner, where no deck air or drop lines up across it: a cell
+            n = sum(_shift(out, dz=dz, dx=dx).astype(np.int8) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            out |= rim & (n >= 2)             # with the band on two sides of it, not one (a roof's edge)
         while True:                           # what stands on it, up to the top
             grow = s & _shift(out, dy=-1) & ~out
             if not grow.any():
@@ -684,25 +688,26 @@ class Scan:
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
         footprint = rooms | round_it(sheltered.any(axis=1), 1) | round_it(joined.any(axis=1), 0)
-        # a slab with the sky above and sheltered air right under its solid run (soil on it included) is a roof too,
-        # unless it stands on a roof (a parapet). Near the rooms only air two deep counts (a porch): under a one-cell
-        # eave it has the open sky beside it, or air under a higher roof than its own (a canopy past it), and that
-        # eave is the top course.
+        # a slab with the sky above and sheltered air right under its solid run (soil on it included) is a roof too
+        # when it covers any of the view up (not a sign) and doesn't stand on a roof (a parapet). Near the
+        # rooms only air two deep counts (a porch): under a one-cell eave it has the open sky beside it, or air under
+        # a roof at another height (a canopy past it), and that eave is the top course.
         sky = out_air & ~z["covered"]
         ys = np.arange(self.sy)[None, :, None]
         foot = np.maximum.accumulate(np.where(s, -1, ys), axis=1) + 1                        # bottom of each solid run
         stands = self._standing(s, foot, sheltered | in_air, sky)
-        roofing = self.names.arrays()["roofing"][self.gid, _up_axis()[self.rot]] & self.struct
+        a, up = self.names.arrays(), _up_axis()[self.rot]
+        roofing = a["roofing"][self.gid, up] & self.struct
         lid = np.minimum.accumulate(np.where(roofing, ys, self.sy)[:, ::-1], axis=1)[:, ::-1]
         lid = _shift(lid, dy=1, fill=self.sy)                  # the height of the first roofing above each cell
         opening = np.zeros_like(s)
         for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            higher = _shift(out_air, dz=dz, dx=dx) & (_shift(lid, dz=dz, dx=dx) > lid)
-            opening |= _shift(sky, dz=dz, dx=dx, fill=True) | higher
+            other = _shift(out_air, dz=dz, dx=dx) & (_shift(lid, dz=dz, dx=dx) != lid)
+            opening |= _shift(sky, dz=dz, dx=dx, fill=True) | other
         deep = sheltered & (~rooms | ~opening)
         bed = np.maximum.accumulate(np.where(s | z["terrain"], -1, ys), axis=1) + 1
         under = np.take_along_axis(deep, np.maximum(bed - 1, 0), axis=1) & (bed > 0)
-        roof |= s & _shift(sky, dy=1, fill=True) & under & ~stands
+        roof |= s & a["covers"][self.gid, up] & _shift(sky, dy=1, fill=True) & under & ~stands
         # past the prefab's edge is outdoors; what stands on a roof is a wall (a parapet's top course)
         wall_out = s & (_beside(out_air, fill=True) | stands) & ~roof & footprint
         # past the edge is outdoor ground at the world's ground level, so a wall built on the edge has a bottom course
