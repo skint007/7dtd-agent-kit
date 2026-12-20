@@ -289,18 +289,26 @@ POI = Path(__file__).resolve().parent
 TIER_CODE = ("analyze.py", "scripts/tts.py", "scripts/gamedata.py")     # the kit files tier_spec's figures come from
 
 
-@functools.cache
 def _code_key(files: tuple[str, ...]) -> str:
     """A hash of the kit files (paths under sdtdkit/poi) a cache is computed by, for its file name: editing any of
     them builds the cache again, and two checkouts with different code never share a file. Each cache lists its own
-    files beside it; add one there when its figures start depending on it. Hashed once per process, as the code it
-    runs is: a long-running MCP server goes on running the code it imported after the files change."""
+    files beside it; add one there when its figures start depending on it. Data files are read each call, as the
+    code reads them. Python files are hashed once per process, as the code it runs: a long-running MCP server goes
+    on running what it imported, so restart it after editing the scan."""
     digest = hashlib.blake2b(digest_size=8)
     for f in files:
-        data = (POI / f).read_bytes()
-        digest.update(f"{f}:{len(data)}\n".encode())
-        digest.update(data)
+        digest.update(f"{f}:{_loaded(f) if f.endswith('.py') else _digest(POI / f)}\n".encode())
     return digest.hexdigest()
+
+
+@functools.cache
+def _loaded(f: str) -> str:
+    """A kit Python file's hash as this process first read it."""
+    return _digest(POI / f)
+
+
+def _digest(path: Path) -> str:
+    return hashlib.blake2b(path.read_bytes(), digest_size=16).hexdigest()
 
 
 @vanilla_only()

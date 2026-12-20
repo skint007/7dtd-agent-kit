@@ -901,9 +901,11 @@ def mod_geometry(models: list[tuple]) -> dict:
     (_drawn: Model, ModelOffset, (bundle, prefab) or None) the vanilla table has no entry for. Each is cached on disk with
     the size and mtime of the file it comes from (a mod's bundle, or the game's shapes bundle) and of the measuring
     code, so a rebuilt bundle is measured again; entries whose file is gone (a throwaway mod) are dropped."""
+    import hashlib
     from ..config import load
     cfg = load()
-    code = _code_key(("scripts/render/shape_geometry.py", "scripts/render/build_scene.py"))
+    code = hashlib.sha1(b"".join((SCRIPTS / "render" / f).read_bytes()
+                                 for f in ("shape_geometry.py", "build_scene.py"))).hexdigest()[:12]
     shapes = _game(cfg) / "Data/Addressables/Standalone/shapes_assets_all.bundle"
 
     def entry(m):
