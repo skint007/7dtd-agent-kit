@@ -150,7 +150,8 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
   </conditional>
   <insertAfter xpath="/blocks/block[@name='noSuchBlock']"><block name="testOrphan"/></insertAfter>
   <append xpath="/blocks"><block name="testTrimShapes" shapes="trim"/><block name="testWideShapes" shapes="testWide"/>
-    <block name="testVariantChild"><property name="Extends" value="concreteShapes:cube"/></block></append>
+    <block name="testVariantChild"><property name="Extends" value="concreteShapes:cube" param1="AutoShape"/></block>
+    <block name="testShapeChild"><property name="Extends" value="concreteShapes:cube"/></block></append>
   <insertBefore xpath="/blocks/block[1]"><block name="testWideBase"><property name="MultiBlockDim" value="2,1,1"/></block>
   </insertBefore>
 </configs>""")
@@ -176,8 +177,10 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
     # a shape's Extends names a block the variant is built from: a wrong size lets Builder overlap the other half (#84)
     assert g.multidim("testWideShapes:testWideCube") == g.multidim("testWideShapes:VariantHelper") == (2, 1, 1)
     assert GameData(mods=[str(folder), str(addon)]).props("testCabinet")["Model"] == "HD"   # game_loaded(): can't tell
-    # a shape base appended after the vanilla shapes="All" families stops the game reading blocks.xml at the first of
-    # them, so every block after it goes missing in game; xml-check must say so, and take the family:shape Extends (#87)
+    # the game stops reading blocks.xml, and every block after goes missing in game (#87): at a block named without a
+    # ':' that inherits a variant's AutoShape; earlier, at the first vanilla shapes="All" family, when a shape's base
+    # is appended after it. xml-check must say so, and take a family:shape Extends
+    assert g.blocks_stop().element.get("name") == "testShapeChild"
     from sdtdkit.xmlcheck import check_mod
     blocks = folder / "Config" / "blocks.xml"
     blocks.write_text(blocks.read_text().replace('<insertBefore xpath="/blocks/block[1]">', '<append xpath="/blocks">')

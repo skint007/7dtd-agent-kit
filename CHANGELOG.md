@@ -19,6 +19,11 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   missing in game. `xml-check` passed that mod. It now names the element the game stops at and says how to fix it
   (put the base before the vanilla families, for example with `insertBefore xpath="/blocks/block[1]"`). A block
   extending one defined further down is caught the same way.
+- `xml-check` also catches a block named without a `:` that extends a shape variant or a `VariantHelper` (#87). It
+  inherits the variant's `AutoShape`, and `Block.Init` throws on it, so blocks.xml stops there too. Add
+  `param1="AutoShape"` to the `Extends`, or give the block `<property name="AutoShape" value="None"/>`. A stop at a
+  block or shape a mod adds inside a `<conditional>` is a warning, since the kit can't always tell which branch the
+  game takes.
 
 ## 0.14.13 (2026-12-19)
 
