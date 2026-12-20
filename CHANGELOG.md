@@ -27,7 +27,8 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   ring and `house_old_pyramid_01`'s. A one-cell eave stays top course, because its air has the sky beside it or
   the air under a roof at another height past it. A sign over a deck or a canopy stays wall, since it covers none
   of the view up.
-- A parapet over a closed room still reads as roof, as before (#108).
+- A parapet over a closed room still reads as roof, as before (#108). So does part of a wide parapet with a
+  coping on its inner ring or a rooftop unit close to it (#109).
 - Vanilla's roofs gain 6% of their cells, mostly slabs over open halls and garage decks next to rooms that had no
   part at all before. The top course loses 1.7%. Graded POIs (852) and bare concrete move by half a point or less.
   The `poi design` lines move by under 2.5 points, most in the low end of the top course (tier 2 p10 90 -> 87) and
