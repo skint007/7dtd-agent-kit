@@ -63,6 +63,9 @@ def to_string(el) -> str:
 
 # The config files the POI scripts read, which mod_config() writes with the active mods applied.
 POI_FILES = ("blocks.xml", "shapes.xml", "painting.xml")
+# The kit files mod_config()'s output comes from, for analyze._code_key (so relative to sdtdkit/poi). Its manifest
+# records their hash, so a kit update that changes how patches apply builds the folder again.
+CONFIG_CODE = ("../gamedata.py", "../xmlpatch.py", "../mods.py", "../detect.py")
 
 
 def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
@@ -70,13 +73,16 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
     and includes applied in the game's load order, `@modfolder:` resolved to the mod's Name, and conditionals
     evaluated (mod_loaded and mod_version against `mods`, game_version against the installed build). A mod whose
     ModInfo.xml the game refuses (mods.read_mod_info) is left out, as the game skips it. Its
-    manifest.json lists the mods by ModInfo Name and every file the build read; the folder is rebuilt when one of
-    them changes, appears or disappears."""
+    manifest.json lists the mods by ModInfo Name, every file the build read and the hash of CONFIG_CODE; the folder
+    is rebuilt when one of those files changes, appears or disappears, or when the kit's code does."""
     mods = sorted(mods, key=lambda m: _load_order(cfg, game, Path(m)))
     out = cfg.cache_dir / "config" / hashlib.sha1("\0".join([str(game), *mods]).encode()).hexdigest()[:16]
     manifest = out / "manifest.json"
+    from .poi.analyze import _code_key
+    code = _code_key(CONFIG_CODE)
     try:
-        if all(xmlpatch.mtime(f) == t for f, t in json.loads(manifest.read_text())["read"].items()):
+        built = json.loads(manifest.read_text())
+        if built.get("code") == code and all(xmlpatch.mtime(f) == t for f, t in built["read"].items()):
             return out
     except (OSError, ValueError, KeyError):
         pass
@@ -116,7 +122,7 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
             continue
         xmlpatch.resolve_conditionals(tree, when)
         _write(out / rel, etree.tostring(tree, encoding="utf-8", xml_declaration=True))
-    _write(manifest, json.dumps({"mods": {n: m for m, n in names.items()}, "read": read}).encode())
+    _write(manifest, json.dumps({"mods": {n: m for m, n in names.items()}, "read": read, "code": code}).encode())
     return out
 
 

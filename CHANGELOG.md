@@ -10,6 +10,14 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.14.20 (2026-12-20)
+
+- Fixed: a kit update now rebuilds the config the POI tools read with your mods loaded (#112). That folder was only
+  rebuilt when a mod or game file changed, so after an update that changed how patches apply, the old result kept
+  being used. A mod the game skips could still count as loaded, for example. Now it is also rebuilt when the kit
+  code that applies the patches changes. That takes well under a second per mod set. A running MCP server keeps
+  using the code it started with, so restart it after updating.
+
 ## 0.14.19 (2026-12-20)
 
 - Fixed: the vanilla caches no longer go stale or get shared between checkouts (#111). The vanilla tables and
