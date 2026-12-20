@@ -9,6 +9,22 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.15 (2026-12-20)
+
+- Fixed: `xml-check` (and the offline half of `mod load-check`) now reads each `Extends` in blocks.xml the way the
+  game does, in order (#87). A block may extend a shape variant such as `concreteShapes:cube`, which it used to
+  report as unknown. A shape's `Extends` is now checked too. The game reads it again for each family whose filter
+  takes the shape, and eight vanilla families take every shape. So a mod shape whose base block is appended to
+  blocks.xml stops the game at `woodShapes` with "Could not find Extends block", and every block after that is
+  missing in game. `xml-check` passed that mod. It now names the element the game stops at and says how to fix it
+  (put the base before the vanilla families, for example with `insertBefore xpath="/blocks/block[1]"`). A block
+  extending one defined further down is caught the same way.
+- Fixed: `xml-check` also catches a block named without a `:` that extends a shape variant or a `VariantHelper` (#87). It
+  inherits the variant's `AutoShape`, and `Block.Init` throws on it, so blocks.xml stops there too. Add
+  `param1="AutoShape"` to the `Extends`, or give the block `<property name="AutoShape" value="None"/>`. A stop at a
+  block or shape a mod adds inside a `<conditional>` is a warning, since the kit can't always tell which branch the
+  game takes.
+
 ## 0.14.14 (2026-12-20)
 
 - Fixed: `poi render`, `poi shapes --rebuild` and the measuring of mod shape models work when the kit runs inside
