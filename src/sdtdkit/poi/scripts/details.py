@@ -66,8 +66,8 @@ def _tex(b, x, y, z):
 
 def window_trim(b, lo, hi, outward, material="woodShapes", tex=0, sill=True, lintel=True, jambs=True):
     """Frame an opening the way vanilla frames a house window: a sill under it, a lintel over it and a strip up
-    each side, all in the cells just outside the wall (vanilla: 84% of a house's window cells have a trim piece
-    beside them, 14% of a shop's). lo, hi: opposite corners (x, y, z) of the opening in the wall; outward: the side the
+    each side, all in the cells just outside the wall (vanilla: the median residential POI has trim beside 69%
+    of its windows, a shop none). lo, hi: opposite corners (x, y, z) of the opening in the wall; outward: the side the
     outside is on. Call it again with the opposite `outward` to frame the inside. Only fills empty cells that
     have wall behind them, except that a crown moulding in a side strip's cell gives way to it (a window that
     reaches the ceiling). A sill, lintel or side strip that can't run its whole length (furniture, a cupboard,

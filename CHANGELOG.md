@@ -9,6 +9,46 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
+## 0.14.16 (2026-12-20)
+
+- Fixed: a shape that reaches into the cells around it no longer reads as a full block when it fills only part of
+  its own cell (#95). `arch3mFull` fills its cell only above half height, but its whole mesh measures just over one
+  cell, so the POI scan read it as a solid cube. A painted `catwalkV1RailSingle` beside one lost the 40% of its west
+  face drawn from its north slot. It keeps it now. Eight shapes move from full block to part: `arch3mFull` and the
+  destroyed and half 3x3 trap blocks (`cube3x3x1Destroyed`, `looseBoardsTrapBlock3x3Destroyed`, `...Half`,
+  `...HalfOffset`, and the same for `looseConcrete`). The whole 3x3 trap blocks and `cubeTileBroken` fill their own
+  cell and stay full blocks, as do all the cubes. Mod shapes follow the same rule.
+- Vanilla's figures barely move. Graded POIs, bare concrete, the `poi design` lines and `poi pack` families read
+  exactly as before. Full-block materials move by 1 point or less, mostly in the top course of outside walls, and
+  `poi shape arch3mFull` now counts the arch beside it as a shape, not a full block. The vanilla cache is measured
+  again on first use.
+
+## 0.14.15 (2026-12-20)
+
+- Fixed: `xml-check` (and the offline half of `mod load-check`) now reads each `Extends` in blocks.xml the way the
+  game does, in order (#87). A block may extend a shape variant such as `concreteShapes:cube`, which it used to
+  report as unknown. A shape's `Extends` is now checked too. The game reads it again for each family whose filter
+  takes the shape, and eight vanilla families take every shape. So a mod shape whose base block is appended to
+  blocks.xml stops the game at `woodShapes` with "Could not find Extends block", and every block after that is
+  missing in game. `xml-check` passed that mod. It now names the element the game stops at and says how to fix it
+  (put the base before the vanilla families, for example with `insertBefore xpath="/blocks/block[1]"`). A block
+  extending one defined further down is caught the same way.
+- Fixed: `xml-check` also catches a block named without a `:` that extends a shape variant or a `VariantHelper` (#87). It
+  inherits the variant's `AutoShape`, and `Block.Init` throws on it, so blocks.xml stops there too. Add
+  `param1="AutoShape"` to the `Extends`, or give the block `<property name="AutoShape" value="None"/>`. A stop at a
+  block or shape a mod adds inside a `<conditional>` is a warning, since the kit can't always tell which branch the
+  game takes.
+
+## 0.14.14 (2026-12-20)
+
+- Fixed: `poi render`, `poi shapes --rebuild` and the measuring of mod shape models work when the kit runs inside
+  another Python project (#94). They ran their UnityPy scripts through `uv run`, which read the folder's
+  `pyproject.toml` and refused to start when it asked for another Python (`requires-python = ">=3.13"`). They now
+  pass `--no-project`.
+- The POI reference quotes the current figure for framed windows (#86). In the median vanilla `residential` POI 69%
+  of the window cells have trim next to them (it said 84% of a house's), and in the median `commercial` POI none do
+  (it said 14%). The old figures came from an early measure. `poi design`'s `windows-unframed` check is unchanged.
+
 ## 0.14.13 (2026-12-19)
 
 - Fixed: road paint and other flat pieces on the ground beside a building no longer count as its outside wall (#75).

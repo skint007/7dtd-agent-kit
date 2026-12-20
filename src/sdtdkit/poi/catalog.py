@@ -242,6 +242,21 @@ def _see_through(key: str, g: dict | None) -> int:
     return (1 if ez >= 0.5 else 0) | (2 if ex >= 0.5 else 0)
 
 
+def _fill(g: dict | None) -> float | None:
+    """At most how much of its own cell a shape fills (None: an open mesh, a pane or a fence). vol is the whole
+    mesh's, so a shape that reaches into the cells around it is also held to its bounding box clipped to the cell
+    and to the view through the cell it blocks along each axis (blocks): arch3mFull's mesh fills 1.024 cells but its
+    own cell only above half height, and a destroyed 3x3 trap block's mesh fills 1.75 cells with its own cell open
+    to the sky. A whole 3x3 trap block fills its own cell as well as the eight around it."""
+    vol = (g or {}).get("vol")
+    if vol is None:
+        return None
+    box = 1.0
+    for lo, hi in zip(g["lo"], g["hi"]):
+        box *= max(0.0, min(1.0, hi) - max(0.0, lo))
+    return min(vol, box, *g.get("blocks", (1, 1, 1)))
+
+
 def _slots(g: dict | None) -> tuple:
     """Per local cell face (SIX order), the paint slots it is drawn from as ((slot, share), ...), shares adding up
     to 1: shapes.json slots ("B50N50", or "N" for one slot), or else the face's own slot."""
@@ -359,7 +374,8 @@ class Names:
             row["kind"] = MODEL                              # cabinets and counters: furniture, not structure
         elif shape == "New":
             vol = g.get("vol") if g else None
-            row["kind"] = FULL if vol is not None and vol >= 0.98 else PART
+            fill = _fill(g)                                  # its own cell's share, what the scan reads a cell by
+            row["kind"] = FULL if fill is not None and fill >= 0.98 else PART
             # the cube shape, unless a mod made it draw another vanilla model (a half block, a trim cube) or a model of
             # its own that isn't a plain cube: a full block with every face covered, each drawn from its own slot
             row["plain"] = key == "cube" and (src == "cube" if src else row["kind"] == FULL and not g.get("slots")
@@ -820,7 +836,7 @@ def _shape_geometry(cfg: Config, args: list[str], out: Path):
     uv = cfg.tool("uv") or shutil.which("uv")
     if not uv:
         raise PrefabError("Measuring shape geometry needs uv on PATH (or in the kit config tools section).")
-    p = subprocess.run([uv, "run", "-q", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
+    p = subprocess.run([uv, "run", "-q", "--no-project", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
                         "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
                         str(SCRIPTS / "render" / "shape_geometry.py"), *args],
                        capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
