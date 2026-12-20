@@ -3,6 +3,7 @@ a POI mod for the mistakes that keep it out of world generation or out of the ga
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import html
 import json
@@ -288,10 +289,12 @@ POI = Path(__file__).resolve().parent
 TIER_CODE = ("analyze.py", "scripts/tts.py", "scripts/gamedata.py")     # the kit files tier_spec's figures come from
 
 
+@functools.cache
 def _code_key(files: tuple[str, ...]) -> str:
     """A hash of the kit files (paths under sdtdkit/poi) a cache is computed by, for its file name: editing any of
     them builds the cache again, and two checkouts with different code never share a file. Each cache lists its own
-    files beside it; add one there when its figures start depending on it."""
+    files beside it; add one there when its figures start depending on it. Hashed once per process, as the code it
+    runs is: a long-running MCP server goes on running the code it imported after the files change."""
     digest = hashlib.blake2b(digest_size=8)
     for f in files:
         data = (POI / f).read_bytes()
