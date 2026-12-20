@@ -13,19 +13,23 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
 - Fixed: the POI scan tells a capped canopy from a parapet (#73). A 16x2 walkway canopy with a plate cap over its
   slab had no roof at all. Its cap is roof now, except the four cells over the corner posts. A parapet two or three
-  blocks wide round an open deck no longer counts as roof. On a 16x16 deck with a parapet three wide, 56 brick cells
-  were roof and now none are, and the deck is all roof. A parapet is a band up to three wide between the deck's open
-  air and air on its other side, and it stands on the slab that deck air lands on. A cap has air dropping past the
-  slab on both sides, and each course of a pitched roof or a ramp runs on into the next one up, so both stay roof.
+  blocks wide round an open deck no longer counts as roof, and neither does one with a coping on it. On a 16x16
+  deck with a parapet three wide, 56 brick cells were roof and now none are, and the deck is all roof. A parapet is
+  a band up to three wide on the slab its deck's open air lands on, with air dropping past the slab on its other
+  side. A wall, sign or rooftop unit with the deck on both sides stands on the roof too. A cap has air dropping past
+  the slab on both sides, so it stays roof. A pitched roof's courses run into the next course up, and the slopes
+  either side of its ridge are no deck, so all of it stays roof.
 - Fixed: a porch roof is roof again when the porch is open (#99). Next to the rooms, the scan only counted a slab
   as roof with indoor air under it. So when 0.14.13 opened the porch walkway in `remnant_farm_02`, 24 cells of the
-  farmhouse's eave course turned into top course. Sheltered air two deep now counts too, such as a porch, an open
-  hall or a garage deck. The air under a one-cell eave has the sky beside it, so eaves stay top course.
-- Vanilla's roofs gain 9% of their cells, mostly slabs over open halls and garage decks next to rooms that had no
-  part at all before. The top course of outside walls loses 5%. Graded POIs (852) and bare concrete move by a point
-  or less, and the `poi design` lines by under 1 point, except tier 0's roof p10 (58 -> 62). Houses' roofs are 9%
-  plain cubes (was 8%). In `poi pack`, `cabin_*` now has 35.2% of its walls in common (was 34.7%) and is flagged as
-  alike. The vanilla cache is measured again on first use.
+  farmhouse's eave course turned into top course. Sheltered air two deep right under a slab now counts too, such as
+  a porch, an open hall or a garage deck. Under a one-cell eave the air has the sky beside it, or the air under a
+  higher canopy past it, so eaves stay top course. A sign hanging over a garage deck is a wall, not roof.
+- A parapet over a closed room still reads as roof, as before (#108).
+- Vanilla's roofs gain 6% of their cells, mostly slabs over open halls and garage decks next to rooms that had no
+  part at all before. Graded POIs (852) and bare concrete move by half a point or less. The `poi design` lines move
+  by up to 3 points, most in the low end of the top course (tier 2 p10 90 -> 86) and the roof (tier 0 p10 58 ->
+  61). Houses' roofs are 9% plain cubes (was 8%) and their outside walls 40% (was 41%). `poi pack` flags the same
+  families. The vanilla cache is measured again on first use.
 
 ## 0.14.16 (2026-12-20)
 

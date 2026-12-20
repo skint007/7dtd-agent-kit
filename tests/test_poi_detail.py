@@ -285,6 +285,20 @@ def test_roof_tells_a_cap_from_a_parapet(kit, tmp_path):
     r = roles(b, "parapet")
     assert not r["roof"][:, 6].any() and r["wall_out_top"][:, 6].sum() == 16 * 16 - 10 * 10
     assert r["roof"][5:15, 5, 5:15].all()
+    for x in range(3, 17):                            # a coping along its middle ring: the parapet still stands
+        for z in range(3, 17):
+            if min(x - 3, 16 - x, z - 3, 16 - z) == 0:
+                b.put(x, 7, z, "brickShapes:cube")
+    r = roles(b, "coping")
+    assert not r["roof"][:, 6:8].any() and r["roof"][5:15, 5, 5:15].all()
+    # the ridge of a low pitched roof on posts stands on nothing: its slopes either side are no deck
+    b = lot(20, 19)
+    canopy(b, 17, 16)
+    b.fill(2, 5, 2, 17, 5, 16, "air")
+    d.gable_roof(b, 2, 17, 2, 16, 5, ridge="x", pitch="low", shell=False)
+    r = roles(b, "ridge")
+    top = max(y for y in range(10) if b.name(9, y, 9) not in ("air", ""))
+    assert r["roof"][9, top, 2:18].all()
     # a porch roof over open air two deep beside the rooms is roof, all the way to the wall (#99)
     b = lot(20, 20)
     b.fill(3, 1, 6, 16, 1, 15, "woodShapes:cube")
