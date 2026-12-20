@@ -23,6 +23,16 @@ bridge changes, so `7dtd-kit status` can tell people to reinstall it.
   `poi shape arch3mFull` now counts the arch beside it as a shape, not a full block. The vanilla cache is measured
   again on first use.
 
+## 0.14.14 (2026-12-20)
+
+- Fixed: `poi render`, `poi shapes --rebuild` and the measuring of mod shape models work when the kit runs inside
+  another Python project (#94). They ran their UnityPy scripts through `uv run`, which read the folder's
+  `pyproject.toml` and refused to start when it asked for another Python (`requires-python = ">=3.13"`). They now
+  pass `--no-project`.
+- The POI reference quotes the current figure for framed windows (#86). In the median vanilla `residential` POI 69%
+  of the window cells have trim next to them (it said 84% of a house's), and in the median `commercial` POI none do
+  (it said 14%). The old figures came from an early measure. `poi design`'s `windows-unframed` check is unchanged.
+
 ## 0.14.13 (2026-12-19)
 
 - Fixed: road paint and other flat pieces on the ground beside a building no longer count as its outside wall (#75).

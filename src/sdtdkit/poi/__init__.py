@@ -113,7 +113,7 @@ def render(cfg: Config, src: str, out_png: str, options: list[str] | None = None
     env = _env(cfg)
     opts = options or []
     with tempfile.TemporaryDirectory(prefix="poi-scene-") as scene:
-        a = subprocess.run([uv, "run", "-q", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
+        a = subprocess.run([uv, "run", "-q", "--no-project", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
                             "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
                             str(SCRIPTS / "render" / "build_scene.py"), str(base), scene, *opts],
                            capture_output=True, encoding="utf-8", errors="replace", env=env)

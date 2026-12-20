@@ -1,7 +1,7 @@
 """Turns a prefab into a textured triangle scene, using the game's own block models and textures.
 
 Usage (needs UnityPy, so run it through uv):
-  uv run -q --python 3.12 --with UnityPy --with numpy --with pillow python -I build_scene.py <prefab base> <out dir> [--ymax N]
+  uv run -q --no-project --python 3.12 --with UnityPy --with numpy --with pillow python -I build_scene.py <prefab base> <out dir> [--ymax N]
 
 Writes <out dir>/scene.npz (triangles per material) and scene.json (materials, bounds). render_blender.py
 turns that into a picture. --ymax drops every layer above N, to look inside.

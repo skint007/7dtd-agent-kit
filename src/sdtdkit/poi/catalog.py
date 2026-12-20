@@ -797,7 +797,7 @@ def _shape_geometry(cfg: Config, args: list[str], out: Path):
     uv = cfg.tool("uv") or shutil.which("uv")
     if not uv:
         raise PrefabError("Measuring shape geometry needs uv on PATH (or in the kit config tools section).")
-    p = subprocess.run([uv, "run", "-q", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
+    p = subprocess.run([uv, "run", "-q", "--no-project", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
                         "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
                         str(SCRIPTS / "render" / "shape_geometry.py"), *args],
                        capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
