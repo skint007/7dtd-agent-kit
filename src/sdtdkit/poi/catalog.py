@@ -487,13 +487,14 @@ class Scan:
         fat[[0, -1], :, :] = True                         # beyond the prefab's sides is the open too
         fat[:, :, [0, -1]] = True
         open_air = space & (fat | ~covered)
-        # shapes lying flat on the lot outdoors: on structure or terrain at the world's ground level or a kerb above
-        # it, with no indoor air over it unless open air is beside it, and beside air standing at that level or a
-        # block lower (a kerb), or the world's ground past the prefab's edge, or joined to one that is through
-        # others: paving, a slab on the ground (over a cellar too); not a wall top, a roof deck or a room's floor
+        # shapes lying flat on the lot outdoors: on terrain or a solid block (not a screen such as a trellis) at the
+        # world's ground level or a kerb above it, with no indoor air over it unless open air is beside it, and
+        # beside air standing at that level or a block lower (a kerb), or the world's ground past the prefab's edge,
+        # or joined to one that is through others: paving, a slab on the ground (over a cellar too); not a wall top,
+        # a roof deck or a room's floor
         flat = self.struct & ((a["flat"][self.gid] >> _down_face()[self.rot]) & 1 > 0)
         level = self._ground_level()                      # 0: the prefab's bottom layer stands on the world's ground
-        on_ground = _shift(terrain | self.struct, dy=-1, fill=level == 0)
+        on_ground = _shift(terrain | (self.struct & (a["see_through"][self.gid] == 0)), dy=-1, fill=level == 0)
         lot_level = np.zeros((1, self.sy, 1), bool)        # the world's ground level and a kerb above it
         if level is not None:
             lot_level[:, level:level + 2, :] = True
