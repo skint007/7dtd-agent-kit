@@ -14,6 +14,7 @@ import copy
 import os
 import struct
 import uuid
+import warnings
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
@@ -29,6 +30,7 @@ DIRS = {"north": (0, 0, 1), "south": (0, 0, -1), "east": (1, 0, 0), "west": (-1,
 # rotation that turns a NORTH-FACING block's back to the given side (sleepers, most shelves); props: see fronts.py
 BACK_TO = {"south": 0, "west": 1, "north": 2, "east": 3}
 FACING = {"north": 0, "east": 1, "south": 2, "west": 3}         # rotation that makes a block face that way
+FLOAT_GAP = 0.3       # a block standing on one whose top is this far under its cell's top hovers (poi design floating-on-slab)
 
 
 SLEEPER_TRIGGER = {"active": 0, "passive": 1, "attack": 2, "trigger": 3, "wander": 4}   # the low bits of a volume's flags
@@ -289,7 +291,10 @@ class Builder:
         multi-block pieces turn with it. Cells that are already taken are kept unless replace=True.
 
         Copies water and sign canvases too. Sleeper volumes and trigger wiring stay behind. Returns the size it took up
-        and what was placed and skipped, so the caller can check it fitted."""
+        and what was placed and skipped, so the caller can check it fitted. When a kept cell held up one of the part's
+        blocks and what is kept there doesn't reach the top of its cell (a roof's plates, a bottom half block, a prop,
+        water), the block above it is left hovering: "floating" lists those blocks and "warning" says what to do, and
+        a UserWarning is raised for scripts that don't read the result."""
         import shapes
         base = part
         if not os.path.isfile(base + ".tts"):
@@ -306,6 +311,7 @@ class Builder:
         meta = np.uint32(0xBFE00000)                        # meta bits (locked, open, variants) and the decal flag ride along
         placed, skipped, unknown = 0, [], set()
         mine = set()  # parents already placed by this stamp
+        kept = set()  # cells the part has a block in that keep what was there
         canvases = _canvases(src, base)
 
         def destination(sx, sy, sz):
@@ -344,6 +350,7 @@ class Builder:
                      and (not self.is_air(*o) or self.water[o[2], o[1], o[0]])]
             if taken and not replace:
                 skipped.append(c)
+                kept.add(c)
                 continue
             for o in taken:
                 clear_existing(o)
@@ -369,8 +376,38 @@ class Builder:
                         continue
                     clear_existing(c)
             self.water[c[2], c[1], c[0]] = src.water[sz_, sy_, sx_]
-        return {"size": size, "placed": placed, "skipped": len(skipped), "skipped_cells": skipped[:12],
-                "unknown_blocks": sorted(unknown)}
+        floating = sorted(c for c in ((a, b_ + 1, c_) for a, b_, c_ in kept)
+                          if c in mine and self._stands(c) and not self._carries(c[0], c[1] - 1, c[2]))
+        out = {"size": size, "placed": placed, "skipped": len(skipped), "skipped_cells": skipped[:12],
+               "unknown_blocks": sorted(unknown), "floating": floating}
+        if floating:
+            under = sorted({self.name(a, b_ - 1, c_) for a, b_, c_ in floating})
+            out["warning"] = (f"{part}: {len(floating)} of its blocks stand over cells it kept ({', '.join(under[:4])}), "
+                              "which don't reach the top of their cells, so they hover. Stamp with replace=True, or "
+                              "clear those cells first.")
+            warnings.warn(out["warning"], stacklevel=2)
+        return out
+
+    def _stands(self, cell):
+        """A block that rests on the floor of its cell: a prop, or a shape whose bottom is there."""
+        import shapes
+        n = self.name(*cell)
+        if n in ("air", "child"):
+            return False
+        if ":" in n and shapes.known(n) and self.rot(*cell) < 24:
+            return shapes.box(n, self.rot(*cell))[0][1] < 0.05
+        return True
+
+    def _carries(self, x, y, z):
+        """Something in (x, y, z) a block in the cell above can stand on: a block that reaches to within FLOAT_GAP of
+        its cell's top. Not air, water, a prop, a plate laid flat or a bottom half block."""
+        import shapes
+        n = self.name(x, y, z)
+        if n in ("air", "child") or self.game.props(n).get("Shape") == "ModelEntity":
+            return False
+        if ":" in n and shapes.known(n) and self.rot(x, y, z) < 24:
+            return shapes.box(n, self.rot(x, y, z))[1][1] > 1 - FLOAT_GAP
+        return True
 
     def set_paint(self, x, y, z, **faces):
         """Repaint some faces (world directions; blocks here are only painted at rotation 0)."""

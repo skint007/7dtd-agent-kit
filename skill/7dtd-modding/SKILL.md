@@ -70,7 +70,7 @@ If `configured` is false or `problems` names a path:
   rooms. Check these again after dressing, including the `indoor-park-benches` advisory. Run
   `poi design <prefab>` on the result: it flags what players notice (chairs beside desks, a toilet facing the wall,
   chairs facing away from their table, a chair against another chair's back, stray theater seats, beds off
-  the wall, indoor crops on exposed dirt, a jump at the top of a stair, a false floor with no way round, trim bands up a column, a steel vault
+  the wall, indoor crops on exposed dirt, a jump at the top of a stair, a false floor with no way round, trim bands up a column or stairs, a stray piece on a post, blocks hovering over plates, a steel vault
   where the theme has none, bare rooms, a spotless outside, outside walls in bare concrete, walls, ceilings and roofs left as plain cubes, windows
   without trim, pictures hung off the wall or under a cupboard, a closet sunk into the floor or out in a room, windows hard
   against a door, nothing to search until the loot room and too much in it)

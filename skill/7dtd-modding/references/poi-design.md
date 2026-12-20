@@ -185,7 +185,8 @@ clutter (`greeble_rooftop`), signs, fences, bus stops, doorways with trim, furni
 `7dtd-kit poi parts [search]` lists them with sizes, `poi render <part> x.png` shows one, and
 `b.stamp("part_porch_01", x, y, z, turns=0..3)` turns the part and returns what fitted. It copies blocks,
 water and sign canvases. Ship the generated `_signs.xml` beside the prefab. Sleeper volumes and triggers stay
-behind. Existing cells are kept unless you pass `replace=True`.
+behind. Existing cells are kept unless you pass `replace=True`; onto a roof's plates that drops the part's base and
+leaves the rest hovering, and `stamp` warns and lists those blocks in `floating`.
 
 **Built wrong, found by walking** (`poi design` flags each; vanilla tier 3 trips them in about 5 POIs of 106):
 `rail-across-walkway`, `wreck-facing-away`, `debris-on-stairs`, `hanging-over-door`, `loot-volume-wider-than-room`,
@@ -195,7 +196,9 @@ set on the floor: a modular closet's garment bag sinks through it; 8 of 387), `q
 cupboard holds the next cell up the window; 10 of 387), `window-crowded` (33 of 387), `closet-in-the-open` (a
 modular closet piece without walls round it: a hanger floating in the bedroom; 9 of 387), `hanging-crowded` (a picture right under a cupboard; 29 of 387), `hollow-counter-open`, `missing-corner-cabinet`,
 `umbrella-without-table`, `prop-floating`, `device-facing-away`, `desk-facing-wall`, `lights-unlit`,
-`live-workstation`, `exterior-door-no-steps`, `weak-gated-door`, and
+`live-workstation`, `exterior-door-no-steps`, `weak-gated-door`, `post-cap-off-centre` (a pole in a corner of a
+post's top or a half-depth bar sticking up; finish posts flush with `pillar100` or a cube; 1 of 387),
+`floating-on-slab` (a block or prop on a plate laid flat or a bottom half block hovers over it; 8 of 387), and
 `multiblock-overlaps` (an error: 13 of 1,105 vanilla POIs, where truck parts and rubble ramps are laid over each
 other).
 Two are listed for a person to judge, because vanilla does them on purpose too: `door-blocked` (4% of vanilla
@@ -213,7 +216,10 @@ Some paints have a horizontal pattern: bands, boards or panels (`94 Concrete_tri
 Vanilla runs each of them hundreds of times as a band along a wall and almost never up a 1-wide column. On a pillar
 or pilaster the bands stack like plates. Paint columns with `76 concrete_wall`, `161 Concrete_grey`,
 `151 Concrete_white`, `169 GraniteBlack` or `118 oak`, or leave the shape's own texture; keep trim paints for
-sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on-column`.
+sills, slab edges, plinths and parapet caps. `poi design` flags `banded-paint-on-column`. `16 Log_cabin` and
+`125 Wood_barricade` belong on wall corners and door jambs (log and board ends) but never on a free-standing post,
+where they read as flat logs on a cube: use 12 Wood_black or 11 Rough_cut_wood. On stair steps those two and 57, 88,
+141 and 177 stack up the flight (`banded-paint-on-stairs`); vanilla's wooden steps mostly take 118, 12 or 11.
 
 ## Outside finish
 

@@ -10,6 +10,31 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.0 (2026-12-20)
+
+- New `poi design` checks from a player walking a scripted fort. Each was run over all 1,105 vanilla POIs and tuned
+  until vanilla rarely trips it:
+  - `post-cap-off-centre`: a narrow piece off the centre of a post's top, sticking up in the open, such as a pole
+    in one corner or a half-depth `cubeQuarter`. A post is a column two or more cells tall of full-width blocks, on its
+    own or in a pier of up to four. Full-width caps (`pillar100`, a cube) and centred ones (`pillar50`) pass. So do
+    masts over two pieces tall, coping and rails that join the next piece, and a post under a roof plate. Vanilla:
+    11 of 1,105 POIs, 1 of the 387 tier 1-3 quest POIs.
+  - `floating-on-slab`: a block standing on a plate laid flat or a bottom half block, with a gap of 0.3 or more
+    you can see from the side. Shape blocks count when neither they nor anything solid they touch at their level
+    stands on a full block. Props count when vanilla always rests them on something. A slab with nothing on it is fine, and so is a ceiling's plate. The check fires
+    for one block or three props. Vanilla: 30 of 1,105 POIs, 8 of 387.
+  - `banded-paint-on-stairs`: paints 16 Log_cabin, 125 Wood_barricade, 57, 88, 141 and 177 on a stair's steps,
+    where the planks or stripes stack up the flight. Vanilla has them on 12 stair blocks in all its POIs, and the check
+    trips 3 POIs, 1 of 387. The other banded paints (94 Concrete_trim, 49, 87, 51, 178, 39) are common on vanilla stairs,
+    so they're left alone.
+- `banded-paint-on-column` now also flags 16 Log_cabin and 125 Wood_barricade, but only on a free-standing post with
+  nothing full-width beside it. They don't go into the general list: vanilla runs them up log-cabin corners and door
+  jambs 102 times in 32 POIs, which would trip 22 of 387 tier 1-3 POIs instead of 1, but never up a free post.
+- `Builder.stamp` says when a kept cell leaves part of the stamp hovering. With `replace=False`, a cell where the part
+  has a block keeps what was there. When that block doesn't reach the top of its cell (a roof's plates, a bottom half
+  block, a prop, water), the part's block above it now shows up in the result's `floating` list. The result also gets
+  a `warning`, and stamp raises a `UserWarning`. Existing callers work unchanged.
+
 ## 0.14.20 (2026-12-20)
 
 - Fixed: a kit update now rebuilds the config the POI tools read with your mods loaded (#112). That folder was only
