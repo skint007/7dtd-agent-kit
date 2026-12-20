@@ -9,7 +9,7 @@ patch for fixes) and adds an entry here; `tests/test_versions.py` fails when the
 mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/BridgeMod.cs`); bump it only when the
 bridge changes, so `7dtd-kit status` can tell people to reinstall it.
 
-## 0.14.16 (2026-12-20)
+## 0.14.15 (2026-12-20)
 
 - Fixed: `xml-check` (and the offline half of `mod load-check`) now reads each `Extends` in blocks.xml the way the
   game does, in order (#87). A block may extend a shape variant such as `concreteShapes:cube`, which it used to
