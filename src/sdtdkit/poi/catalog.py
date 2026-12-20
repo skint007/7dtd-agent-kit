@@ -37,7 +37,7 @@ SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
-MEASURE = 20           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
+MEASURE = 21           # bump when Scan reads a prefab differently: cached vanilla figures are keyed on it
 # Parts of a building a structural cell can belong to (a cell in a one-thick outside wall is both wall_out and
 # wall_in; a slab between storeys is both floor and ceiling).
 ROLES = {
@@ -294,7 +294,8 @@ class Names:
         self.np = np
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
-        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3, window=False, trim=False,
+        self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3,
+                          covers=(False,) * 3, window=False, trim=False,
                           see_through=0, flat=0, panel=False, touch=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
         self._vanilla = None            # the game's own GameData when gd has mods loaded (manifest.json names them)
@@ -357,7 +358,8 @@ class Names:
         shape = p.get("Shape", "")
         key = name.split(":", 1)[1] if ":" in name else name
         g, src, final = self._geometry(name, key, p)
-        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3, window=False, trim=False,
+        row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3,
+                   covers=(False,) * 3, window=False, trim=False,
                    see_through=0, flat=0, panel=False, touch=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
         tex = (tex + [tex[0]] * 7)[:7]                     # per paint slot, unpainted; missing slots take the first, as in game
@@ -385,6 +387,7 @@ class Names:
             # the whole view up; turned on its side it blocks next to none.
             solid = g is None or (vol is not None and vol >= 0.3)
             row["roofing"] = tuple(solid or b >= ROOF for b in (g or {}).get("blocks", (1, 1, 1)))
+            row["covers"] = tuple(solid or b > 0 for b in (g or {}).get("blocks", (1, 1, 1)))   # any of the view up
             # Generic trim panels also run the full length of a wall, even under bare windows.
             row["trim"] = bool(WINDOW_TRIM.search(key)) and (vol is None or vol < 0.25)
             row["see_through"] = _see_through(key, g)
@@ -407,7 +410,7 @@ class Names:
     def arrays(self) -> dict:
         if self._arrays is None:
             np = self.np
-            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "window", "trim", "see_through", "flat", "panel", "touch")}
+            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "covers", "window", "trim", "see_through", "flat", "panel", "touch")}
         return self._arrays
 
 
@@ -600,6 +603,66 @@ class Scan:
         level = -int(y) if y.is_integer() else None       # a fraction or inf names no layer
         return level if level is not None and 0 <= level < self.sy else None
 
+    def _standing(self, s, foot, under, sky):
+        """Structure standing on a roof (a parapet, a wall, a sign, a rooftop unit, and a coping on any of them):
+        a band of a layer's solid cells between open air that drops onto the roof (the deck) and, on the far side,
+        air that drops past it (two cells or more below the layer). The band is one cell across, or two or three on
+        a deck at least six across (a stepped roof's top course is about as wide as the step below it). With the
+        deck on both sides it is up to three across, one of them level for three cells, so the slopes either side of
+        a pitched roof's ridge are no deck to it. The roof is a slab with `under` air somewhere below it (or beside that, over
+        a pillar), and it is the slab the band stands on: the deck air lands at or above the band's `foot` (the
+        bottom of each solid run), so a fascia under the band doesn't matter and a lower canopy beside it is another
+        roof. A cap over a canopy has air dropping past the slab on both sides, and a course of a pitched roof or a
+        ramp runs on into the next one up, so both stay roof. A cell between a wall going on up and such a drop, or
+        a step down when the wall rises two cells or more, is a ledge on the wall and stands too. Returns the top cells that stand: the sky above them and not right over
+        air."""
+        np = self.np
+        ys = np.arange(self.sy)[None, :, None]
+        last = np.maximum.accumulate(np.where(s | (self.kind == TERRAIN), ys, -1), axis=1)    # what air drops onto
+        cover = (s | (self.kind == TERRAIN)) & _shift(np.logical_or.accumulate(under, axis=1), dy=-1)
+        cover |= s & _beside(cover)                                         # soil on a slab too
+        deck = np.where(sky & np.take_along_axis(cover, np.maximum(last, 0), axis=1) & (last >= 0), last, -1)
+
+        def onto(dz, dx, n, level=False):
+            """Solid cells with n cells of deck air on that side landing at or above their foot (all at one height)."""
+            first = _shift(deck, dz=dz, dx=dx, fill=-1)
+            out = s & (first >= foot)
+            for k in range(2, n + 1):
+                then = _shift(deck, dz=k * dz, dx=k * dx, fill=-1)
+                out &= (then == first) if level else (then >= foot)
+            return out
+
+        def band(a, b, dz, dx):
+            """Cells of the layer with a on this side and b on the far side, the two no more than three across."""
+            a, b = [a], [b]                               # [n]: within n cells of that side, through the layer
+            for _ in range(2):
+                a.append(a[-1] | (s & _shift(a[-1], dz=dz, dx=dx)))
+                b.append(b[-1] | (s & _shift(b[-1], dz=-dz, dx=-dx)))
+            return (a[0] & b[2]) | (a[1] & b[1]) | (a[2] & b[0])
+        out, rim = np.zeros_like(s), np.zeros_like(s)
+        for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):                      # the deck air on this side
+            drop = s & _shift(~s, dz=-dz, dx=-dx, fill=True)
+            below = _shift(last, dz=-dz, dx=-dx, fill=-1)
+            edge = drop & (below < ys - 1)
+            # a ledge open to the sky with a wall going on up beside it: by the drop, or by a step down (a curb by a
+            # ramp) when the wall rises two cells or more (the next course of a pitched roof rises one)
+            wall = s & _shift(s, dy=1)
+            rise = _shift(sky, dy=1, fill=True) & _shift(wall, dz=dz, dx=dx)
+            ledge = rise & (edge | (drop & (below < ys) & _shift(wall & _shift(s, dy=2), dz=dz, dx=dx)))
+            out |= (onto(dz, dx, 1) & edge) | ledge | band(onto(dz, dx, 6), edge, dz, dx)
+            out |= band(onto(dz, dx, 3, True), onto(-dz, -dx, 1), dz, dx)
+            rim |= band(s, edge, dz, dx) | onto(dz, dx, 1)
+        open_up = _shift(sky, dy=1, fill=True)
+        for _ in range(5):                    # a corner, where no deck air or drop lines up across it: a cell
+            n = sum(_shift(out, dz=dz, dx=dx).astype(np.int8) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            out |= rim & (n >= 2) & open_up   # with the band on two sides of it, not one (a roof's edge)
+        while True:                           # what stands on it, up to the top
+            grow = s & _shift(out, dy=-1) & ~out
+            if not grow.any():
+                break
+            out |= grow
+        return out & _shift(sky, dy=1, fill=True) & _shift(s, dy=-1)
+
     def roles(self) -> dict:
         """Role name -> mask of the structural cells in that part of the building. Outdoor screens and decals (zones
         solid) are no part of the walls, roof or slabs, but a fence on the lot stays lot, and so do decals."""
@@ -634,12 +697,28 @@ class Scan:
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
         footprint = rooms | round_it(sheltered.any(axis=1), 1) | round_it(joined.any(axis=1), 0)
-        # away from the rooms, a slab with the sky above is a roof too (near them it is an eave: the top course)
-        # when sheltered air is right under it, or further down with no outdoor air beside it (a second layer); a
-        # parapet standing on it has outdoor air beside it
-        roof |= s & ~rooms & _shift(out_air & ~z["covered"], dy=1, fill=True) & (_shift(sheltered, dy=-1) | (
-            over & ~_beside(out_air, fill=True)))
-        wall_out = s & _beside(out_air, fill=True) & ~roof & footprint      # past the prefab's edge is outdoors
+        # a slab with the sky above and sheltered air right under its solid run (soil on it included) is a roof too
+        # when it covers any of the view up (not a sign) and doesn't stand on a roof (a parapet). Near the
+        # rooms only air two deep counts (a porch): under a one-cell eave it has the open sky beside it, or air under
+        # a roof at another height (a canopy past it), and that eave is the top course.
+        sky = out_air & ~z["covered"]
+        ys = np.arange(self.sy)[None, :, None]
+        foot = np.maximum.accumulate(np.where(s, -1, ys), axis=1) + 1                        # bottom of each solid run
+        stands = self._standing(s, foot, sheltered | in_air, sky)
+        a, up = self.names.arrays(), _up_axis()[self.rot]
+        roofing = a["roofing"][self.gid, up] & self.struct
+        lid = np.minimum.accumulate(np.where(roofing, ys, self.sy)[:, ::-1], axis=1)[:, ::-1]
+        lid = _shift(lid, dy=1, fill=self.sy)                  # the height of the first roofing above each cell
+        opening = np.zeros_like(s)
+        for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            other = _shift(out_air, dz=dz, dx=dx) & (_shift(lid, dz=dz, dx=dx) != lid)
+            opening |= _shift(sky, dz=dz, dx=dx, fill=True) | other
+        deep = sheltered & (~rooms | ~opening)
+        bed = np.maximum.accumulate(np.where(s | z["terrain"], -1, ys), axis=1) + 1
+        under = np.take_along_axis(deep, np.maximum(bed - 1, 0), axis=1) & (bed > 0)
+        roof |= s & a["covers"][self.gid, up] & _shift(sky, dy=1, fill=True) & under & ~stands
+        # past the prefab's edge is outdoors; what stands on a roof is a wall (a parapet's top course)
+        wall_out = s & (_beside(out_air, fill=True) | stands) & ~roof & footprint
         # past the edge is outdoor ground at the world's ground level, so a wall built on the edge has a bottom course
         edge = _beside(np.zeros_like(s), fill=True)
         edge[:, np.arange(self.sy) != self._ground_level(), :] = False      # all False when there is no such layer

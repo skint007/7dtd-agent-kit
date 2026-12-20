@@ -118,13 +118,13 @@ paints and props vanilla uses in each part of a building, with shares. What it s
 
 | Part | Plain cubes | What vanilla puts there |
 |---|---|---|
-| Outside walls (`wall_out`) | 41% houses, 39% shops, 27% industry | Houses: wood or brick, `windowTrim` + `windowTrimBottom` round windows, half blocks, poles. Shops: brick or concrete, half blocks, plates, `doorTrim1m`. Industry: plates, poles, I-beams, rust paint |
+| Outside walls (`wall_out`) | 40% houses, 39% shops, 27% industry | Houses: wood or brick, `windowTrim` + `windowTrimBottom` round windows, half blocks, poles. Shops: brick or concrete, half blocks, plates, `doorTrim1m`. Industry: plates, poles, I-beams, rust paint |
 | Their top course (`wall_out_top`) | 1-6% | Never left as cubes. Houses: the eaves (`wedge60Tip`, `wedge60TipHalf`). Shops: a parapet of `cubeHalf`, `cubeQuarter`, plates |
 | Their bottom course (`wall_out_base`) | 31-39% | `cubeTrimHalfSplit`, `cubeBaseboard`, half blocks, ramps and wedges for steps |
 | Inside walls at the ceiling (`wall_in_top`) | 30-40% | `crown` (10% of those cells in houses, paint 121 Crown_oak), half-block bulkheads, floor joists, trusses |
 | Inside walls at the floor (`wall_in_base`) | 28-40% | `cubeBaseboard` (also 4Sided, ChairRail), half blocks, plates |
 | Ceilings | 49% houses, 59% shops | Houses: paint 62 Drywall_ceiling, wedges under a pitched roof. Shops: paint 106 Drop_ceiling01, half blocks and plates |
-| Roofs | 8% houses, 39% shops | Houses: `wedge60Tip` 26%, `wedge60Incline` 12%, `wedge60` 11%, ramps; paint 66 Shingles_asphalt or 47 Clay_roof. Shops: flat, paint 148 Tarpaper, half blocks, plates |
+| Roofs | 9% houses, 39% shops | Houses: `wedge60Tip` 26%, `wedge60Incline` 12%, `wedge60` 11%, ramps; paint 66 Shingles_asphalt or 47 Clay_roof. Shops: flat, paint 148 Tarpaper, half blocks, plates |
 | Floors | 61-85% | Mostly cubes; the paint does the work (75 polished wood, 36 carpet, 114 / 37 tile) |
 
 **How a shape sits.** `7dtd-kit poi shape <name>` gives a shape's size and place in its cell (from the game's
