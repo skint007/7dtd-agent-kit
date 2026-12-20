@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 from pathlib import Path
 
 from lxml import etree
@@ -11,12 +12,12 @@ from lxml import etree
 from . import gamedata, mods, xmlpatch
 from .config import Config
 
-# (file, xpath to the referencing attribute values, kind of name it must be)
+# (file, xpath to the referencing attribute values, kind of name it must be). A block's or shape's Extends is checked
+# by _blocks_stop_error instead: what it may name depends on where blocks.xml reads it.
 REFERENCES = [
     ("recipes.xml", "//recipe/@name", "item_or_block"),
     ("recipes.xml", "//recipe/ingredient/@name", "item_or_block"),
     ("items.xml", "//item/property[@name='Extends']/@value", "item"),
-    ("blocks.xml", "//block/property[@name='Extends']/@value", "block"),
     ("loot.xml", "//lootgroup/item/@name", "item_or_block"),
     ("loot.xml", "//item/@group", "lootgroup"),
     ("loot.xml", "//lootcontainer/@name", None),
@@ -34,6 +35,7 @@ class _Index:
     def __init__(self, cfg: Config, mod_dirs: list[Path]):
         self.cfg, self.mod_dirs = cfg, mod_dirs
         self.trees: dict[str, object] = {}
+        self.kinds: dict[tuple[str, bool], set[str]] = {}
 
     def tree(self, rel: str, patched: bool = True):
         key = (rel, patched)
@@ -45,6 +47,13 @@ class _Index:
         return self.trees[key]
 
     def kind(self, kind: str, patched: bool = True) -> set[str]:
+        """The names of one kind, before or after patching (computed once per index)."""
+        key = (kind, patched)
+        if key not in self.kinds:
+            self.kinds[key] = self._kind(kind, patched)
+        return self.kinds[key]
+
+    def _kind(self, kind: str, patched: bool) -> set[str]:
         if kind == "item":
             return _names(self.tree("items.xml", patched), "//item/@name")
         if kind == "block":
@@ -81,6 +90,43 @@ def _broken(index: _Index, patched: bool, files: set[str]) -> set[tuple[str, str
                 if name and name not in buffs:
                     out.add((rel, BUFF_REF, name))
     return out
+
+
+def _blocks_stop_error(cfg: Config, mod_dirs: list[Path]) -> str | None:
+    """Why the game stops reading blocks.xml with these mods loaded, or None when it reads it all. Each Extends must
+    name a block registered by the time the game reads it, a family:shape variant included, and each shape's Extends
+    is read again for every family whose filter takes that shape (GameData.blocks_stop does that walk)."""
+    from .poi.analyze import MODS, _gamedata
+    token = MODS.set(os.pathsep.join(str(m) for m in mod_dirs))
+    try:
+        stop = _gamedata(cfg).blocks_stop()
+    finally:
+        MODS.reset(token)
+    if stop is None:
+        return None
+    name, at = stop.missing, f'<block name="{stop.element.get("name")}">'
+    whose = f" (shape {stop.owner.get('name')!r} has that Extends)" if stop.owner.tag == "shape" else ""
+    what = f"Its variant for shape {stop.shape!r}" if stop.shape else "It"
+    if stop.drops:
+        what += f" copies drops from its last Extends, {name!r}{whose}"
+        thrown = "a NullReferenceException in Block.CopyDroppedFrom"
+    else:
+        what += f" extends {name!r}{whose}"
+        thrown = f"'Could not find Extends block {name}'"
+    lost = f"The family's variants from {stop.shape!r} on never load" if stop.shape else "That block never loads"
+    if stop.later:
+        lost += f", nor do the {stop.later} <block> elements after it" if stop.later > 1 else ", nor does the next one"
+        lost += " (items, recipes, loot and biomes that name them then fail to load too)"
+    if not stop.defined_later:
+        fix = f"No block is named {name!r}: check the spelling, or whether a patch removes it."
+    elif stop.shape:
+        fix = (f"Define {name!r} before {at}, for example with <insertBefore xpath=\"/blocks/block[1]\"> "
+               "(then whatever it extends must come before it too).")
+    else:
+        fix = f"Define {name!r} before {at}."
+    return (f"blocks.xml: the game stops reading it at {at}. {what}, which "
+            f"{'is only defined further down' if stop.defined_later else 'names no block'}, so the game throws "
+            f"{thrown}. {lost}. {fix}")
 
 
 def _localization(mod_dir: Path, new_names: set[str], cfg: Config) -> dict:
@@ -168,6 +214,8 @@ def check_mod(cfg: Config, mod_dir: Path, deps: list[Path] | None = None) -> dic
             result["warnings"].append(f"{where} matched {r['matches']} nodes; fine if meant, else tighten the xpath.")
 
     index = _Index(cfg, all_mods)
+    if touched & {"blocks.xml", "shapes.xml"} and (stop := _blocks_stop_error(cfg, all_mods)):
+        result["errors"].append(stop)
     try:
         new_broken = _broken(index, True, touched) - _broken(index, False, touched)
         for rel, xp, name in sorted(new_broken):
