@@ -49,7 +49,7 @@ def _findings(cfg, b, tmp_path, name):
     from sdtdkit.poi.design import measure
     base = tmp_path / name
     b.save(str(base))
-    return {f["check"]: f for f in measure(cfg, base)["findings"]}
+    return {f["check"]: f for f in measure(cfg, Path(base))["findings"]}
 
 
 def test_chairs_beside_desks_are_flagged_and_desk_helper_seats_them(kit, tmp_path):
@@ -728,3 +728,30 @@ def test_props_on_plate_floor_are_flagged(kit, tmp_path):
     b.put(4, 5, 6, "cntAmmoPileSmall", 0)                  # vanilla leaves the odd one like this
     b.put(6, 5, 6, "cntAmmoPileSmall", 0)
     assert "floating-on-slab" not in _findings(cfg, b, tmp_path, "two")
+
+
+def test_door_sill_meeting_yard_terrain_is_blended(kit, tmp_path):
+    """A floor slab under a doorway is marked inside, but the yard's terrain meets it: left at air density the dirt
+    dips away from the sill (seen in game at two forts' doors). Save gives it the terrain-edge density."""
+    cfg, Builder, paint, _ = kit
+    from sdtdkit.poi.design import measure
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/sdtdkit/poi/scripts"))
+    import terrain
+    b = Builder(12, 8, 12)
+    b.props = [("PrefabSize", "12, 8, 12"), ("YOffset", "-3"), ("DifficultyTier", "1")]
+    b.fill(0, 0, 0, 11, 1, 11, "terrainFiller")
+    b.fill(0, 2, 0, 11, 2, 11, "terrGravel")
+    # a hut: slab at grade, walls on it, a doorway in the south wall; the slab under the doorway is inside
+    b.fill(3, 2, 5, 8, 2, 10, "concreteShapes:cube", 0, paint(2))
+    b.fill(3, 3, 5, 8, 6, 10, "concreteShapes:cube", 0, paint(2))
+    b.clear(4, 3, 6, 7, 5, 9)
+    b.mark_inside(4, 3, 6, 7, 5, 9)
+    b.clear(5, 3, 5, 5, 4, 5)
+    b.mark_inside(5, 2, 5, 5, 4, 5)
+    base = str(tmp_path / "hut")
+    b.save(base)
+    from tts import Prefab
+    p = Prefab(base + ".tts")
+    assert p.density[5, 2, 5] == terrain.EDGE_DENSITY            # the sill under the doorway
+    assert p.density[5, 2, 3] == terrain.EDGE_DENSITY            # the slab under the wall beside it, as before
+    assert not [f for f in measure(cfg, Path(base))["findings"] if f["check"] == "terrain-gap"]

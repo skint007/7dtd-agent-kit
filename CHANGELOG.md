@@ -34,6 +34,9 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   has a block keeps what was there. When that block doesn't reach the top of its cell (a roof's plates, a bottom half
   block, a prop, water), the part's block above it now shows up in the result's `floating` list. The result also gets
   a `warning`, and stamp raises a `UserWarning`. Existing callers work unchanged.
+- Fixed: `Builder.save` (and `poi edit blend-terrain`, `terrain-gap`) now blend the floor slab under a doorway or an
+  open building front where it meets the yard's terrain. Those cells are marked inside, so they were skipped and kept
+  air density, and in game the dirt dipped away from the sill. The terrain side still has to be outdoors.
 
 ## 0.14.20 (2026-12-20)
 
