@@ -613,8 +613,8 @@ class Scan:
         a pillar), and it is the slab the band stands on: the deck air lands at or above the band's `foot` (the
         bottom of each solid run), so a fascia under the band doesn't matter and a lower canopy beside it is another
         roof. A cap over a canopy has air dropping past the slab on both sides, and a course of a pitched roof or a
-        ramp runs on into the next one up, so both stay roof. A cell between a wall going on up and such a drop is
-        a ledge on the wall and stands too. Returns the top cells that stand: the sky above them and not right over
+        ramp runs on into the next one up, so both stay roof. A cell between a wall going on up and such a drop, or
+        a step down when the wall rises two cells or more, is a ledge on the wall and stands too. Returns the top cells that stand: the sky above them and not right over
         air."""
         np = self.np
         ys = np.arange(self.sy)[None, :, None]
@@ -641,10 +641,15 @@ class Scan:
             return (a[0] & b[2]) | (a[1] & b[1]) | (a[2] & b[0])
         out, rim = np.zeros_like(s), np.zeros_like(s)
         for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):                      # the deck air on this side
-            edge = s & _shift(~s, dz=-dz, dx=-dx, fill=True) & (_shift(last, dz=-dz, dx=-dx, fill=-1) < ys - 1)
-            rise = _shift(sky, dy=1, fill=True) & _shift(s & _shift(s, dy=1), dz=dz, dx=dx)   # a wall going on
-            # up beside it, from a cell open to the sky
-            out |= ((onto(dz, dx, 1) | rise) & edge) | band(onto(dz, dx, 6), edge, dz, dx)
+            drop = s & _shift(~s, dz=-dz, dx=-dx, fill=True)
+            below = _shift(last, dz=-dz, dx=-dx, fill=-1)
+            edge = drop & (below < ys - 1)
+            # a ledge open to the sky with a wall going on up beside it: by the drop, or by a step down (a curb by a
+            # ramp) when the wall rises two cells or more (the next course of a pitched roof rises one)
+            wall = s & _shift(s, dy=1)
+            rise = _shift(sky, dy=1, fill=True) & _shift(wall, dz=dz, dx=dx)
+            ledge = rise & (edge | (drop & (below < ys) & _shift(wall & _shift(s, dy=2), dz=dz, dx=dx)))
+            out |= (onto(dz, dx, 1) & edge) | ledge | band(onto(dz, dx, 6), edge, dz, dx)
             out |= band(onto(dz, dx, 3, True), onto(-dz, -dx, 1), dz, dx)
             rim |= band(s, edge, dz, dx) | onto(dz, dx, 1)
         open_up = _shift(sky, dy=1, fill=True)
