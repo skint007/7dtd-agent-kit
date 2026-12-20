@@ -6,6 +6,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -22,23 +23,55 @@ class ModError(Exception):
     pass
 
 
-def mod_info(path: Path) -> dict:
-    f = path / "ModInfo.xml"
+# Mod.nameValidationRegex. .NET's `$` also matches before a final newline, and so does Python's with re.match.
+NAME_PATTERN = re.compile(r"^[0-9a-zA-Z_\-]+$")
+MOD_INFO_KEYS = ("Name", "DisplayName", "Version", "Author", "Description", "Website")
+
+
+def read_mod_info(folder: Path) -> dict[str, str | None]:
+    """A mod folder's ModInfo.xml values (each of MOD_INFO_KEYS, None when absent), as the game's loader reads them.
+    Raises ModError, with the reason the game logs, for every ModInfo.xml the loader refuses
+    (Mod.LoadDefinitionFromFolder and parseModInfoV2, V 3.5.0 b16). A missing or bad Version only gets a warning
+    in game, so it passes. mod_info and gamedata.mod_config both go through here, so a mod the game skips is an
+    error in xml-check and load-check and doesn't count as loaded when the kit applies mods' patches."""
+    f = folder / "ModInfo.xml"
     if not f.is_file():
-        raise ModError(f"{path} has no ModInfo.xml, so the game will not load it as a mod.")
+        raise ModError(f"{folder} has no ModInfo.xml, so the game will not load it as a mod.")
     try:
         root = ET.parse(f).getroot()
-    except ET.ParseError as e:
-        raise ModError(f"{f} is not valid XML: {e}") from e
-    info = {}
-    for key in ("Name", "DisplayName", "Version", "Author", "Description", "Website"):
-        el = root.find(key)
-        if el is not None:
-            info[key] = el.get("value")
-    if not info.get("Name"):
-        legacy = root.find("ModInfo")
-        hint = " (this is the legacy <ModInfo> format; the game now wants V2: <xml><Name value=.../></xml>)" if legacy is not None else ""
-        raise ModError(f"{f} has no <Name value=...> element{hint}.")
+    except (OSError, ET.ParseError) as e:
+        raise ModError(f"{f} is not valid XML ({e}), so the game will not load this mod.") from e
+
+    def refused(reason: str, fix: str) -> ModError:
+        return ModError(f"{f}: the game logs \"{folder.name}/ModInfo.xml {reason}\" and loads none of this mod. {fix}")
+
+    if root.find("ModInfo") is not None:
+        raise refused("in legacy format. V2 required to load mod",
+                      "This is the legacy <ModInfo> layout; write V2: <xml><Name value=.../><DisplayName value=.../></xml>.")
+    info: dict[str, str | None] = {}
+    for key in MOD_INFO_KEYS:            # Mod.getElementAttributeValue: exactly one such element, with a value
+        els = root.findall(key)
+        info[key] = els[0].get("value") if len(els) == 1 else None
+    names = root.findall("Name")
+    if len(names) != 1:
+        raise refused("does not have exactly one 'Name' element, ignoring", 'Give it one <Name value="..."/>.')
+    if info["Name"] is None:
+        raise refused("'Name' element does not have a 'value' attribute, ignoring", 'Write it as <Name value="..."/>.')
+    if not info["Name"]:
+        raise refused("does not specify a non-empty Name, ignoring", 'Give <Name value="..."/> a value.')
+    if not NAME_PATTERN.match(info["Name"]):
+        raise refused(f"does not define a valid non-empty Name ({NAME_PATTERN.pattern}), ignoring",
+                      f"Name {info['Name']!r} may only hold letters, digits, '_' and '-'; put the rest in DisplayName.")
+    if not info["DisplayName"]:
+        raise refused("does not define a non-empty DisplayName, ignoring", 'Add <DisplayName value="..."/>.')
+    if info["Version"] == "":
+        info["Version"] = None           # the game keeps an empty Version as none
+    return info
+
+
+def mod_info(path: Path) -> dict:
+    """read_mod_info plus where the mod is and the assemblies it ships."""
+    info: dict = read_mod_info(path)
     info["folder"] = path.name
     info["path"] = str(path.resolve())
     info["assemblies"] = sorted(p.stem for p in path.glob("*.dll"))

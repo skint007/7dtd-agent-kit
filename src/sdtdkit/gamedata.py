@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import tempfile
-import xml.etree.ElementTree as ET
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from lxml import etree
 
 from . import xmlpatch
 from .config import Config, NotConfigured
+from .mods import ModError, read_mod_info
 
 
 def config_dir(cfg: Config) -> Path:
@@ -68,7 +68,8 @@ POI_FILES = ("blocks.xml", "shapes.xml", "painting.xml")
 def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
     """A folder holding each of POI_FILES that `mods` patch, as the game builds it with them loaded: their patches
     and includes applied in the game's load order, `@modfolder:` resolved to the mod's Name, and conditionals
-    evaluated (mod_loaded and mod_version against `mods`, game_version against the installed build). Its
+    evaluated (mod_loaded and mod_version against `mods`, game_version against the installed build). A mod whose
+    ModInfo.xml the game refuses (mods.read_mod_info) is left out, as the game skips it. Its
     manifest.json lists the mods by ModInfo Name and every file the build read; the folder is rebuilt when one of
     them changes, appears or disappears."""
     mods = sorted(mods, key=lambda m: _load_order(cfg, game, Path(m)))
@@ -84,13 +85,12 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
     for m in list(mods):
         info = Path(m) / "ModInfo.xml"
         read[str(info)] = xmlpatch.mtime(info)
-        name, version = _mod_info(info)
-        if name in versions:                                         # the game refuses a second mod with one Name
+        name, version = _mod_info(Path(m))
+        if name is None or name in versions:     # the game skips a mod its loader refuses, and a second with one Name
             mods.remove(m)
             continue
-        names[m] = name or Path(m).name
-        if name:                                                     # the game only loads a mod with a Name
-            versions[name] = version
+        names[m] = name
+        versions[name] = version
     when = xmlpatch.Conditions(versions, lambda: _game_version(game, read) or _logged_version(cfg, game, read))
     _prune(out.parent)
     out.mkdir(parents=True, exist_ok=True)
@@ -131,16 +131,13 @@ def _prune(root: Path) -> None:
             shutil.rmtree(d.parent, ignore_errors=True)
 
 
-def _mod_info(path: Path) -> tuple[str | None, tuple | None]:
-    """ModInfo.xml's Name and Version (V2 or the legacy <ModInfo> layout)."""
+def _mod_info(folder: Path) -> tuple[str | None, tuple | None]:
+    """A mod's ModInfo Name and Version, or (None, None) when the game refuses its ModInfo.xml and so skips it."""
     try:
-        root = ET.parse(path).getroot()
-    except (OSError, ET.ParseError):
+        info = read_mod_info(folder)
+    except ModError:
         return None, None
-    base = root.find("ModInfo") if root.find("ModInfo") is not None else root
-    name, ver = base.find("Name"), base.find("Version")
-    return (name.get("value") if name is not None else None,
-            xmlpatch.parse_version(ver.get("value")) if ver is not None else None)
+    return info["Name"], xmlpatch.parse_version(info["Version"])
 
 
 def _load_order(cfg: Config, game: Path, mod: Path) -> tuple:
