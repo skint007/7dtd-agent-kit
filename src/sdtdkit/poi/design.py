@@ -16,7 +16,9 @@ The checks combine measurements of vanilla POIs with problems players spotted du
   - ground: unblended paving edges and raised parking stripes on asphalt
   - exterior wear: share of the outside surface made of destroyed/broken shapes, broken windows, lot debris
   - paint direction: banded paints (trim, baseboard, wainscot, garage door) run up a 1-wide column, where vanilla
-    only ever runs them sideways
+    only ever runs them sideways; log and barricade-board paints up a free-standing post; banded paints on stair steps
+  - posts and slabs: a narrow piece off the centre of a post's top, sticking up; blocks and props standing on a plate
+    laid flat or a bottom half block, hovering over it
   - loot room: what closes it off (door kind, lock, key rack / switch) and how much of its wall is steel; a vault door
     or steel box in a POI whose theme isn't military, a bunker or a bank reads as out of place
   - gated doors: trigger channels fired by nothing or firing nothing, and key racks / switches that can only be
@@ -69,6 +71,12 @@ CHAIR = re.compile(r"^(officeChair|oldChair|chairWood|woodChair|chair\d|diningCh
 HORIZONTAL_PAINTS = {39: "Cabinet_old_counter", 49: "Adobe_trim_white", 51: "Drywall_creme_baseboard", 57: "Corrugated_metal",
                      87: "Metal_plate_wall", 88: "Smokestack_red", 94: "Concrete_trim", 141: "Garage_door2",
                      177: "wainscotting_Red", 178: "wainscotting_Oak"}
+# Banded paints vanilla runs up wall corners and door jambs (log ends, board ends) but never up a free-standing post:
+# in v3.5, 16 is on 67 such strips in 19 POIs and 125 on 35 in 13, so as HORIZONTAL_PAINTS they would trip 22 of the
+# 387 tier 1-3 quest POIs instead of 1. On a post with nothing full-width beside it they show flat logs or boards on
+# a cube, and vanilla has none.
+POST_PAINTS = {16: "Log_cabin", 125: "Wood_barricade"}
+POST_PAINTS_VANILLA = "0 of 1,105 vanilla POIs"
 # what vanilla paints on columns instead (pillar shapes and 1-wide strips): the default texture (paint 0), or
 COLUMN_PAINTS = "76 concrete_wall, 161 Concrete_grey, 151 Concrete_white, 156 Concrete_red, 169 GraniteBlack, 118 oak"
 # Loot containers that make a loot room: the editor's treasure-room set plus the classic stash pieces.
@@ -234,6 +242,42 @@ class _Grid:
             return True
         t = self.traits(self.name(x, y, z))
         return t["walk"] or (doors and t.get("door")) or t.get("ladder", False)
+
+    def shape_box(self, x, y, z):
+        """(lo, hi, vol) of the shape block in a cell at its rotation, from the game's meshes (shapes.box), or None
+        for air, props, terrain, a multi-block's other cells, a 45-degree turn or a shape the table lacks."""
+        if not self.inb(x, y, z) or (x, y, z) in self.parent:
+            return None
+        n = self.name_id(int(self.type[z, y, x]))
+        r = int(self.rot[z, y, x])
+        if not n or n == "air" or r >= 24 or ":" not in n:
+            return None
+        cache = self.__dict__.setdefault("_boxes", {})
+        if (n, r) not in cache:
+            import shapes
+            if not shapes.known(n):
+                cache[n, r] = None
+            else:
+                lo, hi = shapes.box(n, r)
+                cache[n, r] = (tuple(float(a) for a in lo), tuple(float(a) for a in hi), shapes.info(n).get("vol"))
+        return cache[n, r]
+
+    def full_width(self, x, y, z):
+        """A shape that fills its cell's footprint and height with most of its volume: a cube, pillar100, cornerRound."""
+        b = self.shape_box(x, y, z)
+        return b is not None and all(b[0][i] <= 0.02 and b[1][i] >= 0.98 for i in range(3)) and (b[2] or 0) >= 0.6
+
+    def slab_gap(self, x, y, z):
+        """How far below the cell's top a slab laid flat in it stops (a plate on the floor of its cell, a bottom half
+        block: a filled shape over the whole footprint, from the floor up to 0.7 at most), or None for anything else."""
+        b = self.shape_box(x, y, z)
+        if b is None:
+            return None
+        lo, hi, vol = b
+        size = [hi[i] - lo[i] for i in range(3)]
+        if lo[1] < 0.05 and hi[1] <= 0.7 and size[0] >= 0.9 and size[2] >= 0.9 and vol and vol >= 0.8 * size[0] * size[1] * size[2]:
+            return round(1 - hi[1], 2)
+        return None
 
 
 # --- checks ---------------------------------------------------------------------------------------
@@ -1018,6 +1062,58 @@ def _exterior(g: _Grid, n_arr, solid) -> dict:
 FACE_DIR = {2: (0, 1), 3: (-1, 0), 4: (0, -1), 5: (1, 0)}      # paint byte -> outward direction (north, west, south, east)
 
 
+def _letters_off_board(g: _Grid) -> tuple[dict, list]:
+    """Sign letters with nothing at their back face. A `signLetter_*` shape is a thin cut-out against one face of its
+    cell; the board behind it must reach that face. Vanilla mounts them on cubes, plates on the near side, bars,
+    rails, trim and security grilles, all of which touch the shared face. A sheet standing at the far side of the
+    next cell leaves the letters floating nearly a block off it (seen in game on a pole sign)."""
+    from .scripts import shapes
+    np = g.np
+    ids = [i for i, n in g.nim.items() if ":signLetter" in n]
+    if not ids:
+        return {"sign_letters": 0, "sign_letters_off_board": 0}, []
+    total, off = 0, []
+    for z, y, x in np.argwhere(np.isin(g.type, ids)):
+        x, y, z = int(x), int(y), int(z)
+        n, r = g.name(x, y, z), int(g.rot[z, y, x])
+        if r >= 24 or not shapes.known(n):
+            continue
+        lo, hi = shapes.box(n, r)
+        if hi[2] - lo[2] < 0.15:
+            back = "south" if lo[2] < 0.5 else "north"
+        elif hi[0] - lo[0] < 0.15:
+            back = "west" if lo[0] < 0.5 else "east"
+        else:
+            continue                                            # lying flat on a roof or a floor
+        total += 1
+        dx, dz = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}[back]
+        nx, nz = x + dx, z + dz
+        if not (0 <= nx < g.sx and 0 <= nz < g.sz):
+            off.append((x, y, z))
+            continue
+        nn = g.name(nx, y, nz)
+        if nn == "air" or not nn:
+            off.append((x, y, z))
+            continue
+        nr = int(g.rot[nz, y, nx])
+        if not shapes.known(nn) or nr >= 24:
+            continue                                            # a model or a full block: assume it reaches
+        nlo, nhi = shapes.box(nn, nr)
+        reaches = {"north": nlo[2] <= 0.05, "south": nhi[2] >= 0.95, "east": nlo[0] <= 0.05, "west": nhi[0] >= 0.95}[back]
+        if not reaches:
+            off.append((x, y, z))
+    findings = []
+    # vanilla: 2 of 679 letters in 97 POIs, both in one ruined skyscraper (remnant_skyscraper_04)
+    if len(off) >= 3:
+        findings.append(dict(check="sign-letters-off-board", severity="warn", cells=off[:20],
+                             message=f"{len(off)} of {total} sign letters have nothing at their back: the board behind "
+                                     "doesn't reach the face they sit on (a sheet or plate on the far side of the next "
+                                     "cell, or air), so in game they float off it. Put the board's plate on the letters' "
+                                     "side of its cell (details.put_toward(..., <letters' side>)) or use a full cube; "
+                                     "vanilla mounts all but 2 of its 679 letters on something that touches them."))
+    return {"sign_letters": total, "sign_letters_off_board": len(off)}, findings
+
+
 def _paint_columns(g: _Grid) -> tuple[dict, list]:
     """Banded paints on 1-wide vertical strips (pilasters, pillars, door jambs 3+ tall)."""
     np = g.np
@@ -1034,8 +1130,11 @@ def _paint_columns(g: _Grid) -> tuple[dict, list]:
         w = int(g.textures[z, y, x])
         for f, (dx, dz) in FACE_DIR.items():
             pnt = (w >> (8 * f)) & 0xFF
-            if pnt in HORIZONTAL_PAINTS and not g.solid(x + dx, y, z + dz):
+            if (pnt in HORIZONTAL_PAINTS or pnt in POST_PAINTS) and not g.solid(x + dx, y, z + dz):
                 faces.setdefault((x, z, f), {})[y] = (pnt, pillar)
+
+    def post(x, z, ys):                                         # nothing full-width beside it, all the way up
+        return not any(g.full_width(x + dx, y, z + dz) for y in ys for dx, dz in FACE_DIR.values())
     strips = []
     for (x, z, f), ys in faces.items():
         lat = (1, 0) if f in (2, 4) else (0, 1)
@@ -1051,7 +1150,7 @@ def _paint_columns(g: _Grid) -> tuple[dict, list]:
             if run and (y is None or y != run[-1] + 1 or ys[y][0] != ys[run[-1]][0]):
                 pnt, pillar = ys[run[0]]
                 column = sum(1 for yy in run if pillar or not banded_beside(yy, pnt))
-                if len(run) >= 3 and column >= 2 * len(run) / 3:
+                if len(run) >= 3 and column >= 2 * len(run) / 3 and (pnt in HORIZONTAL_PAINTS or post(x, z, run)):
                     strips.append((x, run[0], z, len(run), pnt))
                 run = []
             if y is not None:
@@ -1063,14 +1162,286 @@ def _paint_columns(g: _Grid) -> tuple[dict, list]:
     findings = []
     if len(strips) >= 2:                                        # a single one shows up in 2 of 106 vanilla tier 3 POIs
         used = sorted({p for *_, p in strips})
+        names = {**HORIZONTAL_PAINTS, **POST_PAINTS}
+        posts = [p for p in used if p in POST_PAINTS]
         findings.append(dict(check="banded-paint-on-column", severity="warn",
                              message=f"{len(strips)} pillars / pilasters / narrow strips 3+ tall are painted with a banded paint "
-                                     f"({', '.join(f'{p} {HORIZONTAL_PAINTS[p]}' for p in used)}). Its stripes run sideways, so up a "
+                                     f"({', '.join(f'{p} {names[p]}' for p in used)}). Its stripes run sideways, so up a "
                                      "column they stack like plates; vanilla never runs these paints vertically. Keep them for "
                                      f"horizontal bands (sills, slab edges, parapet caps) and paint columns with {COLUMN_PAINTS}, "
-                                     "or the shape's own texture.",
+                                     "or the shape's own texture." +
+                                     (f" {' and '.join(str(p) for p in posts)} only count{'s' if len(posts) == 1 else ''} on a "
+                                      "free-standing post: vanilla runs "
+                                      "them up wall corners and door jambs, where log and board ends belong, but never up a "
+                                      f"post with no wall beside it ({POST_PAINTS_VANILLA}); for a timber post use 12 "
+                                      "Wood_black or 11 Rough_cut_wood." if posts else ""),
                              cells=[(x, y, z) for x, y, z, *_ in strips[:20]]))
     return {"banded_columns": len(strips)}, findings
+
+
+# Banded paints vanilla (almost) never puts on a stair's steps: of the paints in HORIZONTAL_PAINTS and POST_PAINTS,
+# the ones on 4 or fewer stair cells' treads in all 1,105 v3.5 POIs. The rest of them (94 Concrete_trim,
+# 49 Adobe_trim_white, 87 Metal_plate_wall, 51, 178, 39) are on dozens to hundreds of stair cells.
+STAIR_BANDED = {16: "Log_cabin", 125: "Wood_barricade", 57: "Corrugated_metal", 88: "Smokestack_red",
+                141: "Garage_door2", 177: "wainscotting_Red"}
+STAIR_PAINTS = "11 Rough_cut_wood or 12 Wood_black on wood, 118 oak, 161 Concrete_grey, or the shape's own texture"
+STAIR_BANDED_VANILLA = "12 stair blocks in all 1,105 POIs (this check trips 3 of them, 1 of the 387 tier 1-3 quest POIs)"
+
+
+def _hung_off_ceiling(g: _Grid) -> tuple[dict, list]:
+    """Ceiling fixtures with nothing to hang from. Vanilla hangs ceiling lights, pendant and industrial lamps, lantern
+    4 and hanging ferns from something meeting the top of their cell in 97% or more of its placements (fronts.hangs).
+    One with air over it, or a plate at the top of the cell above, hangs from nothing: a lantern put a cell below a
+    lookout's ceiling showed its hook ending in mid-air in game."""
+    from .scripts import fronts
+    from .facing import _over
+    np = g.np
+    ids = [i for i, n in g.nim.items() if fronts.hangs(n)]
+    if not ids:
+        return {"hung_fixtures": 0, "hung_fixtures_off_ceiling": 0}, []
+    total, off = 0, []
+    for z, y, x in np.argwhere(np.isin(g.type, ids)):
+        x, y, z = int(x), int(y), int(z)
+        r = int(g.rot[z, y, x])
+        if (x, y, z) in g.parent or not (r < 4 or 24 <= r <= 27):
+            continue
+        total += 1
+        if _over(g, x, y, z) in ("air", "gap"):
+            off.append((x, y, z))
+    findings = []
+    # vanilla: 4 of its 5,443 hung fixtures, in 2 of 1,105 POIs
+    if off:
+        findings.append(dict(check="hung-off-ceiling", severity="warn", cells=off[:20],
+                             message=f"{len(off)} of {total} ceiling fixtures (ceiling lights, pendant lamps, lantern 4, "
+                                     "hanging ferns) have nothing meeting the top of their cell: their hook or rod ends in "
+                                     "the air. Put them in the cell right under the ceiling, or lay the plate above at the "
+                                     "bottom of its cell."))
+    return {"hung_fixtures": total, "hung_fixtures_off_ceiling": len(off)}, findings
+
+
+def _ladder_over_stairs(g: _Grid) -> tuple[dict, list]:
+    """A ladder or a rail of rungs in the cells someone walking up a flight passes through (the two cells over each
+    step that aren't the stair's own). `ladderRails` doesn't stop movement, so the walk checks pass, but in game it
+    stands across the stairway. Vanilla: 4 cells in 3 of 1,105 POIs."""
+    np = g.np
+    ids = [i for i, n in g.nim.items() if g.traits(n)["stair"]]
+    if not ids:
+        return {"ladders_over_stairs": 0}, []
+    hits = []
+    for z, y, x in np.argwhere(np.isin(g.type, ids)):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name(x, y, z)
+        short = n.split(":")[-1]
+        if (x, y, z) in g.parent or short.startswith(("wedge", "halfRamp")) or "Spiral" in short:
+            continue
+        own = lambda c: g.parent.get(c) == (x, y, z)        # noqa: E731
+        if g.traits(g.name(x, y + 1, z))["stair"] and not own((x, y + 1, z)):
+            continue                                        # a block under the flight, not a step
+        if not any(g.traits(g.name(x + a, y + b, z + c))["stair"] and g.parent.get(q, q) != (x, y, z)
+                   for a, c in ((1, 0), (-1, 0), (0, 1), (0, -1)) for b in (1, -1)
+                   for q in [(x + a, y + b, z + c)] if g.inb(*q)):
+            continue                                        # a lone stair block used as a shape
+        for k in (1, 2):
+            c = (x, y + k, z)
+            if not g.inb(*c) or own(c):
+                continue
+            an = g.name(*c)
+            if g.traits(an)["ladder"] or "ladder" in an.split(":")[-1].lower():
+                hits.append(c)
+    findings = []
+    if hits:
+        findings.append(dict(check="ladder-over-stairs", severity="warn", cells=sorted(set(hits))[:20],
+                             message=f"{len(set(hits))} ladders or rung rails stand in the space over a flight's steps, "
+                                     "across the way up. Keep the two cells over every step clear of them."))
+    return {"ladders_over_stairs": len(set(hits))}, findings
+
+
+def _stair_paint(g: _Grid) -> tuple[dict, list]:
+    """Stair shapes whose steps carry a banded paint: its planks or stripes don't follow the steps and stack up
+    the flight instead. The steps are the shape's top and front faces (paint slots are the block's own faces)."""
+    import shapes
+    np = g.np
+    cells = []
+    for i, n in g.nim.items():
+        short = n.split(":")[-1]
+        if not short.startswith("stairs") or "Spiral" in short or not shapes.known(n):
+            continue
+        front = shapes.info(n).get("front")
+        if front not in shapes.SIDES:
+            continue
+        slots = (0, shapes.COVER.index(front))                 # paint slots run in COVER order: top first
+        for z, y, x in np.argwhere((g.type == i) & (g.textures != 0)):
+            w = int(g.textures[z, y, x])
+            used = {(w >> (8 * s)) & 0xFF for s in slots} & set(STAIR_BANDED)
+            if used:
+                cells.append((int(x), int(y), int(z), min(used)))
+    findings = []
+    if len(cells) >= 2:
+        used = sorted({p for *_, p in cells})
+        findings.append(dict(check="banded-paint-on-stairs", severity="warn", cells=[c[:3] for c in sorted(cells)[:20]],
+                             message=f"{len(cells)} stair blocks carry a banded paint on their steps "
+                                     f"({', '.join(f'{p} {STAIR_BANDED[p]}' for p in used)}). Its planks or stripes don't "
+                                     f"follow the steps; they stack up the flight. Vanilla puts these paints on the steps of {STAIR_BANDED_VANILLA}. "
+                                     f"Paint stairs with {STAIR_PAINTS}."))
+    return {"banded_stair_cells": len(cells)}, findings
+
+
+CAP_OFF = 0.15                  # a piece whose footprint's centre is this far from its cell's centre is off-centre
+# Caps are building pieces (the shape menu's Basic, Square, Round and Poles), not windows, trim, rails, ladders or wreckage.
+CAP_CATS, NOT_CAP_CATS = {"Basic", "Square", "Round", "Poles"}, {"Windows", "Trim", "Catwalks", "Destruction", "Deco",
+                                                                 "Letters", "Stairs", "Construction"}
+STEP4 = ((1, 0, "east", "west"), (-1, 0, "west", "east"), (0, 1, "north", "south"), (0, -1, "south", "north"))
+POST_CAP_VANILLA = ("11 of 1,105 POIs have one (1 of the 387 tier 1-3 quest POIs). Masts, antennas and railings don't "
+                    "count: they stand more than two pieces tall, or join the pieces beside them")
+
+
+def _post_caps(g: _Grid) -> tuple[dict, list]:
+    """A narrow, off-centre piece (or a short stack of pieces with one) standing on top of a post: a column two or
+    more cells tall of full-width blocks, on its own or in a pier of up to four, with nothing over the piece and
+    nothing beside it that it joins. A pole in a corner of a post's top reads as a stray piece left behind."""
+    import shapes
+    np = g.np
+
+    def piece(c):
+        cats = set((shapes.info(g.name(*c)).get("cat") or "").split(","))
+        return bool(cats & CAP_CATS) and not cats & NOT_CAP_CATS
+
+    def wide(b):
+        return b[1][0] - b[0][0] >= 0.9 and b[1][2] - b[0][2] >= 0.9
+
+    def loose(b):                                          # neither covers the post nor shares its centre
+        lo, hi, _ = b
+        return not wide(b) and max(abs((lo[0] + hi[0]) / 2 - 0.5), abs((lo[2] + hi[2]) / 2 - 0.5)) >= CAP_OFF
+
+    def joined(c):                                         # touches a neighbour's face with its own, or a full block
+        n, r = g.name(*c), int(g.rot[c[2], c[1], c[0]])
+        for dx, dz, side, back in STEP4:
+            o = (c[0] + dx, c[1], c[2] + dz)
+            if g.full_width(*o):
+                return True
+            if g.shape_box(*o) and shapes.covers(n, r, side) > 0.02 and \
+                    shapes.covers(g.name(*o), int(g.rot[o[2], o[1], o[0]]), back) > 0.02:
+                return True
+        return False
+
+    def pier(x, y, z):                                     # the full-width cells round the post's top, up to five
+        seen, todo = {(x, z)}, [(x, z)]
+        while todo and len(seen) <= 4:
+            a, c = todo.pop()
+            for dx, dz, *_ in STEP4:
+                o = (a + dx, c + dz)
+                if o not in seen and g.full_width(o[0], y, o[1]):
+                    seen.add(o)
+                    todo.append(o)
+        return len(seen)
+    caps = []
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        if y < 2:
+            continue
+        b = g.shape_box(x, y, z)
+        if b is None or b[0][1] >= 0.05 or g.full_width(x, y, z) or not (g.full_width(x, y - 1, z)
+                                                                          and g.full_width(x, y - 2, z)):
+            continue
+        stack, top = [(x, y, z)], y + 1
+        while len(stack) < 3 and g.shape_box(x, top, z) and not g.full_width(x, top, z):
+            stack.append((x, top, z))
+            top += 1
+        above = g.name(x, top, z)
+        if len(stack) > 2 or above and above != "air":
+            continue                                       # a mast, or a post head under a roof or a beam
+        boxes = [g.shape_box(*c) for c in stack]
+        stray = [i for i, bx in enumerate(boxes) if loose(bx)]
+        if not stray or any(wide(bx) for bx in boxes[stray[0] + 1:]):
+            continue                                       # nothing loose, or a plate laid over it: a roof's support
+        if not all(piece(c) for c in stack) or any(joined(c) for c in stack):
+            continue
+        if pier(x, y - 1, z) > 4:
+            continue                                       # the top of a wall, not a post
+        caps.append((x, y, z, "+".join(g.name(*c).split(":")[-1] for c in stack)))
+    findings = []
+    if caps:
+        names = sorted({c[3] for c in caps})
+        findings.append(dict(check="post-cap-off-centre", severity="warn", cells=[c[:3] for c in caps[:20]],
+                             message=f"{len(caps)} posts have a narrow piece off the centre of their top, standing in the "
+                                     f"open ({', '.join(names[:6])}{', ...' if len(names) > 6 else ''}). Seen from the "
+                                     "ground it is a stray piece sticking up, off the post under it. Finish a post flush "
+                                     "with a full-width piece (pillar100, a cube) or a centred one, or leave the cap off. "
+                                     f"Vanilla: {POST_CAP_VANILLA}.", blocks=names))
+    return {"off_centre_post_caps": len(caps)}, findings
+
+
+
+
+FLOAT_GAP = 0.3                 # a slab whose top is this far under its cell's top leaves a gap you see
+FLOAT_VANILLA = ("30 of 1,105 POIs have a block or three props like this (8 of the 387 tier 1-3 quest POIs), most of "
+                 "them bird nests, loot piles and mattresses on plate floors and half-block platforms")
+
+
+def _on_slabs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
+    """Blocks standing on a slab laid flat (a plate on the floor of its cell, a bottom half block) that rests on
+    something, with the gap between them open to one side: the block stands on its cell's floor, the slab's top is
+    FLOAT_GAP or more lower, so it hovers. Shape blocks count when neither they nor anything solid they touch at
+    their level stands on a full block (a stamped part's pieces left over a roof's plates, not a wall built over a
+    sill); props when vanilla always rests them on something."""
+    import fronts
+    np = g.np
+
+    def carried(x, y, z):                                  # something solid under it that isn't a low slab
+        return g.solid(x, y - 1, z) and g.slab_gap(x, y - 1, z) is None
+
+    def free(x, y, z):                                     # the piece and the solid blocks it touches at its level
+        seen, todo = {(x, z)}, [(x, z)]
+        while todo:
+            a, c = todo.pop()
+            if carried(a, y, c):
+                return False
+            for dx, dz, *_ in STEP4:
+                o = (a + dx, c + dz)
+                if o not in seen and g.solid(o[0], y, o[1]):
+                    seen.add(o)
+                    if len(seen) > 16:
+                        return False
+                    todo.append(o)
+        return True
+
+    def over_gap(x, y, z):
+        gap = g.slab_gap(x, y - 1, z)
+        if gap is None or gap < FLOAT_GAP or not g.solid(x, y - 2, z):
+            return None                                    # a slab over nothing is a ceiling's finish
+        if all(carried(x + dx, y, z + dz) for dx, dz, *_ in STEP4 if g.inb(x + dx, y - 1, z + dz)):
+            return None                                    # the gap is closed in on every side (slabs beside it don't)
+        return gap
+    blocks, props = [], []
+    for z, y, x in np.argwhere(g.type != 0):
+        x, y, z = int(x), int(y), int(z)
+        if y < 2 or (x, y, z) in g.parent or over_gap(x, y, z) is None:
+            continue
+        n = g.name_id(int(g.type[z, y, x]))
+        b = g.shape_box(x, y, z)
+        key = n.split(":")[-1].lower()
+        if b is not None:
+            if b[0][1] < 0.05 and "rail" not in key and "baluster" not in key and free(x, y, z):   # rails: on-flat-plate
+                blocks.append((x, y, z, n))
+        elif (g.traits(n)["kind"] == "model" and fronts.needs_support(n) and not g.traits(n)["door"]
+              and not WALL_DECOR.match(n)):
+            bottom = [c for c in [(x, y, z), *view.children_of.get((x, y, z), ())] if c[1] == y]
+            if all(over_gap(*c) is not None for c in bottom):
+                props.append((x, y, z, n))
+    found = blocks + props
+    findings = []
+    if len(blocks) >= 1 or len(props) >= 3:             # vanilla leaves the odd prop on a plate floor or a half block
+        names = sorted({c[3].split(":")[-1] for c in found})
+        what = " and ".join(f"{k} {w}" for k, w in ((len(blocks), "blocks"), (len(props), "props")) if k)
+        findings.append(dict(check="floating-on-slab", severity="warn", cells=[c[:3] for c in found[:20]],
+                             message=f"{what} stand on a plate laid flat or a bottom "
+                                     f"half block ({', '.join(names[:6])}{', ...' if len(names) > 6 else ''}). Each stands "
+                                     "on the floor of its own cell, and the slab under it stops short of that, so it "
+                                     "hovers over the slab with a gap you can see from the side. Take the slab out under "
+                                     "it, swap it for a full block, or set the piece in the slab's cell (Builder.stamp "
+                                     f"with replace=True puts a part's base there). Vanilla: {FLOAT_VANILLA}.",
+                             blocks=names))
+    return {"blocks_on_slabs": len(blocks), "props_on_slabs": len(props)}, findings
 
 
 def _trigger_records(g: _Grid) -> dict:
@@ -1776,6 +2147,10 @@ def measure(cfg: Config, base: Path) -> dict:
     s_stats, s_find = _stairs(g, view)
     t_stats, t_find = _traps(g)
     p_stats, p_find = _paint_columns(g)
+    for check in (_stair_paint(g), _post_caps(g), _on_slabs(g, view), _letters_off_board(g), _hung_off_ceiling(g),
+                  _ladder_over_stairs(g)):
+        p_stats.update(check[0])
+        p_find += check[1]
     o_stats, o_find = _facing(g, view)
     w_stats, w_find = _built_wrong(g, view)
     l_stats, l_find = _lights(g)

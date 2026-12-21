@@ -10,7 +10,7 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
-## 0.14.22 (2026-12-21)
+## 0.15.1 (2026-12-22)
 
 - Fixed: rafters reaching out over a free-standing wall no longer pull the wall into the building (#101). Take an
   open pavilion with rafters running two cells past its roof over a concrete lot wall, with four cells of air
@@ -28,7 +28,45 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   and only industrial's bare concrete median moves, 12.0 to 12.1. Graded POIs stay at 852, and one `poi design`
   line moves by 0.1 points.
 
-## 0.14.21 (2026-12-21)
+## 0.15.0 (2026-12-21)
+
+- New `poi design` checks from a player walking a scripted fort. Each was run over all 1,105 vanilla POIs and tuned
+  until vanilla rarely trips it:
+  - `post-cap-off-centre`: a narrow piece off the centre of a post's top, sticking up in the open, such as a pole
+    in one corner or a half-depth `cubeQuarter`. A post is a column two or more cells tall of full-width blocks, on its
+    own or in a pier of up to four. Full-width caps (`pillar100`, a cube) and centred ones (`pillar50`) pass. So do
+    masts over two pieces tall, coping and rails that join the next piece, and a post under a roof plate. Vanilla:
+    11 of 1,105 POIs, 1 of the 387 tier 1-3 quest POIs.
+  - `floating-on-slab`: a block standing on a plate laid flat or a bottom half block, with a gap of 0.3 or more
+    you can see from the side. Shape blocks count when neither they nor anything solid they touch at their level
+    stands on a full block. Props count when vanilla always rests them on something. A slab with nothing on it is fine, and so is a ceiling's plate. The check fires
+    for one block or three props. Vanilla: 30 of 1,105 POIs, 8 of 387.
+  - `banded-paint-on-stairs`: paints 16 Log_cabin, 125 Wood_barricade, 57, 88, 141 and 177 on a stair's steps,
+    where the planks or stripes stack up the flight. Vanilla has them on 12 stair blocks in all its POIs, and the check
+    trips 3 POIs, 1 of 387. The other banded paints (94 Concrete_trim, 49, 87, 51, 178, 39) are common on vanilla stairs,
+    so they're left alone.
+- `banded-paint-on-column` now also flags 16 Log_cabin and 125 Wood_barricade, but only on a free-standing post with
+  nothing full-width beside it. They don't go into the general list: vanilla runs them up log-cabin corners and door
+  jambs 102 times in 32 POIs, which would trip 22 of 387 tier 1-3 POIs instead of 1, but never up a free post.
+- `Builder.stamp` says when a kept cell leaves part of the stamp hovering. With `replace=False`, a cell where the part
+  has a block keeps what was there. When that block doesn't reach the top of its cell (a roof's plates, a bottom half
+  block, a prop, water), the part's block above it now shows up in the result's `floating` list. The result also gets
+  a `warning`, and stamp raises a `UserWarning`. Existing callers work unchanged.
+- New `sign-letters-off-board`: `signLetter_*` letters whose board doesn't reach the face they sit on (a sheet at
+  the far side of the next cell, or air), so they float off it in game. Vanilla mounts all but 2 of its 679 letters on
+  something that touches them, so it fires from 3.
+- New `hung-off-ceiling`: a ceiling fixture with air, or a plate at the top of the cell, over it, so its hook or rod
+  ends in mid-air. It covers the props vanilla hangs from something in 97% or more of placements: ceiling lights,
+  pendant and industrial lamps, lantern 4 and hanging ferns. They're in a new `hangs` list in the fronts table
+  (`poi facing --rebuild` measures what's over each prop). Vanilla: 4 of its 5,443 hung fixtures, in 2 of 1,105 POIs.
+- New `ladder-over-stairs`: a ladder or a rail of rungs (`ladderRails`) in the two cells over a flight's steps.
+  Rungs don't stop movement, so the walk checks passed one that stood across a stairway in game. Vanilla: 3 of 1,105
+  POIs.
+- Fixed: `Builder.save` (and `poi edit blend-terrain`, `terrain-gap`) now blend the floor slab under a doorway or an
+  open building front where it meets the yard's terrain. Those cells are marked inside, so they were skipped and kept
+  air density, and in game the dirt dipped away from the sill. The terrain side still has to be outdoors.
+
+## 0.14.23 (2026-12-21)
 
 - Fixed: a parapet over a closed room no longer counts as roof (#108). On a 16x16 box with a parapet three wide
   round its roof, 96 of the 156 parapet cells were roof and now none are. The scan called any slab with the sky
@@ -50,6 +88,27 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   `remnant_hotel_01` and `cabin_20` keep every roof cell. Plain-cube shares in `poi palette` move by 0.2 points or
   less, bare concrete by 0.1, and graded POIs stay at 852. The `poi design` lines move by a point or less. The
   vanilla cache is measured again on first use, about 5% slower than before.
+
+## 0.14.22 (2026-12-21)
+
+- Fixed: the kit reads ModInfo.xml the way the game does (#113). It now decodes the file as UTF-8, or by its byte
+  order mark, and ignores the declared encoding. A UTF-32 file with a BOM used to fail the check while it loaded in
+  game, and an encoding like `shift_jis` crashed `xml-check` and the POI tools. A file declaring XML 1.1, or a
+  UTF-16 file with no byte order mark, now fails the check, as the game skips it. A Version like `².0` no longer
+  crashes the POI tools, and one with a part past 2147483647 now counts as no version, as in game.
+- Fixed: `mod load-check`'s offline check now orders mods the way its server loads them, by folder name (#104).
+  It used to order them like the client, with mods in your Mods folders first, so it could report a block
+  `Extends` error the server didn't have. Plain `xml-check` still orders mods like the client.
+- Fixed: `xml-check` now applies the patches of a mod and its dependencies in the game's load order (#119). It used
+  to apply the checked mod's patches last, so a patch that runs before a dependency's in game could report that its
+  xpath matches nothing. If you pass dependencies that load after your mod, the check now sees what the game sees.
+
+## 0.14.21 (2026-12-21)
+
+- Fixed: `xml-check` no longer says the game stops reading blocks.xml at a block whose last Extends has a `class`
+  attribute and names a missing block (#105). The game's drop copy only reads Extends properties without `class`,
+  so it never sees that one. The POI tools now agree with the game about which blocks exist in that case too. No
+  vanilla block or known mod is affected.
 
 ## 0.14.20 (2026-12-20)
 
