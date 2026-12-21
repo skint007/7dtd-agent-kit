@@ -10,6 +10,29 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.14.23 (2026-12-21)
+
+- Fixed: a parapet over a closed room no longer counts as roof (#108). On a 16x16 box with a parapet three wide
+  round its roof, 96 of the 156 parapet cells were roof and now none are. The scan called any slab with the sky
+  above and a room somewhere under it a roof. Over rooms it now leaves out a parapet: a band up to three wide on a
+  level deck six cells across, whose outer side drops past the slab it stands on to the open air, and whose top
+  runs on three cells or more along the band. Pitched and mansard courses over attics step down onto the next
+  course or into the attic, and a short gable beside a flat roof is only a cell or two across along its ridge,
+  so they stay roof.
+- Fixed: a wide parapet with a coping on its inner ring, or a rooftop unit near it, no longer reads partly as roof
+  (#109). On a 16x16 deck these left 28 and 12 parapet cells as roof, and now none. A parapet's corner now fills
+  in under the coping's corner too. Beside a parapet, six cells of level deck now count on under a rooftop unit
+  the scan already sees standing on the deck.
+- Still left: a rooftop unit right against a parapet's inside corner, or one too wide to read as standing, still
+  leaves parapet cells as roof, as before. Over a closed room, a coping on a three-wide parapet leaves 52 to 56
+  cells as roof (96 before), and a rooftop unit near a two-wide parapet leaves 12 (52 before). A closed low gable
+  only two cells long beside a flat roof loses its 4 ridge cells.
+- Vanilla's roofs lose 0.25% of their cells (899), which now read as top course or outside wall. Most are copings,
+  railings and parapet tops on flat roofs. `house_old_mansard_07`, `church_01`, `house_old_pyramid_01`,
+  `remnant_hotel_01` and `cabin_20` keep every roof cell. Plain-cube shares in `poi palette` move by 0.2 points or
+  less, bare concrete by 0.1, and graded POIs stay at 852. The `poi design` lines move by a point or less. The
+  vanilla cache is measured again on first use, about 5% slower than before.
+
 ## 0.14.22 (2026-12-21)
 
 - Fixed: the kit reads ModInfo.xml the way the game does (#113). It now decodes the file as UTF-8, or by its byte
