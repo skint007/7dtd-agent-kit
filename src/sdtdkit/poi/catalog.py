@@ -622,8 +622,9 @@ class Scan:
         parapet doesn't cut the deck short (#109), while a roof sloping down past it is still no deck.
 
         With `rooms`, for a slab over indoor air, only a plain parapet stands: a band on a level deck six across whose
-        far side drops into outdoor air past the slab it stands on. The courses of a pitched or mansard roof over
-        rooms match each of the other tests, stepping down onto the next course or into the attic (#108).
+        far side drops into outdoor air past the slab it stands on, its top running on three cells or more. The
+        courses of a pitched or mansard roof over rooms match each of the other tests, stepping down onto the next
+        course or into the attic (#108).
 
         Returns the top cells that stand: the sky above them and not right over air."""
         np = self.np
@@ -675,7 +676,12 @@ class Scan:
             edge = drop & (below < ys - 1)
             if rooms:
                 edge &= (below < foot) & _shift(self.zones()["out_air"], dz=-dz, dx=-dx, fill=True)
-                out |= band(onto(dz, dx, 6, True), edge, dz, dx)
+                # its top runs on three cells or more along it, where a pitched roof's course seen along the
+                # ridge is one or two across (a short gable or a dormer beside a flat roof)
+                top = s & open_up
+                along = [_shift(top, dz=k * dx, dx=k * dz) for k in (-2, -1, 1, 2)]
+                long = top & ((along[1] & along[2]) | (along[0] & along[1]) | (along[2] & along[3]))
+                out |= band(onto(dz, dx, 6, True), edge, dz, dx) & long
             else:
                 # a ledge open to the sky with a wall going on up beside it: by the drop, or by a step down (a curb
                 # by a ramp) when the wall rises two cells or more (the next course of a pitched roof rises one)

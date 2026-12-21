@@ -15,20 +15,22 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Fixed: a parapet over a closed room no longer counts as roof (#108). On a 16x16 box with a parapet three wide
   round its roof, 96 of the 156 parapet cells were roof and now none are. The scan called any slab with the sky
   above and a room somewhere under it a roof. Over rooms it now leaves out a parapet: a band up to three wide on a
-  level deck six cells across, whose outer side drops past the slab it stands on to the open air. Pitched and
-  mansard courses over attics step down onto the next course or into the attic, so nearly all of them stay roof.
+  level deck six cells across, whose outer side drops past the slab it stands on to the open air, and whose top
+  runs on three cells or more. Pitched and mansard courses over attics step down onto the next course or into
+  the attic, and a short gable beside a flat roof is only a cell or two across along its ridge, so they stay roof.
 - Fixed: a wide parapet with a coping on its inner ring, or a rooftop unit near it, no longer reads partly as roof
   (#109). On a 16x16 deck these left 28 and 12 parapet cells as roof, and now none. A parapet's corner now fills
-  in under the coping's corner too. Beside a parapet, six cells of level deck now count on under anything
-  standing on the deck, such as a rooftop unit.
-- Still left: over a closed room, a coping on a parapet's inner or middle ring leaves 16 or 12 corner cells as
-  roof (96 before), and a rooftop unit near a parapet two wide leaves 6 (52 before).
-- Vanilla's roofs lose 0.65% of their cells (2,377), which now read as top course or outside wall. Most are
-  copings, railings, fences and parapet tops on flat roofs. About a tenth are wedges and ramps, some of them
-  catwalks and a few the courses of pitched roofs. `house_old_mansard_07` loses 6 roof cells, `church_01` 25
-  (steps on its steeple), `house_old_pyramid_01` 2, and `remnant_hotel_01` and `cabin_20` none. Plain-cube shares
-  in `poi palette` move by 0.3 points or less, bare concrete by 0.1, and graded POIs stay at 852. The `poi design`
-  lines move by 1.5 points or less. The vanilla cache is measured again on first use, about 4% slower than before.
+  in under the coping's corner too. Beside a parapet, six cells of level deck now count on under a rooftop unit
+  that stands a cell or more in from it.
+- Still left: a rooftop unit right against a parapet's inside corner leaves 11 cells as roof, as before. Over a
+  closed room, a coping on a three-wide parapet leaves 52 to 56 cells as roof (96 before), and a rooftop unit
+  near a two-wide parapet leaves 6 (52 before). A closed gable only two cells long beside a flat roof loses 4 of
+  its 14 roof cells.
+- Vanilla's roofs lose 0.5% of their cells (1,760), which now read as top course or outside wall. Most are
+  copings, railings, fences and parapet tops on flat roofs. `house_old_mansard_07` loses 6 roof cells, `church_01`
+  9, and `house_old_pyramid_01`, `remnant_hotel_01` and `cabin_20` none. Plain-cube shares in `poi palette` move
+  by 0.3 points or less, bare concrete by 0.1, and graded POIs stay at 852. The `poi design` lines move by 1.5
+  points or less. The vanilla cache is measured again on first use, about 4% slower than before.
 
 ## 0.14.20 (2026-12-20)
 
