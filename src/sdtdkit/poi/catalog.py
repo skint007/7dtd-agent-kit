@@ -590,13 +590,15 @@ class Scan:
                 inner = space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # the air behind a screen
                 behind = inner & _shift(block, dz=-d * az, dx=-d * ax)                      # and a block behind that
                 wall = _shift(block, dz=d * az, dx=d * ax)          # the screen's own line, seen from behind it
-                # a lintel closes it over any air behind the screen, a sill only under a walkway candidate without open
-                # air over its screen (a railing on a curb); then the window's whole height, sill to lintel, measured
-                # on the air behind the screen, past where the block behind it ends (a partition lower than the
-                # bars, #100)
-                closed = ((inner & _shift(wall, dy=1) & _shift(space, dy=1))
-                          | (behind & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax) & _shift(wall, dy=-1) & _shift(space, dy=-1)))
-                window = _runs(closed, inner) if closed.any() else closed
+                closes = (_shift(wall, dy=1) & _shift(space, dy=1)) | (_shift(wall, dy=-1) & _shift(space, dy=-1))
+                window = behind & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax) & closes
+                window = _runs(window, behind) if window.any() else window      # the whole height of that window
+                # a lintel in a wall going on up over air with no block behind it closes the window's whole
+                # height too, sill to lintel, past where the block behind it ends (a partition lower than the bars,
+                # #100); a beam over a railing has air over it
+                lintel = inner & ~behind & _shift(wall, dy=1) & _shift(space, dy=1) & _shift(wall, dy=2)
+                if lintel.any():
+                    window |= _runs(lintel, inner)
                 hit = behind & _shift(look, dz=d * az, dx=d * ax) & ~window
                 walk |= hit
                 against |= look & _shift(hit, dz=-d * az, dx=-d * ax)
@@ -745,17 +747,14 @@ class Scan:
         # corner, an eave stepping down, a facade rising past the roof), never across a gap. So does the structure
         # in those columns that joins them through structure in those columns, however far (that wall down to its
         # foot, cladding on it, the wall under a window), but not what stands there with only air between (a wall
-        # on the lot under rafters, #101), nor what only paving on the lot joins (no step along the world's ground
-        # or a kerb on it). Screens and decals in those columns are in it as before.
+        # on the lot under rafters, #101; nor through paving plates on the lot, which are decals). Screens and
+        # decals in those columns are in it as before.
         joined = s & over
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
         cols = round_it(joined.any(axis=1), 0)
-        level = np.ones((1, self.sy, 1), bool)
-        if (g := self._ground_level()) is not None:
-            level[:, g:g + 2, :] = False                        # the world's ground level and a kerb above it
         while True:
-            grow = cols & s & ((_beside(joined & level) & level) | _shift(joined, dy=1) | _shift(joined, dy=-1)) & ~joined
+            grow = cols & s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1)) & ~joined
             if not grow.any():
                 break
             joined |= grow

@@ -16,22 +16,24 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   open pavilion with rafters running two cells past its roof over a concrete lot wall, with four cells of air
   between them. The wall read as outside wall and gave the pavilion 7.7% bare concrete. Now it is lot, as it is
   with no rafters. Structure that joins a shed's roof used to bring its whole column into the building. Now a
-  cell in those columns joins only when solid structure in those columns connects it to the roof, face to face,
-  and not along the ground. So paving under the rafters doesn't pull the wall in either. A two-thick shed wall,
-  the wall under its windows, a facade rising past the roof and an eave stepping down read as before.
+  cell in those columns joins only when solid structure in those columns connects it to the roof, face to face.
+  Paving plates on the lot don't count, so they don't pull the wall in either. A two-thick shed wall, the wall
+  under its windows, a knee wall against its posts, a facade rising past the roof and an eave stepping down read
+  as before.
 - Fixed: a barred-window corridor stays indoors when the wall behind it stops below the top row of bars (#100).
   With three-high bars over a two-high partition, 20 of the 30 corridor cells read as outdoors. Now all 30 are
-  indoors. A lintel over the bars now marks the window's whole height, sill to lintel, even where no block stands
-  behind the bars. A sill still marks a window only where a block stands behind, so a railing on a curb keeps its
-  walkway outdoors.
+  indoors. A lintel in a wall that goes on above it now marks the window's whole height, sill to lintel, even
+  where no block stands behind the bars. A beam over a railing has open air above it, so its walkway stays
+  outdoors.
 - Still left: bars reaching from floor to ceiling, wider than the wall between them, still open the corridor
   behind. So does an open transom over the bars when the partition is lower than the bars, because the opening
-  is three cells wide. Rafters that cover the air under them, such as full blocks, count as an eave, and a wall
-  under an eave is still a building wall.
-- Vanilla barely moves. Outside walls lose 546 cells (0.05%), mostly kerbs, fences and slabs under eaves and
-  trim, and lot gains 828 (0.23%). 196 POIs change. Plain-cube shares in `poi palette` move by 0.1 points or less
-  and bare concrete bands by 0.1. Graded POIs stay at 852, and two `poi design` lines move by 0.1 points. The
-  barred-window change moves no vanilla cell.
+  is three cells wide. A lot wall joined to a shed's posts by full-block paving still counts as building wall.
+  Rafters that cover the air under them, such as full blocks, count as an eave, and a wall under an eave is still
+  a building wall.
+- Vanilla barely moves. Outside walls lose 194 cells (0.02%), mostly kerbs, slabs and fences under eaves and
+  trim, and lot gains 249 (0.07%). 64 POIs change. Plain-cube shares in `poi palette` move by 0.1 points or less,
+  and only industrial's bare concrete median moves, 12.0 to 12.1. Graded POIs stay at 852, and one `poi design`
+  line moves by 0.1 points. The barred-window change moves no vanilla cell.
 
 ## 0.14.21 (2026-12-21)
 
