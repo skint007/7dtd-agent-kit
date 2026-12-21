@@ -83,6 +83,16 @@ def needs_support(name):
     return name in sup
 
 
+def hangs(name):
+    """True when vanilla almost always hangs this prop from something meeting the top of its cell (ceiling lights,
+    pendant and industrial lamps, lantern 4, hanging ferns): with air or a gap over it, it hangs from nothing."""
+    d = _data()
+    h = d.get("_hangs")
+    if h is None:
+        h = d["_hangs"] = frozenset(d.get("hangs", ()))
+    return name in h
+
+
 # blocks.xml Place -> front at rotation 0, for props vanilla never places (so the table has no entry for them)
 PLACE_FRONT = {"TowardsPlacer": "south", "TowardsPlacerInverted": "north", "TowardsPlacer90": "east"}
 

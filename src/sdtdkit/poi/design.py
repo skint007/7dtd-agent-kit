@@ -1188,6 +1188,74 @@ STAIR_PAINTS = "11 Rough_cut_wood or 12 Wood_black on wood, 118 oak, 161 Concret
 STAIR_BANDED_VANILLA = "12 stair blocks in all 1,105 POIs (this check trips 3 of them, 1 of the 387 tier 1-3 quest POIs)"
 
 
+def _hung_off_ceiling(g: _Grid) -> tuple[dict, list]:
+    """Ceiling fixtures with nothing to hang from. Vanilla hangs ceiling lights, pendant and industrial lamps, lantern
+    4 and hanging ferns from something meeting the top of their cell in 97% or more of its placements (fronts.hangs).
+    One with air over it, or a plate at the top of the cell above, hangs from nothing: a lantern put a cell below a
+    lookout's ceiling showed its hook ending in mid-air in game."""
+    from .scripts import fronts
+    from .facing import _over
+    np = g.np
+    ids = [i for i, n in g.nim.items() if fronts.hangs(n)]
+    if not ids:
+        return {"hung_fixtures": 0, "hung_fixtures_off_ceiling": 0}, []
+    total, off = 0, []
+    for z, y, x in np.argwhere(np.isin(g.type, ids)):
+        x, y, z = int(x), int(y), int(z)
+        r = int(g.rot[z, y, x])
+        if (x, y, z) in g.parent or not (r < 4 or 24 <= r <= 27):
+            continue
+        total += 1
+        if _over(g, x, y, z) in ("air", "gap"):
+            off.append((x, y, z))
+    findings = []
+    # vanilla: 4 of its 5,443 hung fixtures, in 2 of 1,105 POIs
+    if off:
+        findings.append(dict(check="hung-off-ceiling", severity="warn", cells=off[:20],
+                             message=f"{len(off)} of {total} ceiling fixtures (ceiling lights, pendant lamps, lantern 4, "
+                                     "hanging ferns) have nothing meeting the top of their cell: their hook or rod ends in "
+                                     "the air. Put them in the cell right under the ceiling, or lay the plate above at the "
+                                     "bottom of its cell."))
+    return {"hung_fixtures": total, "hung_fixtures_off_ceiling": len(off)}, findings
+
+
+def _ladder_over_stairs(g: _Grid) -> tuple[dict, list]:
+    """A ladder or a rail of rungs in the cells someone walking up a flight passes through (the two cells over each
+    step that aren't the stair's own). `ladderRails` doesn't stop movement, so the walk checks pass, but in game it
+    stands across the stairway. Vanilla: 4 cells in 3 of 1,105 POIs."""
+    np = g.np
+    ids = [i for i, n in g.nim.items() if g.traits(n)["stair"]]
+    if not ids:
+        return {"ladders_over_stairs": 0}, []
+    hits = []
+    for z, y, x in np.argwhere(np.isin(g.type, ids)):
+        x, y, z = int(x), int(y), int(z)
+        n = g.name(x, y, z)
+        short = n.split(":")[-1]
+        if (x, y, z) in g.parent or short.startswith(("wedge", "halfRamp")) or "Spiral" in short:
+            continue
+        own = lambda c: g.parent.get(c) == (x, y, z)        # noqa: E731
+        if g.traits(g.name(x, y + 1, z))["stair"] and not own((x, y + 1, z)):
+            continue                                        # a block under the flight, not a step
+        if not any(g.traits(g.name(x + a, y + b, z + c))["stair"] and g.parent.get(q, q) != (x, y, z)
+                   for a, c in ((1, 0), (-1, 0), (0, 1), (0, -1)) for b in (1, -1)
+                   for q in [(x + a, y + b, z + c)] if g.inb(*q)):
+            continue                                        # a lone stair block used as a shape
+        for k in (1, 2):
+            c = (x, y + k, z)
+            if not g.inb(*c) or own(c):
+                continue
+            an = g.name(*c)
+            if g.traits(an)["ladder"] or "ladder" in an.split(":")[-1].lower():
+                hits.append(c)
+    findings = []
+    if hits:
+        findings.append(dict(check="ladder-over-stairs", severity="warn", cells=sorted(set(hits))[:20],
+                             message=f"{len(set(hits))} ladders or rung rails stand in the space over a flight's steps, "
+                                     "across the way up. Keep the two cells over every step clear of them."))
+    return {"ladders_over_stairs": len(set(hits))}, findings
+
+
 def _stair_paint(g: _Grid) -> tuple[dict, list]:
     """Stair shapes whose steps carry a banded paint: its planks or stripes don't follow the steps and stack up
     the flight instead. The steps are the shape's top and front faces (paint slots are the block's own faces)."""
@@ -2079,7 +2147,8 @@ def measure(cfg: Config, base: Path) -> dict:
     s_stats, s_find = _stairs(g, view)
     t_stats, t_find = _traps(g)
     p_stats, p_find = _paint_columns(g)
-    for check in (_stair_paint(g), _post_caps(g), _on_slabs(g, view), _letters_off_board(g)):
+    for check in (_stair_paint(g), _post_caps(g), _on_slabs(g, view), _letters_off_board(g), _hung_off_ceiling(g),
+                  _ladder_over_stairs(g)):
         p_stats.update(check[0])
         p_find += check[1]
     o_stats, o_find = _facing(g, view)

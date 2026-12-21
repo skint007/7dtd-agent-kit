@@ -37,6 +37,13 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - New `sign-letters-off-board`: `signLetter_*` letters whose board doesn't reach the face they sit on (a sheet at
   the far side of the next cell, or air), so they float off it in game. Vanilla mounts all but 2 of its 679 letters on
   something that touches them, so it fires from 3.
+- New `hung-off-ceiling`: a ceiling fixture with air, or a plate at the top of the cell, over it, so its hook or rod
+  ends in mid-air. It covers the props vanilla hangs from something in 97% or more of placements: ceiling lights,
+  pendant and industrial lamps, lantern 4 and hanging ferns. They're in a new `hangs` list in the fronts table
+  (`poi facing --rebuild` measures what's over each prop). Vanilla: 4 of its 5,443 hung fixtures, in 2 of 1,105 POIs.
+- New `ladder-over-stairs`: a ladder or a rail of rungs (`ladderRails`) in the two cells over a flight's steps.
+  Rungs don't stop movement, so the walk checks passed one that stood across a stairway in game. Vanilla: 3 of 1,105
+  POIs.
 - Fixed: `Builder.save` (and `poi edit blend-terrain`, `terrain-gap`) now blend the floor slab under a doorway or an
   open building front where it meets the yard's terrain. Those cells are marked inside, so they were skipped and kept
   air density, and in game the dirt dipped away from the sill. The terrain side still has to be outdoors.

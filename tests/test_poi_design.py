@@ -775,3 +775,38 @@ def test_sign_letters_off_their_board_are_flagged(kit, tmp_path):
         return b
     assert "sign-letters-off-board" in _findings(cfg, sign("north"), tmp_path, "far")
     assert "sign-letters-off-board" not in _findings(cfg, sign("south"), tmp_path, "near")
+
+
+def test_a_lantern_hung_below_the_ceiling_is_flagged(kit, tmp_path):
+    """A lookout's lantern was put a cell below its ceiling and its hook ended in mid-air in game. Right under a
+    cube, or under a plate laid at the bottom of its cell, it hangs from something."""
+    cfg, Builder, paint, _ = kit
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/sdtdkit/poi/scripts"))
+    import details
+
+    def lookout(lantern_y, plate=None):
+        b = _room(Builder, paint, 8, 8, 8)
+        if plate:
+            details.put_toward(b, 4, 5, 4, "woodShapes:plate", plate, tex=paint(2))
+        else:
+            b.put(4, 5, 4, "woodShapes:cube", 0, paint(2))
+        b.put(4, lantern_y, 4, "lanternOld_04", 0)
+        return b
+    assert "hung-off-ceiling" in _findings(cfg, lookout(3), tmp_path, "low")
+    assert "hung-off-ceiling" in _findings(cfg, lookout(4, plate="top"), tmp_path, "plate_top")
+    assert "hung-off-ceiling" not in _findings(cfg, lookout(4), tmp_path, "under")
+    assert "hung-off-ceiling" not in _findings(cfg, lookout(4, plate="bottom"), tmp_path, "plate_bottom")
+
+
+def test_rungs_over_a_flight_are_flagged(kit, tmp_path):
+    """Grab-iron rungs (ladderRails) put on a wall beside a flight stood across the stairway in game; they don't stop
+    movement, so the walk checks passed. Beside the flight they're fine."""
+    cfg, Builder, paint, f = kit
+
+    def flight(rung_x):
+        b = _room(Builder, paint, 12, 12, 10)
+        f.stair_flight(b, 5, 1, 2, "north", steps=4, width=1)
+        b.put(rung_x, 4, 4, "corrugatedMetalShapes:ladderRails", 1, paint(2))
+        return b
+    assert "ladder-over-stairs" in _findings(cfg, flight(5), tmp_path, "over")
+    assert "ladder-over-stairs" not in _findings(cfg, flight(8), tmp_path, "beside")
