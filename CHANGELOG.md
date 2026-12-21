@@ -10,7 +10,7 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
-## 0.14.21 (2026-12-21)
+## 0.14.22 (2026-12-21)
 
 - Fixed: the kit reads ModInfo.xml the way the game does (#113). It now decodes the file as UTF-8, or by its byte
   order mark, and ignores the declared encoding. A UTF-32 file with a BOM used to fail the check while it loaded in
@@ -23,6 +23,13 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Fixed: `xml-check` now applies the patches of a mod and its dependencies in the game's load order (#119). It used
   to apply the checked mod's patches last, so a patch that runs before a dependency's in game could report that its
   xpath matches nothing. If you pass dependencies that load after your mod, the check now sees what the game sees.
+
+## 0.14.21 (2026-12-21)
+
+- Fixed: `xml-check` no longer says the game stops reading blocks.xml at a block whose last Extends has a `class`
+  attribute and names a missing block (#105). The game's drop copy only reads Extends properties without `class`,
+  so it never sees that one. The POI tools now agree with the game about which blocks exist in that case too. No
+  vanilla block or known mod is affected.
 
 ## 0.14.20 (2026-12-20)
 
