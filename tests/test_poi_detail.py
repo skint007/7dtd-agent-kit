@@ -275,22 +275,41 @@ def test_roof_tells_a_cap_from_a_parapet(kit, tmp_path):
     b.fill(2, 6, 2, 17, 6, 3, "concreteShapes:plate")
     r = roles(b, "cap")
     assert r["roof"][2:4, 6, 2:18].sum() == 32 - 4 and not r["roof"][:, 5].any()
+    def parapet(b, wide, ring=None):
+        """A brick parapet `wide` cells across round the slab at y 5, and a coping at y 7 along one of its rings."""
+        for x in range(2, 18):
+            for z in range(2, 18):
+                k = min(x - 2, 17 - x, z - 2, 17 - z)
+                if k < wide:
+                    b.put(x, 6, z, "brickShapes:cube")
+                if k == ring:
+                    b.put(x, 7, z, "brickShapes:cube")
     # a parapet three wide round a 16x16 deck stands on it: top course, never roof (#73 c); the deck is all roof
     b = lot(20, 20)
     canopy(b, 17, 17)
-    for x in range(2, 18):
-        for z in range(2, 18):
-            if min(x - 2, 17 - x, z - 2, 17 - z) < 3:
-                b.put(x, 6, z, "brickShapes:cube")
+    parapet(b, 3)
     r = roles(b, "parapet")
     assert not r["roof"][:, 6].any() and r["wall_out_top"][:, 6].sum() == 16 * 16 - 10 * 10
     assert r["roof"][5:15, 5, 5:15].all()
-    for x in range(3, 17):                            # a coping along its middle ring: the parapet still stands
-        for z in range(3, 17):
-            if min(x - 3, 16 - x, z - 3, 16 - z) == 0:
-                b.put(x, 7, z, "brickShapes:cube")
-    r = roles(b, "coping")
-    assert not r["roof"][:, 6:8].any() and r["roof"][5:15, 5, 5:15].all()
+    for ring in (1, 2):                               # a coping along its middle or inner ring: it still stands (#109)
+        b = lot(20, 20)
+        canopy(b, 17, 17)
+        parapet(b, 3, ring)
+        r = roles(b, f"coping{ring}")
+        assert not r["roof"][:, 6:8].any() and r["roof"][5:15, 5, 5:15].all()
+    # a rooftop unit near a parapet two wide doesn't cut the deck it stands on short (#109)
+    b = lot(20, 20)
+    canopy(b, 17, 17)
+    parapet(b, 2)
+    b.fill(9, 6, 6, 10, 7, 7, "concreteShapes:cube")
+    assert not roles(b, "unit")["roof"][:, 6:8].any()
+    # the same parapet over a closed room stands on the room's roof (#108)
+    b = lot(20, 20)
+    b.fill(2, 1, 2, 17, 5, 17, "concreteShapes:cube")
+    b.fill(3, 1, 3, 16, 4, 16, "air")
+    parapet(b, 3)
+    r = roles(b, "room")
+    assert not r["roof"][:, 6].any() and r["roof"][5:15, 5, 5:15].all()
     # the ridge of a low pitched roof on posts stands on nothing: its slopes either side are no deck
     b = lot(20, 19)
     canopy(b, 17, 16)

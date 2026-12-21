@@ -5,7 +5,11 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
 ## Mods and XML
 
 - A mod is a folder with `ModInfo.xml` in V2 form (`<xml><Name value=.../><DisplayName .../><Version .../></xml>`);
-  the legacy `<ModInfo>` form is refused. Mods load from `<user data>/Mods` and from `<game>/Mods`.
+  the legacy `<ModInfo>` form is refused. Mods load from `<user data>/Mods`, then `<game>/Mods`, each in folder
+  name order.
+- The game reads `ModInfo.xml` as UTF-8 unless it starts with a byte order mark, and ignores the declared
+  `encoding`. It must be XML 1.0. A Version is 2 to 4 whole numbers, each at most 2147483647; anything else
+  only logs a warning and counts as no version.
 - A dedicated server's `UserDataFolder` from the config file is applied before mods load, so `<UserDataFolder>/Mods`
   works for per-server mods.
 - XML patches (`Config/<file>.xml`) run in mod load order; ops: append, prepend, insertAfter, insertBefore,

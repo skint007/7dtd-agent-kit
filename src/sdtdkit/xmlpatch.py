@@ -585,12 +585,27 @@ def _version(parts) -> tuple:
     return tuple(parts) + (-1,) * (4 - len(parts))
 
 
+# One part of a Version as int.TryParse reads it with NumberStyles.Integer: ASCII digits, a sign, whitespace round them.
+VERSION_PART = re.compile(r"[\t\n\x0b\f\r ]*([+-]?)([0-9]+)[\t\n\x0b\f\r ]*")
+INT32_MAX = 2**31 - 1
+
+
 def parse_version(text: str | None) -> tuple | None:
-    """A ModInfo Version the way System.Version.TryParse reads it: two to four whole numbers, or None."""
-    parts = (text or "").strip().split(".")
-    if not 2 <= len(parts) <= 4 or not all(p.isdigit() for p in parts):
-        return None
-    return tuple(int(p) for p in parts)
+    """A ModInfo Version the way System.Version.TryParse reads it: two to four parts split on '.', each a whole
+    number from 0 up to int32's largest, or None."""
+    parts = []
+    for p in (text or "").split("."):
+        m = VERSION_PART.fullmatch(p)
+        if not m:
+            return None
+        digits = m[2].lstrip("0") or "0"
+        if len(digits) > 10:                # past int32, and maybe past what int() will read
+            return None
+        n = int(digits) * (-1 if m[1] == "-" else 1)                    # "-0" is 0, as in game
+        if not 0 <= n <= INT32_MAX:
+            return None
+        parts.append(n)
+    return tuple(parts) if 2 <= len(parts) <= 4 else None
 
 
 class _Unsupported(ValueError):
