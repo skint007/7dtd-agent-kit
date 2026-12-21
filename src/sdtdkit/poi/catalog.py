@@ -590,12 +590,13 @@ class Scan:
                 inner = space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # the air behind a screen
                 behind = inner & _shift(block, dz=-d * az, dx=-d * ax)                      # and a block behind that
                 wall = _shift(block, dz=d * az, dx=d * ax)          # the screen's own line, seen from behind it
-                closed = inner & ((_shift(wall, dy=1) & _shift(space, dy=1)) | (_shift(wall, dy=-1) & _shift(space, dy=-1)))
-                # the window's whole height, sill to lintel, measured on the air behind the screen whether or not a
-                # block stands behind it (a partition lower than the bars, #100); a screen with open air over it is a
-                # railing, however many rows it has
-                railing = _runs(inner & _shift(open_air, dz=d * az, dy=1, dx=d * ax), inner)
-                window = _runs(closed & ~railing, inner)
+                # a lintel closes it over any air behind the screen, a sill only under a walkway candidate without open
+                # air over its screen (a railing on a curb); then the window's whole height, sill to lintel, measured
+                # on the air behind the screen, past where the block behind it ends (a partition lower than the
+                # bars, #100)
+                closed = ((inner & _shift(wall, dy=1) & _shift(space, dy=1))
+                          | (behind & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax) & _shift(wall, dy=-1) & _shift(space, dy=-1)))
+                window = _runs(closed, inner) if closed.any() else closed
                 hit = behind & _shift(look, dz=d * az, dx=d * ax) & ~window
                 walk |= hit
                 against |= look & _shift(hit, dz=-d * az, dx=-d * ax)
@@ -742,19 +743,23 @@ class Scan:
         over = _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1)      # sheltered air somewhere under it
         # structure over the sheltered air joins what touches it face to face four cells on (a two-thick wall's
         # corner, an eave stepping down, a facade rising past the roof), never across a gap. So does the structure
-        # (screens too) in those columns that joins them through structure in those columns, however far (that wall
-        # down to its foot, cladding on it, the wall under a window), but not what stands there with only air
-        # between (a wall on the lot under rafters, #101)
+        # in those columns that joins them through structure in those columns, however far (that wall down to its
+        # foot, cladding on it, the wall under a window), but not what stands there with only air between (a wall
+        # on the lot under rafters, #101), nor what only paving on the lot joins (no step along the world's ground
+        # or a kerb on it). Screens and decals in those columns are in it as before.
         joined = s & over
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
-        within = round_it(joined.any(axis=1), 0) & self.struct
+        cols = round_it(joined.any(axis=1), 0)
+        level = np.ones((1, self.sy, 1), bool)
+        if (g := self._ground_level()) is not None:
+            level[:, g:g + 2, :] = False                        # the world's ground level and a kerb above it
         while True:
-            grow = within & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1)) & ~joined
+            grow = cols & s & ((_beside(joined & level) & level) | _shift(joined, dy=1) | _shift(joined, dy=-1)) & ~joined
             if not grow.any():
                 break
             joined |= grow
-        footprint = rooms | round_it(sheltered.any(axis=1), 1) | joined
+        footprint = rooms | round_it(sheltered.any(axis=1), 1) | joined | (cols & self.struct & ~s)
         # a slab with the sky above and sheltered air right under its solid run (soil on it included) is a roof too
         # when it covers any of the view up (not a sign) and doesn't stand on a roof (a parapet). Near the
         # rooms only air two deep counts (a porch): under a one-cell eave it has the open sky beside it, or air under
