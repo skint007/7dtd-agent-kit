@@ -15,19 +15,21 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Fixed: rafters reaching out over a free-standing wall no longer pull the wall into the building (#101). Take an
   open pavilion with rafters running two cells past its roof over a concrete lot wall, with four cells of air
   between them. The wall read as outside wall and gave the pavilion 7.7% bare concrete. Now it is lot, as it is
-  with no rafters. Structure that joins a shed's roof used to bring its whole column into the building. Now only
-  the cells on the same unbroken run up and down the column join, and what touches that run, such as cladding on
-  a wall. A two-thick shed wall, a facade rising past the roof and an eave stepping down read as before.
+  with no rafters. Structure that joins a shed's roof used to bring its whole column into the building. Now a
+  cell in those columns joins only when structure in those columns connects it to the roof, face to face. A
+  two-thick shed wall, the wall under its windows, a facade rising past the roof and an eave stepping down read
+  as before.
 - Fixed: a barred-window corridor stays indoors when the wall behind it stops below the top row of bars (#100).
   With three-high bars over a two-high partition, 20 of the 30 corridor cells read as outdoors. Now all 30 are
   indoors. The scan now finds a window's full height, sill to lintel, from all the air behind the bars, not only
-  the air with a block behind it.
+  the air with a block behind it. Bars with open air over their top row are a railing at every row, so a walkway
+  behind a two-row railing on a curb stays outdoors.
 - Still left: bars reaching from floor to ceiling, wider than the wall between them, still open the corridor
   behind. Rafters that cover the air under them, such as full blocks, count as an eave, and a wall under an eave
   is still a building wall.
-- Vanilla barely moves. Outside walls lose 510 cells (0.05%), mostly fences, kerbs and paving under eaves and
-  trim, and lot gains 1,251 (0.34%). Plain-cube shares in `poi palette` move by 0.1 points or less and bare
-  concrete medians by 0.1. Graded POIs stay at 852, and three `poi design` lines move by 0.1 points. The
+- Vanilla barely moves. Outside walls lose 161 cells (0.02%), mostly kerbs, slabs and fences under eaves and
+  trim, and lot gains 210 (0.06%). 51 POIs change. Plain-cube shares in `poi palette` move by 0.1 points or less
+  and bare concrete medians by 0.1. Graded POIs stay at 852, and one `poi design` line moves by 0.1 points. The
   barred-window change moves no vanilla cell.
 
 ## 0.14.21 (2026-12-21)

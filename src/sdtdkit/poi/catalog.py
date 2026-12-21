@@ -442,6 +442,17 @@ def _shift2(a, dz, dx):
     return _shift(a[:, None, :], dz=dz, dx=dx)[:, 0, :]
 
 
+def _runs(m, within):
+    """The cells of `within` in an unbroken run up or down a column from a cell of m (cells of `within`)."""
+    import numpy as np
+    ys = np.arange(m.shape[1])[None, :, None]
+
+    def above(s, m):
+        gap = np.maximum.accumulate(np.where(s, -1, ys), axis=1)            # the last cell outside it below
+        return s & (np.maximum.accumulate(np.where(m, ys, -1), axis=1) > gap)
+    return above(within, m) | above(within[:, ::-1], m[:, ::-1])[:, ::-1]
+
+
 class Scan:
     """One prefab read into arrays (indexed [z, y, x]): what each cell is, which air is indoors, and the part of
     the building each structural cell belongs to."""
@@ -579,13 +590,12 @@ class Scan:
                 inner = space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # the air behind a screen
                 behind = inner & _shift(block, dz=-d * az, dx=-d * ax)                      # and a block behind that
                 wall = _shift(block, dz=d * az, dx=d * ax)          # the screen's own line, seen from behind it
-                window = (inner & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax)
-                          & ((_shift(wall, dy=1) & _shift(space, dy=1)) | (_shift(wall, dy=-1) & _shift(space, dy=-1))))
-                while True:     # the window's whole height, sill to lintel, even past the block's top behind it (#100)
-                    grow = inner & (_shift(window, dy=1) | _shift(window, dy=-1)) & ~window
-                    if not grow.any():
-                        break
-                    window |= grow
+                closed = inner & ((_shift(wall, dy=1) & _shift(space, dy=1)) | (_shift(wall, dy=-1) & _shift(space, dy=-1)))
+                # the window's whole height, sill to lintel, measured on the air behind the screen whether or not a
+                # block stands behind it (a partition lower than the bars, #100); a screen with open air over it is a
+                # railing, however many rows it has
+                railing = _runs(inner & _shift(open_air, dz=d * az, dy=1, dx=d * ax), inner)
+                window = _runs(closed & ~railing, inner)
                 hit = behind & _shift(look, dz=d * az, dx=d * ax) & ~window
                 walk |= hit
                 against |= look & _shift(hit, dz=-d * az, dx=-d * ax)
@@ -701,16 +711,6 @@ class Scan:
             stood = settle(out)
         return stood & open_up & _shift(s, dy=-1)
 
-    def _runs(self, m):
-        """The structure (screens too) in an unbroken run up or down a column from a cell of m (structure)."""
-        np = self.np
-        ys = np.arange(self.sy)[None, :, None]
-
-        def above(s, m):
-            gap = np.maximum.accumulate(np.where(s, -1, ys), axis=1)        # the last cell of no structure below
-            return s & (np.maximum.accumulate(np.where(m, ys, -1), axis=1) > gap)
-        return above(self.struct, m) | above(self.struct[:, ::-1], m[:, ::-1])[:, ::-1]
-
     def roles(self) -> dict:
         """Role name -> mask of the structural cells in that part of the building. Outdoor screens and decals (zones
         solid) are no part of the walls, roof or slabs, but a fence on the lot stays lot, and so do decals."""
@@ -741,15 +741,20 @@ class Scan:
         sheltered = out_air & z["roofed"]
         over = _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1)      # sheltered air somewhere under it
         # structure over the sheltered air joins what touches it face to face four cells on (a two-thick wall's
-        # corner, an eave stepping down, a facade rising past the roof), never across a gap. So does what stands in
-        # a joined column on the same run of structure up and down (that wall down to its foot) or touching such a
-        # run (cladding on it), but not what stands there with air between (a wall on the lot under rafters, #101)
+        # corner, an eave stepping down, a facade rising past the roof), never across a gap. So does the structure
+        # (screens too) in those columns that joins them through structure in those columns, however far (that wall
+        # down to its foot, cladding on it, the wall under a window), but not what stands there with only air
+        # between (a wall on the lot under rafters, #101)
         joined = s & over
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
-        runs = self._runs(joined)
-        footprint = (rooms | round_it(sheltered.any(axis=1), 1)
-                     | (round_it(joined.any(axis=1), 0) & (runs | (self.struct & _beside(runs)))))
+        within = round_it(joined.any(axis=1), 0) & self.struct
+        while True:
+            grow = within & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1)) & ~joined
+            if not grow.any():
+                break
+            joined |= grow
+        footprint = rooms | round_it(sheltered.any(axis=1), 1) | joined
         # a slab with the sky above and sheltered air right under its solid run (soil on it included) is a roof too
         # when it covers any of the view up (not a sign) and doesn't stand on a roof (a parapet). Near the
         # rooms only air two deep counts (a porch): under a one-cell eave it has the open sky beside it, or air under
