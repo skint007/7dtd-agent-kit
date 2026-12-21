@@ -576,13 +576,13 @@ class Scan:
             front = seen & ((line > 0) | _shift(open_air, dy=1))    # open air over it: a railing, not a window
             for d in (1, -1):
                 look = front & _shift(open_air | decals, dz=d * az, dx=d * ax, fill=True)   # open air past the screen
-                behind = (space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # a screen, then a block
-                          & _shift(block, dz=-d * az, dx=-d * ax))
+                inner = space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # the air behind a screen
+                behind = inner & _shift(block, dz=-d * az, dx=-d * ax)                      # and a block behind that
                 wall = _shift(block, dz=d * az, dx=d * ax)          # the screen's own line, seen from behind it
-                window = (behind & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax)
+                window = (inner & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax)
                           & ((_shift(wall, dy=1) & _shift(space, dy=1)) | (_shift(wall, dy=-1) & _shift(space, dy=-1))))
-                while True:                                         # the whole height of that window
-                    grow = behind & (_shift(window, dy=1) | _shift(window, dy=-1)) & ~window
+                while True:     # the window's whole height, sill to lintel, even past the block's top behind it (#100)
+                    grow = inner & (_shift(window, dy=1) | _shift(window, dy=-1)) & ~window
                     if not grow.any():
                         break
                     window |= grow
@@ -701,6 +701,16 @@ class Scan:
             stood = settle(out)
         return stood & open_up & _shift(s, dy=-1)
 
+    def _runs(self, m):
+        """The structure (screens too) in an unbroken run up or down a column from a cell of m (structure)."""
+        np = self.np
+        ys = np.arange(self.sy)[None, :, None]
+
+        def above(s, m):
+            gap = np.maximum.accumulate(np.where(s, -1, ys), axis=1)        # the last cell of no structure below
+            return s & (np.maximum.accumulate(np.where(m, ys, -1), axis=1) > gap)
+        return above(self.struct, m) | above(self.struct[:, ::-1], m[:, ::-1])[:, ::-1]
+
     def roles(self) -> dict:
         """Role name -> mask of the structural cells in that part of the building. Outdoor screens and decals (zones
         solid) are no part of the walls, roof or slabs, but a fence on the lot stays lot, and so do decals."""
@@ -725,17 +735,21 @@ class Scan:
             return np.broadcast_to(cols[:, None, :], s.shape)
         # the building: columns with a room in them and two cells round that for wall thickness and trim, or with
         # a roof over open air (an open shed, a carport, a canopy) and the cell round that its posts and walls
-        # stand in, and the columns whose structure joins the roof over the sheltered air (a wall two thick under
-        # the shed's roof, not a wall out on the lot)
+        # stand in, and the structure that joins the roof over the sheltered air (a wall two thick under the
+        # shed's roof, not a wall out on the lot)
         rooms = round_it(in_air.any(axis=1), 2)
         sheltered = out_air & z["roofed"]
         over = _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1)      # sheltered air somewhere under it
         # structure over the sheltered air joins what touches it face to face four cells on (a two-thick wall's
-        # corner, an eave stepping down, a facade rising past the roof), never across a gap
+        # corner, an eave stepping down, a facade rising past the roof), never across a gap. So does what stands in
+        # a joined column on the same run of structure up and down (that wall down to its foot) or touching such a
+        # run (cladding on it), but not what stands there with air between (a wall on the lot under rafters, #101)
         joined = s & over
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
-        footprint = rooms | round_it(sheltered.any(axis=1), 1) | round_it(joined.any(axis=1), 0)
+        runs = self._runs(joined)
+        footprint = (rooms | round_it(sheltered.any(axis=1), 1)
+                     | (round_it(joined.any(axis=1), 0) & (runs | (self.struct & _beside(runs)))))
         # a slab with the sky above and sheltered air right under its solid run (soil on it included) is a roof too
         # when it covers any of the view up (not a sign) and doesn't stand on a roof (a parapet). Near the
         # rooms only air two deep counts (a porch): under a one-cell eave it has the open sky beside it, or air under
