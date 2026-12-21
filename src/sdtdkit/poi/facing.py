@@ -73,6 +73,10 @@ OFF_FLOOR_N = 30
 OFF_FLOOR_WALL_SHARE = 0.035    # wall/ceiling props (loudspeakers, sconces, clocks): at most 3.5% on walked floor
 OFF_FLOOR_COUNTER_SHARE = 0.065 # countertop/tabletop props (sinks, hobs, coffee makers, microwaves): at most 6.5%
 SUPPORT_N, SUPPORT_AIR_SHARE = 30, 0.01     # placed this often, and over open air in at most this share (resting props)
+# hung fixtures: placed this often, something meeting their top in this share, over open air in this share, and a
+# light, lantern or hanging plant by name (tent roofs, rubble ramps and wall decals also have something over them)
+HANG_N, HANG_SHARE, HANG_AIR_BELOW = 15, 0.97, 0.6
+HANG_NAME = re.compile(r"(?i)hanging|ceiling|chandelier|lantern|fluorescent|lightPanel|recessedLight|signExitLight|projector")
 SEAT_SHARE = 0.6        # swivel chairs are often turned a little; the table still wins by far
 
 
@@ -91,6 +95,18 @@ def _init(cfg):
     MODS.set("")                    # measure vanilla with the game's own config
 
 
+def _over(g, x, y, z) -> str:
+    """What is directly over a prop: air, a prop (model), a shape whose underside meets the top of the prop's cell
+    (touch) or one that leaves a gap (a plate laid at the top of its cell)."""
+    if y + 1 >= g.sy:
+        return "edge"
+    kind = g.traits(g.name(x, y + 1, z))["kind"]
+    if kind in ("air", "model"):
+        return kind
+    bx = g.shape_box(x, y + 1, z)
+    return "touch" if bx is None or bx[0][1] <= 0.05 else "gap"
+
+
 def _one(base: str) -> dict:
     from .design import _Grid
     from .scripts.fronts import is_not_floor
@@ -99,7 +115,8 @@ def _one(base: str) -> dict:
     except Exception:
         return {}
     np = g.np
-    out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter()})
+    out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter(),
+                               "over": Counter()})
     children_of = defaultdict(list)
     for c, par in g.parent.items():
         children_of[par].append(c)
@@ -133,6 +150,8 @@ def _one(base: str) -> dict:
             rec["under"][f"{min(gap, 4)}:{ukind}"] += 1
         else:
             rec["under"]["4:air"] += 1
+        if (x, y, z) not in g.parent:
+            rec["over"][f"{'air' if gap else 'rest'}/{_over(g, x, y, z)}"] += 1
         r = int(g.rot[z, y, x])
         if r > 3:
             continue
@@ -155,7 +174,8 @@ def survey(cfg: Config, workers: int | None = None) -> dict:
     if not bases:
         raise PrefabError(f"No vanilla prefabs under {poi}")
     _gamedata(cfg)
-    tot = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter()})
+    tot = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter(),
+                               "over": Counter()})
     with Pool(workers, initializer=_init, initargs=(cfg,)) as pool:
         for d in pool.imap_unordered(_one, bases, chunksize=4):
             for n, rec in d.items():
@@ -233,6 +253,17 @@ def off_floor(under: Counter) -> dict | None:
     return {"n": n, "floor": floor, "usual": f"on {what}" if gap == "0" else f"{gap} above {what}"}
 
 
+def hangs(over: Counter) -> bool:
+    """True when vanilla almost always hangs this prop from something that meets the top of its cell (ceiling lights,
+    pendant and industrial lamps, lantern 4, hanging ferns), so one with air or a gap over it hangs from nothing."""
+    n = sum(over.values())
+    if n < HANG_N:
+        return False
+    held = sum(v for k, v in over.items() if k.split("/")[1] in ("touch", "model"))
+    below = sum(v for k, v in over.items() if k.startswith("air/"))
+    return held / n >= HANG_SHARE and below / n >= HANG_AIR_BELOW
+
+
 def needs_support(under: Counter) -> bool:
     """True when vanilla almost always rests this prop on a solid/counter/model block directly below it (standing
     lanterns, countertop appliances, control panel tops, shelf props — never hung on walls or ceilings)."""
@@ -266,12 +297,12 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     raw = s["blocks"]
     # blocks drawn with the same model face the same way: pool their counts
     model_of = {n: gd.props(n).get("Model") or n for n in raw}
-    pooled = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "under": Counter()})
+    pooled = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "under": Counter(), "over": Counter()})
     for n, rec in raw.items():
         for k in pooled[model_of[n]]:
             pooled[model_of[n]][k].update(rec[k])
     from .scripts.fronts import FLOAT_EXEMPT
-    lifted, supported = {}, []
+    lifted, supported, hung = {}, [], []
     for n in sorted(gd.blocks):     # a block placed too rarely to say, or never (a colour of a closet), goes by the
         p = gd.props(n)
         if p.get("Shape") != "ModelEntity" or p.get("Class") == "Sleeper":
@@ -309,6 +340,8 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
                         break
             if sup:
                 supported.append(n)
+        if HANG_NAME.search(n) and hangs(pooled[m]["over"] if m in pooled else Counter()):
+            hung.append(n)
     blocks = {}
     for n in sorted(gd.blocks):     # render-checked models, placed in vanilla or not
         p = gd.props(n)
@@ -348,9 +381,10 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     # needs_support: props vanilla almost always rests on something directly below (never hung in air)
     sup_lines = ",\n".join(json.dumps(k) for k in supported)
     out.write_text(head + ',"off_floor":{\n' + lines(lifted) + '\n},"needs_support":[\n' + sup_lines
+                   + '\n],"hangs":[\n' + ",\n".join(json.dumps(k) for k in hung)
                    + '\n],"blocks":{\n' + lines(blocks) + "\n}}\n")
     return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "blocks": len(blocks), "off_floor": len(lifted),
-            "needs_support": len(supported), "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
+            "needs_support": len(supported), "hangs": len(hung), "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
 
 
 # --- lookups ----------------------------------------------------------------------------------------

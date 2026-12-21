@@ -49,7 +49,7 @@ def _findings(cfg, b, tmp_path, name):
     from sdtdkit.poi.design import measure
     base = tmp_path / name
     b.save(str(base))
-    return {f["check"]: f for f in measure(cfg, base)["findings"]}
+    return {f["check"]: f for f in measure(cfg, Path(base))["findings"]}
 
 
 def test_chairs_beside_desks_are_flagged_and_desk_helper_seats_them(kit, tmp_path):
@@ -611,3 +611,202 @@ def test_wake_check_reads_script_only_pois_and_trigger_takes_iterators(kit, tmp_
     b.put(3, 1, 9, "keyRackBoxMetal01", 2)
     b.trigger(3, 1, 9, fires=iter([1]), unlock=True)
     assert b.triggers[(3, 1, 9)][0] == (1,)
+
+
+def _yard(Builder, paint, sx=16, sz=16, sy=10):
+    """Open ground: a slab at y 0 and nothing round it."""
+    b = Builder(sx, sy, sz)
+    b.props = [("PrefabSize", f"{sx}, {sy}, {sz}"), ("YOffset", "0"), ("DifficultyTier", "1")]
+    b.fill(0, 0, 0, sx - 1, 0, sz - 1, "concreteShapes:cube", 0, paint(2))
+    return b
+
+
+def test_off_centre_post_caps_are_flagged(kit, tmp_path):
+    """The first fort's wall posts: two cubes, a pillar50 and a pole in one corner on top; its gate piers: a
+    cubeQuarter on each cell of a pier three long."""
+    cfg, Builder, paint, f = kit
+    b = _yard(Builder, paint)
+    for x in (3, 7):                                        # posts with a pole sticking up off their centre
+        b.fill(x, 1, 3, x, 2, 3, "woodShapes:cube")
+        b.put(x, 3, 3, "woodShapes:pillar50")
+        b.put(x, 4, 3, "woodShapes:pole")
+    for z in (8, 9, 10):                                   # a gate pier with a half-depth bar on each cell
+        b.fill(12, 1, z, 12, 4, z, "woodShapes:cube")
+        b.put(12, 5, z, "woodShapes:cubeQuarter")
+    found = _findings(cfg, b, tmp_path, "caps")["post-cap-off-centre"]
+    assert sorted(found["cells"]) == [(3, 3, 3), (7, 3, 3), (12, 5, 8), (12, 5, 9), (12, 5, 10)]
+
+    good = _yard(Builder, paint)
+    good.fill(3, 1, 3, 3, 2, 3, "woodShapes:cube")
+    good.put(3, 3, 3, "woodShapes:pillar100")              # flush and full-width: what the user accepted
+    good.fill(7, 1, 3, 7, 2, 3, "woodShapes:cube")
+    good.put(7, 3, 3, "woodShapes:pillar50")               # a centred finial
+    good.fill(10, 1, 3, 10, 2, 3, "woodShapes:cube")
+    for y in (3, 4, 5):
+        good.put(10, y, 3, "woodShapes:pole")               # a mast, not a stray piece
+    good.fill(2, 1, 12, 9, 2, 12, "woodShapes:cube")       # a wall with coping along its top
+    for x in range(2, 10):
+        good.put(x, 3, 12, "woodShapes:cubeQuarter")
+    good.fill(13, 1, 3, 13, 2, 3, "woodShapes:cube")
+    good.put(13, 3, 3, "woodShapes:pole")
+    good.put(13, 4, 3, "woodShapes:plate")                  # a pole under a roof plate holds the roof up
+    assert "post-cap-off-centre" not in _findings(cfg, good, tmp_path, "capped")
+
+
+def test_log_and_board_paints_on_posts_and_stairs(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    b = _yard(Builder, paint)
+    for x in (3, 6, 9):                                    # free-standing timber posts painted Log_cabin
+        b.fill(x, 1, 3, x, 3, 3, "woodShapes:cube", 0, paint(16))
+    f.stair_flight(b, 12, 1, 6, "north", steps=3, width=1, name="woodShapes:stairsFilledVerticalUV",
+                   fill="woodShapes:cube", tex=paint(125))
+    found = _findings(cfg, b, tmp_path, "banded")
+    assert "16 Log_cabin" in found["banded-paint-on-column"]["message"] and len(found["banded-paint-on-column"]["cells"]) == 3
+    assert len(found["banded-paint-on-stairs"]["cells"]) == 3
+
+    good = _yard(Builder, paint)
+    good.fill(2, 1, 8, 12, 3, 8, "woodShapes:cube", 0, paint(16))    # a log wall: its door jambs show log ends
+    good.clear(6, 1, 8, 6, 2, 8)
+    good.put(6, 1, 8, "interiorDoorOldBrown", 0)
+    for x in (3, 6, 9):
+        good.fill(x, 1, 3, x, 3, 3, "woodShapes:cube", 0, paint(12))
+    f.stair_flight(good, 12, 1, 2, "north", steps=3, width=1, name="woodShapes:stairsFilledVerticalUV",
+                   fill="woodShapes:cube", tex=paint(11))
+    found = _findings(cfg, good, tmp_path, "plain")
+    assert "banded-paint-on-column" not in found and "banded-paint-on-stairs" not in found
+
+
+def _flat_roof(Builder, paint):
+    """A slab at y 3 on posts, surfaced with concrete plates laid flat at y 4 (x 2..11, z 2..11)."""
+    b = _yard(Builder, paint, sy=10)
+    for x in (2, 11):
+        for z in (2, 11):
+            b.fill(x, 1, z, x, 2, z, "concreteShapes:cube")
+    b.fill(2, 3, 2, 11, 3, 11, "concreteShapes:cube")
+    import details as d
+    for x in range(2, 12):
+        for z in range(2, 12):
+            d.put_toward(b, x, 4, z, "concreteShapes:plate", "bottom")
+    return b
+
+
+def test_stamp_over_kept_plates_warns_and_design_flags_it(kit, tmp_path):
+    """The first fort's rooftop AC unit: stamped onto a roof's plates, it kept them in place of its base layer and
+    its cornerRound pieces hovered over them."""
+    cfg, Builder, paint, f = kit
+    b = _flat_roof(Builder, paint)
+    with pytest.warns(UserWarning, match="hover"):
+        res = b.stamp("part_greeble_rooftop_03", 4, 4, 4)
+    assert res["placed"] == 4 and res["floating"] == [(5, 5, 5), (5, 5, 6), (6, 5, 5), (6, 5, 6)]
+    assert "replace=True" in res["warning"]
+    found = _findings(cfg, b, tmp_path, "hovering")["floating-on-slab"]
+    assert sorted(found["cells"]) == res["floating"] and found["blocks"] == ["cornerRound"]
+
+    b = _flat_roof(Builder, paint)
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        res = b.stamp("part_greeble_rooftop_03", 4, 4, 4, replace=True)
+    assert res["floating"] == [] and "warning" not in res
+    assert "floating-on-slab" not in _findings(cfg, b, tmp_path, "seated")      # the rest of the plates carry nothing
+
+    b = _flat_roof(Builder, paint)
+    b.fill(3, 5, 3, 4, 5, 3, "concreteShapes:cube")        # kept cubes carry the part's blocks: no warning
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        assert b.stamp("part_porch_01", 3, 5, 3)["floating"] == []
+
+
+def test_props_on_plate_floor_are_flagged(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    b = _flat_roof(Builder, paint)
+    for x in (4, 6, 8):
+        b.put(x, 5, 6, "cntAmmoPileSmall", 0)              # three piles a block over the plates
+    found = _findings(cfg, b, tmp_path, "piles")["floating-on-slab"]
+    assert sorted(found["cells"]) == [(4, 5, 6), (6, 5, 6), (8, 5, 6)]
+    b = _flat_roof(Builder, paint)
+    b.put(4, 5, 6, "cntAmmoPileSmall", 0)                  # vanilla leaves the odd one like this
+    b.put(6, 5, 6, "cntAmmoPileSmall", 0)
+    assert "floating-on-slab" not in _findings(cfg, b, tmp_path, "two")
+
+
+def test_door_sill_meeting_yard_terrain_is_blended(kit, tmp_path):
+    """A floor slab under a doorway is marked inside, but the yard's terrain meets it: left at air density the dirt
+    dips away from the sill (seen in game at two forts' doors). Save gives it the terrain-edge density."""
+    cfg, Builder, paint, _ = kit
+    from sdtdkit.poi.design import measure
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/sdtdkit/poi/scripts"))
+    import terrain
+    b = Builder(12, 8, 12)
+    b.props = [("PrefabSize", "12, 8, 12"), ("YOffset", "-3"), ("DifficultyTier", "1")]
+    b.fill(0, 0, 0, 11, 1, 11, "terrainFiller")
+    b.fill(0, 2, 0, 11, 2, 11, "terrGravel")
+    # a hut: slab at grade, walls on it, a doorway in the south wall; the slab under the doorway is inside
+    b.fill(3, 2, 5, 8, 2, 10, "concreteShapes:cube", 0, paint(2))
+    b.fill(3, 3, 5, 8, 6, 10, "concreteShapes:cube", 0, paint(2))
+    b.clear(4, 3, 6, 7, 5, 9)
+    b.mark_inside(4, 3, 6, 7, 5, 9)
+    b.clear(5, 3, 5, 5, 4, 5)
+    b.mark_inside(5, 2, 5, 5, 4, 5)
+    base = str(tmp_path / "hut")
+    b.save(base)
+    from tts import Prefab
+    p = Prefab(base + ".tts")
+    assert p.density[5, 2, 5] == terrain.EDGE_DENSITY            # the sill under the doorway
+    assert p.density[5, 2, 3] == terrain.EDGE_DENSITY            # the slab under the wall beside it, as before
+    assert not [f for f in measure(cfg, Path(base))["findings"] if f["check"] == "terrain-gap"]
+
+
+def test_sign_letters_off_their_board_are_flagged(kit, tmp_path):
+    """A pole sign's board was a sheet at the far side of its cell, and the letters floated nearly a block off it in
+    game. On a cube, or a sheet on the letters' side of its cell, they touch."""
+    cfg, Builder, paint, _ = kit
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/sdtdkit/poi/scripts"))
+    import details
+
+    def sign(toward):
+        b = Builder(10, 6, 6)
+        b.props = [("PrefabSize", "10, 6, 6"), ("YOffset", "0"), ("DifficultyTier", "1")]
+        b.fill(0, 0, 0, 9, 0, 5, "concreteShapes:cube", 0, paint(2))
+        for x in range(2, 8):
+            details.put_toward(b, x, 3, 3, "corrugatedMetalShapes:plate", toward, tex=paint(153))
+        for i, c in enumerate("truck"):
+            details.put_facing(b, 2 + i, 3, 2, "corrugatedMetalShapes:signLetter_" + c, "south", tex=paint(151))
+        return b
+    assert "sign-letters-off-board" in _findings(cfg, sign("north"), tmp_path, "far")
+    assert "sign-letters-off-board" not in _findings(cfg, sign("south"), tmp_path, "near")
+
+
+def test_a_lantern_hung_below_the_ceiling_is_flagged(kit, tmp_path):
+    """A lookout's lantern was put a cell below its ceiling and its hook ended in mid-air in game. Right under a
+    cube, or under a plate laid at the bottom of its cell, it hangs from something."""
+    cfg, Builder, paint, _ = kit
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/sdtdkit/poi/scripts"))
+    import details
+
+    def lookout(lantern_y, plate=None):
+        b = _room(Builder, paint, 8, 8, 8)
+        if plate:
+            details.put_toward(b, 4, 5, 4, "woodShapes:plate", plate, tex=paint(2))
+        else:
+            b.put(4, 5, 4, "woodShapes:cube", 0, paint(2))
+        b.put(4, lantern_y, 4, "lanternOld_04", 0)
+        return b
+    assert "hung-off-ceiling" in _findings(cfg, lookout(3), tmp_path, "low")
+    assert "hung-off-ceiling" in _findings(cfg, lookout(4, plate="top"), tmp_path, "plate_top")
+    assert "hung-off-ceiling" not in _findings(cfg, lookout(4), tmp_path, "under")
+    assert "hung-off-ceiling" not in _findings(cfg, lookout(4, plate="bottom"), tmp_path, "plate_bottom")
+
+
+def test_rungs_over_a_flight_are_flagged(kit, tmp_path):
+    """Grab-iron rungs (ladderRails) put on a wall beside a flight stood across the stairway in game; they don't stop
+    movement, so the walk checks passed. Beside the flight they're fine."""
+    cfg, Builder, paint, f = kit
+
+    def flight(rung_x):
+        b = _room(Builder, paint, 12, 12, 10)
+        f.stair_flight(b, 5, 1, 2, "north", steps=4, width=1)
+        b.put(rung_x, 4, 4, "corrugatedMetalShapes:ladderRails", 1, paint(2))
+        return b
+    assert "ladder-over-stairs" in _findings(cfg, flight(5), tmp_path, "over")
+    assert "ladder-over-stairs" not in _findings(cfg, flight(8), tmp_path, "beside")

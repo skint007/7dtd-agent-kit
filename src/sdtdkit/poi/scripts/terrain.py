@@ -30,10 +30,14 @@ def unblended(blocks, density, names, inside, game, y, water=None):
             open_ids.add(int(bid))
     exposed = np.isin(above, list(open_ids))
     flat = density[:, y + 1, :] == 127
-    if inside is not None:
-        flat &= ~inside[:, y, :] & ~inside[:, y + 1, :]
     if water is not None:
         flat &= (water[:, y, :] == 0) & (water[:, y + 1, :] == 0)
+    # The terrain side must be outdoors, but the paving side may be indoors: a floor slab under a doorway or a
+    # barn's open front meets the yard's terrain too, and left at air density the dirt dips away from the sill
+    # (seen in game on two forts' door thresholds).
+    paving_flat = flat.copy()
+    if inside is not None:
+        flat &= ~inside[:, y, :] & ~inside[:, y + 1, :]
 
     terrain = [i for i, n in names.items() if n.startswith("terr") and game.props(n).get("Shape") == "Terrain"]
     ground_terrain = np.isin(ids, terrain)
@@ -45,7 +49,7 @@ def unblended(blocks, density, names, inside, game, y, water=None):
 
     # Either side can be exposed. A post or parking stripe on the asphalt doesn't hide
     # the side of the path, and a wall base can meet open ground.
-    paved = flat & np.isin(ids, paving) & ((ground & (1 << 30)) == 0)
+    paved = paving_flat & np.isin(ids, paving) & ((ground & (1 << 30)) == 0)
     edge = paved & ((exposed & adjacent(surface)) | adjacent(surface & exposed))
 
     # Where a path reaches the lot boundary, the street beyond it isn't stored in the
