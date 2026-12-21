@@ -101,8 +101,8 @@ class _Def(NamedTuple):
 
 class _Meta(NamedTuple):
     """What decides how the game builds from an element: its first Extends as (block name, raw param1)
-    (BlocksFromXml.ParseExtendedBlock), the value of its last Extends (the one the drop copy reads), and whether it
-    has a <dropextendsoff/> or a <drop>."""
+    (BlocksFromXml.ParseExtendedBlock), the value of its last Extends without a `class` attribute (the one the drop
+    copy reads, None when it has none), and whether it has a <dropextendsoff/> or a <drop>."""
     ext: tuple | None
     last: str | None
     dropoff: bool
@@ -142,7 +142,12 @@ def _meta(el):
         return NO_META
     if not ext:
         return _Meta(None, None, dropoff, drop)
-    return _Meta((ext[0].get("value", ""), ext[0].get("param1")), ext[-1].get("value", ""), dropoff, drop)
+    # ParseExtendedBlock takes the first property named Extends, class or not. The drop copy reads
+    # Properties.Values["Extends"], and DynamicProperties.Parse puts a property with a `class` attribute in Classes
+    # instead, so only the others set it.
+    plain = [p for p in ext if "class" not in p.attrib]
+    last = plain[-1].get("value", "") if plain else None
+    return _Meta((ext[0].get("value", ""), ext[0].get("param1")), last, dropoff, drop)
 
 
 def _skip(param1):
@@ -350,14 +355,17 @@ class GameData:
         """Whether the game builds it (as for _base, against what's been read so far). It throws when the base isn't
         registered, or when the block BlocksFromXml.LoadExtendedItemDrops copies drops from isn't: the last Extends
         loaded (a shape's over its family's). It skips that copy for a <dropextendsoff/> on either element, or when a
-        variant's shape has its own <drop>."""
+        variant's shape has its own <drop>. With only class Extends, the copy reads the Extends value the base passed
+        on, a block the game had already found when it built the base (unless the base had a <dropextendsoff/>, which
+        this doesn't follow)."""
         ext = fm.ext or sm.ext
         if ext is None:
             return True
         if self._where(ext[0], False) is None:
             return False
         last = sm.last if sm.last is not None else fm.last
-        return fm.dropoff or sm.dropoff or sm.drop or last == ext[0] or self._where(last, False) is not None
+        return (fm.dropoff or sm.dropoff or sm.drop or last is None or last == ext[0]
+                or self._where(last, False) is not None)
 
     def blocks_stop(self):
         """Where the game stops reading blocks.xml, as a Stop, or None when it reads it all: where _register stops, or
@@ -385,8 +393,8 @@ class GameData:
         # (name, the element whose Extends it is) for the first Extends, then the drop copy's
         first = (fm.ext[0], el) if fm.ext else (sm.ext[0], shape_el)
         last = (sm.last, shape_el) if sm.last is not None else (fm.last, el)
-        missing, owner = next((n for n in (first, last) if n[0] not in mine and self._where(n[0], False, pos) is None),
-                              first)
+        missing, owner = next((n for n in (first, last) if n[0] is not None and n[0] not in mine
+                               and self._where(n[0], False, pos) is None), first)
         # registered further down: not the element that failed (it may extend itself), nor its own earlier variants
         found = self._where(missing, False)
         later = found is not None and (found[1] > pos if found[0] is None else found[0].pos > pos or (
