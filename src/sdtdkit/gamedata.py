@@ -75,7 +75,7 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
     ModInfo.xml the game refuses (mods.read_mod_info) is left out, as the game skips it. Its
     manifest.json lists the mods by ModInfo Name, every file the build read and the hash of CONFIG_CODE; the folder
     is rebuilt when one of those files changes, appears or disappears, or when the kit's code does."""
-    mods = sorted(mods, key=lambda m: _load_order(cfg, game, Path(m)))
+    mods = sorted(mods, key=lambda m: load_order(cfg, game, Path(m)))
     out = cfg.cache_dir / "config" / hashlib.sha1("\0".join([str(game), *mods]).encode()).hexdigest()[:16]
     manifest = out / "manifest.json"
     from .poi.analyze import _code_key
@@ -146,7 +146,7 @@ def _mod_info(folder: Path) -> tuple[str | None, tuple | None]:
     return info["Name"], xmlpatch.parse_version(info["Version"])
 
 
-def _load_order(cfg: Config, game: Path, mod: Path) -> tuple:
+def load_order(cfg: Config, game: Path, mod: Path) -> tuple:
     """Where the game loads a mod: its user-data Mods folder, then the install's Mods folder, each sorted by folder
     name (ModManager.LoadMods). Mods kept anywhere else come after them."""
     data = cfg.paths.get("client_data_dir")

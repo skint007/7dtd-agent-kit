@@ -250,7 +250,7 @@ def load_check(cfg: Config, mod_paths: list[Path], instance: str | None = None, 
         log_copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(inst.log_file, log_copy)
     # The offline check reads the copies the server loaded, so it orders them as the server does: one Mods folder,
-    # by folder name alone (gamedata._load_order), not the client's Mods folders first.
+    # by folder name alone (gamedata.load_order), not the client's Mods folders first.
     from . import xmlcheck
     copies = [Path(d["to"]) for d in started.get("deployed", []) if "to" in d]
     offline = {}

@@ -20,6 +20,9 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Fixed: `mod load-check`'s offline check now orders mods the way its server loads them, by folder name (#104).
   It used to order them like the client, with mods in your Mods folders first, so it could report a block
   `Extends` error the server didn't have. Plain `xml-check` still orders mods like the client.
+- Fixed: `xml-check` now applies the patches of a mod and its dependencies in the game's load order (#119). It used
+  to apply the checked mod's patches last, so a patch that runs before a dependency's in game could report that its
+  xpath matches nothing. If you pass dependencies that load after your mod, the check now sees what the game sees.
 
 ## 0.14.20 (2026-12-20)
 

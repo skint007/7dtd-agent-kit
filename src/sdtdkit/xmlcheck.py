@@ -219,7 +219,9 @@ def check_mod(cfg: Config, mod_dir: Path, deps: list[Path] | None = None) -> dic
     patch_files = [p for p in sorted(config.rglob("*.xml")) if p.resolve() not in includes]
     ops: list[dict] = []
     touched: set[str] = set()
-    all_mods = list(deps or []) + [mod_dir]
+    # Patches apply in the game's load order, the same order gamedata.mod_config uses for the Extends check.
+    game = gamedata.config_dir(cfg).parents[1]
+    all_mods = sorted([*(deps or []), mod_dir], key=lambda m: gamedata.load_order(cfg, game, Path(m)))
     for f in patch_files:
         rel = f.relative_to(config).as_posix()
         try:
