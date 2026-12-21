@@ -10,6 +10,27 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.14.21 (2026-12-21)
+
+- Fixed: a parapet over a closed room no longer counts as roof (#108). On a 16x16 box with a parapet three wide
+  round its roof, 96 of the 156 parapet cells were roof and now none are. The scan called any slab with the sky
+  above and a room somewhere under it a roof. Over rooms it now leaves out a parapet: a band up to three wide on a
+  level deck six cells across, whose outer side drops past the slab it stands on to the open air. Pitched and
+  mansard roofs over attics stay roof. Their courses step down onto the next course or into the attic, so they
+  never match that test.
+- Fixed: a wide parapet with a coping on its inner ring, or a rooftop unit near it, no longer reads partly as roof
+  (#109). On a 16x16 deck these left 28 and 12 parapet cells as roof, and now none. A parapet's corner now fills
+  in under its coping too. The six cells of deck beside a parapet now count on under anything standing on the
+  deck, such as a rooftop unit.
+- Still left: over a closed room, a coping on a parapet's middle ring leaves 12 corner cells as roof, and a
+  rooftop unit near a parapet two wide leaves 6.
+- Vanilla's roofs lose 0.7% of their cells (2,475), and they become top course or outside wall. Most are copings,
+  railings, fences and parapet tops on flat roofs. `house_old_mansard_07` loses 6 roof cells, `church_01` 26 (steps
+  on its steeple), and `remnant_hotel_01` and `cabin_20` none. Plain-cube shares in `poi palette` move by 0.4
+  points or less, bare concrete by 0.1, and graded POIs stay at 852. The `poi design` lines move by 2.1 points or
+  less, most in the low end of the roof (tier 1 p10 46.6 -> 44.5). The vanilla cache is measured again on first
+  use, which takes about 4% longer than before.
+
 ## 0.14.20 (2026-12-20)
 
 - Fixed: a kit update now rebuilds the config the POI tools read with your mods loaded (#112). That folder was only
