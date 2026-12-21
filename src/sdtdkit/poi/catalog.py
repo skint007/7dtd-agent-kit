@@ -618,8 +618,8 @@ class Scan:
         roof. A cap over a canopy has air dropping past the slab on both sides, and a course of a pitched roof or a
         ramp runs on into the next one up, so both stay roof. A cell between a wall going on up and such a drop, or
         a step down when the wall rises two cells or more, is a ledge on the wall and stands too. A second look
-        counts the six cells of deck on through what the first found standing on it, so a rooftop unit near a
-        parapet doesn't cut the deck short (#109).
+        counts six cells of level deck on through what the first found standing on it, so a rooftop unit near a
+        parapet doesn't cut the deck short (#109), while a roof sloping down past it is still no deck.
 
         With `rooms`, for a slab over indoor air, only a plain parapet stands: a band on a level deck six across whose
         far side drops into outdoor air past the slab it stands on. The courses of a pitched or mansard roof over
@@ -633,14 +633,14 @@ class Scan:
         cover = ground & _shift(np.logical_or.accumulate(under, axis=1), dy=-1)
         cover |= s & _beside(cover)                                         # soil on a slab too
         deck = np.where(sky & np.take_along_axis(cover, np.maximum(last, 0), axis=1) & (last >= 0), last, -1)
-        far = deck                                    # the deck the six-cell test counts past its first cell
+        far = deck                                    # the deck the tests count past its first cell
 
         def onto(dz, dx, n, level=False):
             """Solid cells with n cells of deck air on that side landing at or above their foot (all at one height)."""
             first = _shift(deck, dz=dz, dx=dx, fill=-1)
             out = s & (first >= foot)
             for k in range(2, n + 1):
-                then = _shift(deck if level else far, dz=k * dz, dx=k * dx, fill=-1)
+                then = _shift(far, dz=k * dz, dx=k * dx, fill=-1)
                 out &= (then == first) if level else (then >= foot)
             return out
 
@@ -662,9 +662,8 @@ class Scan:
 
         def settle(out):
             """out with its corners filled and what stands on it. A corner, where no deck air or drop lines up across
-            it, is a cell with the band on two sides of it, not one (a roof's edge), open to the sky or under what
-            stands on the band (a coping on its inner ring, #109)."""
-            out = up(out)
+            it, is a cell with the band on two sides of it, not one (a roof's edge), open to the sky or under a cell
+            of the band found on the layer above (a coping on its inner ring, #109)."""
             for _ in range(5):
                 n = sum(_shift(out, dz=dz, dx=dx).astype(np.int8) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 out |= rim & (n >= 2) & (open_up | _shift(out, dy=1))
@@ -693,7 +692,7 @@ class Scan:
             on_deck = stood & np.take_along_axis(cover, np.maximum(bare, 0), axis=1) & (bare >= 0)
             far = np.maximum(deck, np.where(on_deck, bare, -1))
             for (dz, dx), edge in edges.items():
-                out |= band(onto(dz, dx, 6), edge, dz, dx)
+                out |= band(onto(dz, dx, 6, True), edge, dz, dx)
             stood = settle(out)
         return stood & open_up & _shift(s, dy=-1)
 
