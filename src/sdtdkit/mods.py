@@ -54,6 +54,8 @@ def read_mod_info(folder: Path) -> dict[str, str | None]:
         text = _xml_text(f.read_bytes())
         if text.startswith("\ufeff"):          # ElementTree skips a second byte order mark, .NET's reader doesn't
             raise ET.ParseError("a second byte order mark before the root, which the game reads as text")
+        if "\x00" in text:      # XML forbids it; expat would take it for UTF-16 and read the file again as that
+            raise ET.ParseError("a NUL character, so the file may be UTF-16 without a byte order mark")
         if (decl := XML_VERSION.match(text)) and decl[2] != "1.0":     # .NET's XML reader takes 1.0 only
             raise ET.ParseError(f"XML version {decl[2]!r}, the game reads only 1.0")
         root = ET.fromstring(text)
