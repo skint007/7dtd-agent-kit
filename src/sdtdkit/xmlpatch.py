@@ -596,7 +596,12 @@ def parse_version(text: str | None) -> tuple | None:
     parts = []
     for p in (text or "").split("."):
         m = VERSION_PART.fullmatch(p)
-        n = int(m[2]) * (-1 if m[1] == "-" else 1) if m else -1      # "-0" is 0, as in game
+        if not m:
+            return None
+        digits = m[2].lstrip("0") or "0"
+        if len(digits) > 10:                # past int32, and maybe past what int() will read
+            return None
+        n = int(digits) * (-1 if m[1] == "-" else 1)                    # "-0" is 0, as in game
         if not 0 <= n <= INT32_MAX:
             return None
         parts.append(n)

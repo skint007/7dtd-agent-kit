@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import fnmatch
 import hashlib
 import json
@@ -34,9 +35,10 @@ XML_VERSION = re.compile(r"<\?xml\s+version\s*=\s*(['\"])(.*?)\1")
 
 def _xml_text(data: bytes) -> str:
     """A ModInfo.xml's text as the game reads it (XmlFile.load): a StreamReader over UTF-8 that switches on a byte
-    order mark. An encoding declaration changes nothing, and bytes that aren't valid become U+FFFD."""
+    order mark. An encoding declaration changes nothing, bytes that aren't valid become U+FFFD, and Mono's reader
+    drops a sequence cut off at the end of the file, as it never flushes its decoder."""
     bom, codec = next(((b, c) for b, c in BOMS if data.startswith(b)), (b"", "utf-8"))
-    return data[len(bom):].decode(codec, errors="replace")
+    return codecs.getincrementaldecoder(codec)(errors="replace").decode(data[len(bom):])
 
 
 def read_mod_info(folder: Path) -> dict[str, str | None]:
@@ -50,6 +52,8 @@ def read_mod_info(folder: Path) -> dict[str, str | None]:
         raise ModError(f"{folder} has no ModInfo.xml, so the game will not load it as a mod.")
     try:
         text = _xml_text(f.read_bytes())
+        if text.startswith("\ufeff"):          # ElementTree skips a second byte order mark, .NET's reader doesn't
+            raise ET.ParseError("a second byte order mark before the root, which the game reads as text")
         if (decl := XML_VERSION.match(text)) and decl[2] != "1.0":     # .NET's XML reader takes 1.0 only
             raise ET.ParseError(f"XML version {decl[2]!r}, the game reads only 1.0")
         root = ET.fromstring(text)
@@ -246,7 +250,7 @@ def load_check(cfg: Config, mod_paths: list[Path], instance: str | None = None, 
     # The offline check reads the copies the server loaded, so it orders them as the server does: one Mods folder,
     # by folder name alone (gamedata._load_order), not the client's Mods folders first.
     from . import xmlcheck
-    copies = [inst.mods_dir / p.resolve().name for p in mod_paths]
+    copies = [Path(d["to"]) for d in started.get("deployed", []) if "to" in d]
     offline = {}
     try:
         for p in copies:
