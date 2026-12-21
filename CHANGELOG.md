@@ -10,7 +10,7 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
-## 0.14.21 (2026-12-21)
+## 0.14.23 (2026-12-21)
 
 - Fixed: a parapet over a closed room no longer counts as roof (#108). On a 16x16 box with a parapet three wide
   round its roof, 96 of the 156 parapet cells were roof and now none are. The scan called any slab with the sky
@@ -32,6 +32,27 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   `remnant_hotel_01` and `cabin_20` keep every roof cell. Plain-cube shares in `poi palette` move by 0.2 points or
   less, bare concrete by 0.1, and graded POIs stay at 852. The `poi design` lines move by a point or less. The
   vanilla cache is measured again on first use, about 5% slower than before.
+
+## 0.14.22 (2026-12-21)
+
+- Fixed: the kit reads ModInfo.xml the way the game does (#113). It now decodes the file as UTF-8, or by its byte
+  order mark, and ignores the declared encoding. A UTF-32 file with a BOM used to fail the check while it loaded in
+  game, and an encoding like `shift_jis` crashed `xml-check` and the POI tools. A file declaring XML 1.1, or a
+  UTF-16 file with no byte order mark, now fails the check, as the game skips it. A Version like `².0` no longer
+  crashes the POI tools, and one with a part past 2147483647 now counts as no version, as in game.
+- Fixed: `mod load-check`'s offline check now orders mods the way its server loads them, by folder name (#104).
+  It used to order them like the client, with mods in your Mods folders first, so it could report a block
+  `Extends` error the server didn't have. Plain `xml-check` still orders mods like the client.
+- Fixed: `xml-check` now applies the patches of a mod and its dependencies in the game's load order (#119). It used
+  to apply the checked mod's patches last, so a patch that runs before a dependency's in game could report that its
+  xpath matches nothing. If you pass dependencies that load after your mod, the check now sees what the game sees.
+
+## 0.14.21 (2026-12-21)
+
+- Fixed: `xml-check` no longer says the game stops reading blocks.xml at a block whose last Extends has a `class`
+  attribute and names a missing block (#105). The game's drop copy only reads Extends properties without `class`,
+  so it never sees that one. The POI tools now agree with the game about which blocks exist in that case too. No
+  vanilla block or known mod is affected.
 
 ## 0.14.20 (2026-12-20)
 
