@@ -442,17 +442,6 @@ def _shift2(a, dz, dx):
     return _shift(a[:, None, :], dz=dz, dx=dx)[:, 0, :]
 
 
-def _runs(m, within):
-    """The cells of `within` in an unbroken run up or down a column from a cell of m (cells of `within`)."""
-    import numpy as np
-    ys = np.arange(m.shape[1])[None, :, None]
-
-    def above(s, m):
-        gap = np.maximum.accumulate(np.where(s, -1, ys), axis=1)            # the last cell outside it below
-        return s & (np.maximum.accumulate(np.where(m, ys, -1), axis=1) > gap)
-    return above(within, m) | above(within[:, ::-1], m[:, ::-1])[:, ::-1]
-
-
 class Scan:
     """One prefab read into arrays (indexed [z, y, x]): what each cell is, which air is indoors, and the part of
     the building each structural cell belongs to."""
@@ -587,18 +576,16 @@ class Scan:
             front = seen & ((line > 0) | _shift(open_air, dy=1))    # open air over it: a railing, not a window
             for d in (1, -1):
                 look = front & _shift(open_air | decals, dz=d * az, dx=d * ax, fill=True)   # open air past the screen
-                inner = space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # the air behind a screen
-                behind = inner & _shift(block, dz=-d * az, dx=-d * ax)                      # and a block behind that
+                behind = (space & ~open_air & _shift(seen, dz=d * az, dx=d * ax)              # a screen, then a block
+                          & _shift(block, dz=-d * az, dx=-d * ax))
                 wall = _shift(block, dz=d * az, dx=d * ax)          # the screen's own line, seen from behind it
-                closes = (_shift(wall, dy=1) & _shift(space, dy=1)) | (_shift(wall, dy=-1) & _shift(space, dy=-1))
-                window = behind & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax) & closes
-                window = _runs(window, behind) if window.any() else window      # the whole height of that window
-                # a lintel in a wall going on up over air with no block behind it closes the window's whole
-                # height too, sill to lintel, past where the block behind it ends (a partition lower than the bars,
-                # #100); a beam over a railing has air over it
-                lintel = inner & ~behind & _shift(wall, dy=1) & _shift(space, dy=1) & _shift(wall, dy=2)
-                if lintel.any():
-                    window |= _runs(lintel, inner)
+                window = (behind & ~_shift(open_air, dz=d * az, dy=1, dx=d * ax)
+                          & ((_shift(wall, dy=1) & _shift(space, dy=1)) | (_shift(wall, dy=-1) & _shift(space, dy=-1))))
+                while True:                                         # the whole height of that window
+                    grow = behind & (_shift(window, dy=1) | _shift(window, dy=-1)) & ~window
+                    if not grow.any():
+                        break
+                    window |= grow
                 hit = behind & _shift(look, dz=d * az, dx=d * ax) & ~window
                 walk |= hit
                 against |= look & _shift(hit, dz=-d * az, dx=-d * ax)
@@ -744,11 +731,11 @@ class Scan:
         sheltered = out_air & z["roofed"]
         over = _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1)      # sheltered air somewhere under it
         # structure over the sheltered air joins what touches it face to face four cells on (a two-thick wall's
-        # corner, an eave stepping down, a facade rising past the roof), never across a gap. So does the structure
-        # in those columns that joins them through structure in those columns, however far (that wall down to its
-        # foot, cladding on it, the wall under a window), but not what stands there with only air between (a wall
-        # on the lot under rafters, #101; nor through paving plates on the lot, which are decals). Screens and
-        # decals in those columns are in it as before.
+        # corner, an eave stepping down, a facade rising past the roof), never across a gap. Past that, solid
+        # structure in the joined columns joins when solid structure in those columns ties it to them, however far
+        # (that wall down to its foot, cladding on it, the wall under a window). Something in those columns with
+        # only air or paving plates (decals) between it and them stays out (a wall on the lot under rafters,
+        # #101). Screens and decals in those columns are in the building as before.
         joined = s & over
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
