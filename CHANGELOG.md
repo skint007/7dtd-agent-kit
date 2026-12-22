@@ -19,8 +19,8 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Still left: a wall under rafters that roof the air, such as full blocks, still counts as building wall. A knee wall
   that meets the shed's posts only through a course one high on the ground now counts as lot, since it's the same
   shape as a lot wall joined by paving.
-- Vanilla barely moves. Outside walls lose 171 cells (0.02%), mostly pipes, planters and trim on the lot, and lot
-  gains 203 (0.06%), in 36 POIs.
+- Vanilla barely moves. Outside walls lose 137 cells (0.01%), mostly counters, planters and trim on the lot, and lot
+  gains 189 (0.05%), in 37 POIs.
 
 ## 0.15.4 (2026-12-22)
 
