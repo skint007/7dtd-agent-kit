@@ -382,7 +382,8 @@ class GameData:
                 fam = families[p]
                 for shape in fam.order[:fam.upto]:
                     if fault := self._composite_fault(fam.variant(shape)):
-                        return Stop(el, shape, "CompositeFeatures", el, fault, False, len(self._elements) - p - 1)
+                        return Stop(el, shape, "CompositeFeatures", self.shapes[shape], fault, False,
+                                    len(self._elements) - p - 1)
                 continue
             if p == pos:
                 break
@@ -438,7 +439,8 @@ class GameData:
     def _composite_fault(self, d):
         """The Stop reason for a block of class CompositeTileEntity with no features, or None."""
         cls, features = self._composite(d)
-        if cls not in ("CompositeTileEntity", "BlockCompositeTileEntity") or features:    # the game takes either name
+        # the game takes the name with or without its prefix, and with an assembly after a comma
+        if (cls or "").split(",")[0].strip() not in ("CompositeTileEntity", "BlockCompositeTileEntity") or features:
             return None
         return "composite" if features is None else "features"
 
