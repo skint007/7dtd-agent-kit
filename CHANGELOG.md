@@ -20,7 +20,7 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Still left: a closed low gable two or three cells long beside a flat roof still loses roof cells to wall, because
   at that length it has the shape of a parapet. A sloping coping on a parapet over a room still counts as roof. So
   does some of the parapet near a rooftop unit that fills most of the deck.
-- Vanilla moves a little. Roofs lose 1,621 cells (0.45%) in 225 POIs, nearly all copings, rails and trim on flat
+- Vanilla moves a little. Roofs lose 1,582 cells (0.43%) in 182 POIs, nearly all copings, rails and trim on flat
   roofs, and outside walls gain them. Shares in `poi palette all` move by 0.5 points or less.
 
 ## 0.15.2 (2026-12-22)
