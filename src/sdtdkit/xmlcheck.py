@@ -137,7 +137,7 @@ def _stop_message(stop) -> str:
                 f"IndexOutOfRangeException. {_lost('That block never loads', stop.later)} Add param1=\"AutoShape\" "
                 f"to its Extends, or give it <property name=\"AutoShape\" value=\"None\"/>.")
     if stop.reason in ("composite", "features"):
-        block = stop.element.get("name") + (f":{stop.shape}" if stop.shape is not None else "")
+        block = stop.element.get("name", "") + (f":{stop.shape}" if stop.shape is not None else "")
         thrown = (f"'Block {block} uses class BlockCompositeTileEntity but has no CompositeFeatures property'"
                   if stop.reason == "composite" else f"'Block \"{block}\": No CompositeFeatures specified!'")
         lost = _lost("That block never loads" if stop.shape is None

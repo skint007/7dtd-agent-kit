@@ -438,7 +438,7 @@ class GameData:
     def _composite_fault(self, d):
         """The Stop reason for a block of class CompositeTileEntity with no features, or None."""
         cls, features = self._composite(d)
-        if cls != "CompositeTileEntity" or features:
+        if cls not in ("CompositeTileEntity", "BlockCompositeTileEntity") or features:    # the game takes either name
             return None
         return "composite" if features is None else "features"
 
