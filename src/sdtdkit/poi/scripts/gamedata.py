@@ -117,9 +117,12 @@ class Stop(NamedTuple):
     couldn't build (None for a plain block), the Extends value to blame and the <block> or <shape> it's on, why it
     throws, whether that name is registered further down, and how many <block> elements follow, which the game never
     reads. `reason` is "missing" (the first Extends names no block yet: "Could not find Extends block"), "drops" (the
-    last Extends loaded does, which the drop copy reads: a NullReferenceException in Block.CopyDroppedFrom) or
+    last Extends loaded does, which the drop copy reads: a NullReferenceException in Block.CopyDroppedFrom),
     "autoshape" (a block whose name has no ':' extends a family:shape variant or a VariantHelper and inherits its
-    AutoShape, so Block.Init splits its name at ':' and throws an IndexOutOfRangeException)."""
+    AutoShape, so Block.Init splits its name at ':' and throws an IndexOutOfRangeException), or, for a block of class
+    CompositeTileEntity, "composite" (no CompositeFeatures) or "features" (a CompositeFeatures with no feature class
+    in it), which TileEntityCompositeData.ParseBlock throws an ArgumentException for. `missing` is
+    "CompositeFeatures" for those two."""
     element: ET.Element
     shape: str | None
     missing: str
@@ -369,23 +372,35 @@ class GameData:
 
     def blocks_stop(self):
         """Where the game stops reading blocks.xml, as a Stop, or None when it reads it all: where _register stops, or
-        before that at a block that inherits a variant's AutoShape. exists() doesn't model the AutoShape case."""
+        before that at a block that inherits a variant's AutoShape, or a composite block with no features. exists()
+        doesn't model those last two."""
         pos = self._stop
-        for p in range(pos):
+        families = {f.pos: f for fams in self._fams.values() for f in fams}
+        for p in range(min(pos + 1, len(self._elements))):
             el = self._elements[p]
-            name, ext = el.get("name") or "", _meta(el).ext
-            if ("shapes" in el.attrib or ":" in name or not ext or ":" not in ext[0] or "AutoShape" in _skip(ext[1])
-                    or el.find("property[@name='AutoShape']") is not None):
+            if p in families:               # at `pos` too: the variants it made before the one that failed
+                fam = families[p]
+                for shape in fam.order[:fam.upto]:
+                    if fault := self._composite_fault(fam.variant(shape)):
+                        return Stop(el, shape, "CompositeFeatures", self.shapes[shape], fault, False,
+                                    len(self._elements) - p - 1)
                 continue
-            found = self._where(ext[0], False, p)
-            if found and found[0] is not None:         # a family's variant or helper
-                return Stop(el, None, ext[0], el, "autoshape", False, len(self._elements) - p - 1)
+            if p == pos:
+                break
+            name, ext = el.get("name") or "", _meta(el).ext
+            if not (":" in name or not ext or ":" not in ext[0] or "AutoShape" in _skip(ext[1])
+                    or el.find("property[@name='AutoShape']") is not None):
+                found = self._where(ext[0], False, p)
+                if found and found[0] is not None:         # a family's variant or helper
+                    return Stop(el, None, ext[0], el, "autoshape", False, len(self._elements) - p - 1)
+            if fault := self._composite_fault(self._plain_def(p)):
+                return Stop(el, None, "CompositeFeatures", el, fault, False, len(self._elements) - p - 1)
         if pos >= len(self._elements):
             return None
         el = self._elements[pos]
         shape, fam, mine = None, None, ()
         if "shapes" in el.attrib:
-            fam = next(f for fams in self._fams.values() for f in fams if f.pos == pos)
+            fam = families[pos]
             shape = fam.order[fam.upto]
             mine = {f"{el.get('name')}:{n}" for n in fam.order[:fam.upto]}    # its own variants made before it
         shape_el = self.shapes[shape] if shape is not None else None
@@ -401,6 +416,40 @@ class GameData:
             found[0] is fam and (found[1] is HELPER or fam.index[found[1]] > fam.upto)))
         return Stop(el, shape, missing, owner, "drops" if missing != first[0] else "missing", later,
                     len(self._elements) - pos - 1)
+
+    def _composite(self, d):
+        """(Class, the feature classes in CompositeFeatures or None for no CompositeFeatures) of a _Def. Both are
+        inherited like any property (DynamicProperties.CopyFrom): an Extends' param1 can leave out either, or one
+        feature as "CompositeFeatures.TEFeatureStorage"."""
+        chain = [d]
+        while chain[-1].base:
+            chain.append(chain[-1].base)
+        cls = features = None
+        for d in reversed(chain):                   # from the first block down, as each was built
+            if "Class" in d.skip:
+                cls = None
+            if "CompositeFeatures" in d.skip:
+                features = None
+            elif features:
+                features = frozenset(f for f in features if f"CompositeFeatures.{f}" not in d.skip)
+            for el in (d.element, d.shape):
+                for p in el.iterfind("property") if el is not None else ():
+                    if p.get("class") == "CompositeFeatures":
+                        features = (features or frozenset()) | {f.get("class") for f in p.iterfind("property[@class]")}
+                    elif p.get("name") == "Class" and "class" not in p.attrib:
+                        cls = p.get("value")
+        return cls, features
+
+    def _composite_fault(self, d):
+        """The Stop reason for a block of class CompositeTileEntity with no features, or None."""
+        cls, features = self._composite(d)
+        # the game takes the name with or without its prefix, and with an assembly after a comma (a mod's own class
+        # by that name comes from another one)
+        name, _, assembly = (cls or "").partition(",")
+        if (features or name.strip() not in ("CompositeTileEntity", "BlockCompositeTileEntity")
+                or assembly.split(",")[0].strip() not in ("", "Assembly-CSharp")):
+            return None
+        return "composite" if features is None else "features"
 
     def exists(self, name):
         """Whether the game registers a block by this name (see _register). A family such as woodShapes is not a block
