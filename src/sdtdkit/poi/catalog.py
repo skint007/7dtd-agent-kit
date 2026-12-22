@@ -245,6 +245,18 @@ def _see_through(key: str, g: dict | None) -> int:
     return (1 if ez >= 0.5 else 0) | (2 if ex >= 0.5 else 0)
 
 
+def _pitched(g: dict | None) -> tuple:
+    """Per own axis (x, y, z) as it may point up: whether a shape is a piece of a sloping roof (a wedge, a ramp, a
+    slope plate). It hides half the view up or more, but fills under 0.9 of what it hides over its own height,
+    which a cube, a half block, a plate or a corner post fills whole. An open mesh counts when it's thicker than FLAT."""
+    if g is None:
+        return (False,) * 3
+    size = [min(1.0, hi) - max(0.0, lo) for lo, hi in zip(g["lo"], g["hi"])]
+    vol = g.get("vol")
+    return tuple(b >= 0.5 and (h > FLAT if vol is None else vol < 0.9 * b * h)
+                 for b, h in zip(g.get("blocks", (1, 1, 1)), size))
+
+
 def _fill(g: dict | None) -> float | None:
     """At most how much of its own cell a shape fills (None: an open mesh, a pane or a fence). vol is the whole
     mesh's, so a shape that reaches into the cells around it is also held to its bounding box clipped to the cell
@@ -298,7 +310,7 @@ class Names:
         self.gd, self.geo = gd, geo
         self.ids = {"": 0, "air": 0}
         self.rows = [dict(name="", kind=AIR, key="", base="", plain=False, roofing=(False,) * 3,
-                          covers=(False,) * 3, window=False, trim=False,
+                          covers=(False,) * 3, pitched=(False,) * 3, window=False, trim=False,
                           see_through=0, flat=0, panel=False, touch=0, door=None, tex=(0,) * 7, slots=_slots(None), hide={})]
         self._arrays = None
         self._vanilla = None            # the game's own GameData when gd has mods loaded (manifest.json names them)
@@ -362,7 +374,7 @@ class Names:
         key = name.split(":", 1)[1] if ":" in name else name
         g, src, final = self._geometry(name, key, p)
         row = dict(name=name, key=key, base=name.split(":", 1)[0], plain=False, roofing=(False,) * 3,
-                   covers=(False,) * 3, window=False, trim=False,
+                   covers=(False,) * 3, pitched=(False,) * 3, window=False, trim=False,
                    see_through=0, flat=0, panel=False, touch=0, door=None)
         tex = [int(t) for t in str(p.get("Texture") or "0").replace(" ", "").split(",") if t.isdigit()] or [0]
         tex = (tex + [tex[0]] * 7)[:7]                     # per paint slot, unpainted; missing slots take the first, as in game
@@ -391,6 +403,7 @@ class Names:
             solid = g is None or (vol is not None and vol >= 0.3)
             row["roofing"] = tuple(solid or b >= ROOF for b in (g or {}).get("blocks", (1, 1, 1)))
             row["covers"] = tuple(solid or b > 0 for b in (g or {}).get("blocks", (1, 1, 1)))   # any of the view up
+            row["pitched"] = _pitched(g)
             # Generic trim panels also run the full length of a wall, even under bare windows.
             row["trim"] = bool(WINDOW_TRIM.search(key)) and (vol is None or vol < 0.25)
             row["see_through"] = _see_through(key, g)
@@ -413,7 +426,7 @@ class Names:
     def arrays(self) -> dict:
         if self._arrays is None:
             np = self.np
-            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "covers", "window", "trim", "see_through", "flat", "panel", "touch")}
+            self._arrays = {k: np.array([r[k] for r in self.rows]) for k in ("kind", "plain", "roofing", "covers", "pitched", "window", "trim", "see_through", "flat", "panel", "touch")}
         return self._arrays
 
 
@@ -623,9 +636,9 @@ class Scan:
 
         With `rooms`, for a slab over indoor air, only a plain parapet stands: a band on a level deck six across whose
         far side drops into outdoor air past that deck, its top running on three cells or more, open to the sky or
-        under a coping one cell high. The drop is measured from the deck, however high the ground outside comes up
-        the wall. The courses of a pitched or mansard roof over rooms match each of the other tests, stepping down
-        onto the next course or into the attic (#108).
+        under a coping one cell high (neither the coping nor the band's outer edge a sloping piece). The drop is
+        measured from the deck, however high the ground outside comes up the wall. The courses of a pitched or mansard
+        roof over rooms match each of the other tests, stepping down onto the next course or into the attic (#108).
 
         Last, _gaps() fills in the parapet a rooftop unit hides from the deck (#123).
 
@@ -663,7 +676,10 @@ class Scan:
             """out and what stands on it, up to the top: the solid run above each of its cells."""
             return out | (s & (np.maximum.accumulate(np.where(out, y16, -1), axis=1) > gap))
         open_up = _shift(sky, dy=1, fill=True)
-        capped = s & _shift(s & open_up, dy=1)                            # under a coping one cell high
+        # a sloping piece is no parapet's top: a pitched roof's courses step up like a coping on a band
+        pitched = self.names.arrays()["pitched"][self.gid, _up_axis()[self.rot]]
+        level_top = s & open_up & ~pitched
+        capped = s & _shift(level_top, dy=1)                              # under a coping one cell high
 
         def settle(out):
             """out with its corners filled and what stands on it. A corner, where no deck air or drop lines up across
@@ -688,8 +704,7 @@ class Scan:
                 corner, edge = edge, edge & (below < level)      # no deck lines up with a corner: any drop will do
                 # its top runs on three cells or more along the band, where a pitched roof's course seen along
                 # the ridge is one or two across (a short gable or a dormer beside a flat roof)
-                top = band(near, edge, dz, dx)
-                for run in (top & open_up, top & capped):
+                for run in (band(near, edge, dz, dx) & open_up, band(near, edge & ~pitched, dz, dx) & capped):
                     along = [_shift(run, dz=k * dx, dx=k * dz) for k in (-2, -1, 1, 2)]
                     out |= run & ((along[1] & along[2]) | (along[0] & along[1]) | (along[2] & along[3]))
             else:
@@ -710,16 +725,16 @@ class Scan:
             for (dz, dx), edge in edges.items():
                 out |= band(onto(dz, dx, 6, True), edge, dz, dx)
             stood = settle(out)
-        stood |= up(self._gaps(stood, s & (open_up | capped), drops))
+        stood |= up(self._gaps(stood, level_top | capped, drops))
         return stood & open_up & _shift(s, dy=-1)
 
-    def _gaps(self, stood, top, drops, n=6):
+    def _gaps(self, stood, top, drops, n=8):
         """Cells of a parapet that a rooftop unit against it or near it hides from the deck, so _standing's tests miss
         them: a gap up to n cells long in what stands along one drop (within three cells of it), with more of the
         parapet at both ends, or at one end and the building's edge at the other (a unit in its corner). The gap is
         of one block, turned one way, as the cells next to it are: a pitched roof's courses beside a parapet aren't.
 
-        stood: the cells found standing. top: the solid cells open to the sky or under a coping. drops: per deck
+        stood: the cells found standing. top: the solid cells open to the sky, less sloping pieces, or under a coping. drops: per deck
         direction (dz, dx), the cells with a drop on the far side."""
         np = self.np
         out = np.zeros_like(stood)

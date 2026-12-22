@@ -16,10 +16,9 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   parapet, or ground outside that comes a block or more up the walls, used to leave most of it as roof. So did a
   rooftop unit in the parapet's corner or close to it, over a room or an open deck. The unit itself still counts as
   roof over a room.
-- Still left: a rooftop unit five cells wide near a parapet two or three wide over a room leaves 13 to 20 of the
-  parapet's cells as roof. A closed low gable two or three cells long beside a flat roof still loses roof cells to
-  wall, because at that length it has the shape of a parapet.
-- Vanilla moves a little. Roofs lose 1,646 cells (0.45%) in 296 POIs, nearly all copings, rails and trim on flat
+- Still left: a closed low gable two or three cells long beside a flat roof still loses roof cells to wall, because
+  at that length it has the shape of a parapet.
+- Vanilla moves a little. Roofs lose 1,638 cells (0.45%) in 236 POIs, nearly all copings, rails and trim on flat
   roofs, and outside walls gain them. Shares in `poi palette all` move by 0.5 points or less.
 
 ## 0.15.2 (2026-12-22)
