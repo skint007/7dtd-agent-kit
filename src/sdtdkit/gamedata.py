@@ -9,7 +9,7 @@ import os
 import re
 import shutil
 import tempfile
-from functools import lru_cache
+from functools import cmp_to_key, lru_cache
 from pathlib import Path
 
 from lxml import etree
@@ -153,7 +153,64 @@ def load_order(cfg: Config, game: Path, mod: Path) -> tuple:
     roots = [Path(data) / "Mods" if data else None, game / "Mods"]
     parent = mod.resolve().parent
     rank = next((i for i, r in enumerate(roots) if r is not None and r.resolve() == parent), len(roots))
-    return rank, mod.name.casefold()
+    return rank, _NAME_KEY(mod.name)
+
+
+# How the game's Mono orders printable ASCII, ignoring case, hyphens and apostrophes. Any other character sorts
+# after them by code point, with no case folding, which keeps the order consistent but only roughly the game's.
+_ORDER = {c: i for i, c in enumerate(" !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>0123456789abcdefghijklmnopqrstuvwxyz")}
+_ORDER.update({c.upper(): i for c, i in _ORDER.items() if c.isalpha()})
+_TIE = "'-"
+
+
+def _mono_compare(a: str, b: str) -> int:
+    """Compares folder names as the game's Array.Sort does: Mono's invariant-culture compare (SimpleCollator.
+    CompareInternal), cut down to what printable ASCII needs. Letters compare without case, then the first case difference
+    decides with lowercase first. Hyphens and apostrophes only break ties, and only the first place they differ
+    counts. A name that runs out first comes first, whatever else differed. Checked against the game's runtime."""
+    i = j = 0
+    diff, case_seen, tie_set = 0, False, False
+    p1 = p2 = -1
+    w1 = w2 = 0
+    while i < len(a) and j < len(b):
+        c1, c2 = a[i], b[j]
+        t1, t2 = c1 in _TIE, c2 in _TIE
+        if t1:
+            if not tie_set and not case_seen:
+                p1, w1 = i, _TIE.index(c1) + 1
+            i += 1
+        if t2:
+            if not tie_set and not case_seen:
+                p2, w2 = j, _TIE.index(c2) + 1
+            j += 1
+        if t1 or t2:
+            if not tie_set and not case_seen:
+                if w1 == w2:
+                    p1 = p2 = -1
+                    w1 = w2 = 0
+                else:
+                    tie_set = True
+            continue
+        r = _ORDER.get(c1, len(_ORDER) + ord(c1)) - _ORDER.get(c2, len(_ORDER) + ord(c2))
+        if r:
+            return r
+        i += 1
+        j += 1
+        if not case_seen and c1 != c2:
+            diff, case_seen = (1 if c1.isupper() else -1), True
+    if diff == 0:
+        if p1 < 0 <= p2:
+            diff = -1
+        elif p2 < 0 <= p1:
+            diff = 1
+        else:
+            diff = p1 - p2 or w1 - w2
+    if i == len(a):
+        return -1 if j < len(b) else diff
+    return 1
+
+
+_NAME_KEY = cmp_to_key(_mono_compare)
 
 
 def _game_version(game: Path, read: dict) -> tuple | None:

@@ -6,7 +6,8 @@ Re-check with `7dtd-kit decompile type <Type> --member <name>` on another versio
 
 - A mod is a folder with `ModInfo.xml` in V2 form (`<xml><Name value=.../><DisplayName .../><Version .../></xml>`);
   the legacy `<ModInfo>` form is refused. Mods load from `<user data>/Mods`, then `<game>/Mods`, each in folder
-  name order.
+  name order. That order is Mono's invariant-culture compare, not plain text order. Case and hyphens only break
+  ties, so `0_TFP_Harmony` loads before `0-SCore`, and `A_B` before `A-B`.
 - The game reads `ModInfo.xml` as UTF-8 unless it starts with a byte order mark, and ignores the declared
   `encoding`. It must be XML 1.0. A Version is 2 to 4 whole numbers, each at most 2147483647; anything else
   only logs a warning and counts as no version.
