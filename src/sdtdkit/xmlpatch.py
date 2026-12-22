@@ -399,8 +399,7 @@ def included_files(config_dir: Path) -> set[Path]:
 
 def active_branch(tree, el, when: Callable[[str, object], bool | None]):
     """The <if>/<else> child the game takes (XmlPatchConditionEvaluator.FindActiveConditionalBranchElement), or None.
-    An <if> whose cond `when` can't decide offline (None) counts as taken, as the kit read it before conditionals
-    were evaluated."""
+    An <if> whose cond `when` can't decide (None) counts as taken."""
     for kid in _children(el):
         tag = kid.tag.lower()
         if tag == "if":
@@ -458,15 +457,24 @@ class Conditions:
     mod_loaded and mod_version read `mods` (ModInfo Name -> Version tuple or None), game_version() calls `game`
     (the installed build as (release, major, minor, build), or None when unknown), version() and xpath() work as in
     game, as do NCalc's if(), in() and ternaries. A bare name is a parameter, so null (`xpath('...') != null`). The
-    RUNTIME functions depend on a running game or server, so an expression that needs one gives None ("can't tell"),
+    RUNTIME functions depend on a running game or server, so an expression that needs one can't be told,
     as do NCalc's maths built-ins, valid syntax the kit doesn't read ([params], bitwise operators) and comparisons between mismatched types. Strings compare case-sensitively (the game's IgnoreCase
     option covers function names only). Errors the game itself throws on (bad syntax, an unknown function, wrong
     argument count, a non-boolean result) raise PatchThrow. Versions compare like System.Version: missing parts are -1."""
 
-    def __init__(self, mods: dict[str, tuple | None], game: Callable[[], tuple | None]):
-        self.mods, self.game = mods, game
+    def __init__(self, mods: dict[str, tuple | None], game: Callable[[], tuple | None], unknown: bool = True):
+        self.mods, self.game, self.unknown = mods, game, unknown
+        self.unsure = False
 
-    def __call__(self, expr: str, tree) -> bool | None:
+    def __call__(self, expr: str, tree) -> bool:
+        """Whether the condition holds, or `unknown` when it can't be told offline (`unsure` is then set)."""
+        v = self._holds(expr, tree)
+        if v is None:
+            self.unsure = True
+            return self.unknown
+        return v
+
+    def _holds(self, expr: str, tree) -> bool | None:
         try:
             ast = _Parser(expr).parse()
         except _Unsupported:

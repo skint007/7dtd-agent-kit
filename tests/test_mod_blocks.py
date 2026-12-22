@@ -199,6 +199,19 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
         blocks.write_text(composite.format(skip))
         errors = [e for e in check_mod(cfg, folder)["errors"] if e.startswith("blocks.xml:")]
         assert not errors if thrown is None else '<block name="testMaster">' in errors[0] and thrown in errors[0]
+    # a conditional the kit can't tell offline: a stop only one way is a warning, one both ways an error (#128)
+    good, bad = (composite.format(p).removeprefix("<configs>").removesuffix("</configs>")
+                 for p in ("", ' param1="CompositeFeatures"'))
+    drop = """<remove xpath="/blocks/block[@name='testMaster']/property[@name='Extends']"/>"""
+    typo = '<append xpath="/blocks"><block name="testTypo"><property name="Extends" value="noSuchBlock"/></block></append>'
+    when = """<conditional><if cond="gamepref('GameDifficulty') == 0">{}</if><else>{}</else></conditional>"""
+    for patch, level in ((good + when.format(drop, ""), "warnings"), (when.format("", bad), "warnings"),
+                         (when.format(bad, "") + typo, "errors"), (when.format(bad, bad), "errors")):
+        blocks.write_text(f"<configs>{patch}</configs>")
+        found = check_mod(cfg, folder)
+        stops = {k: [m for m in found[k] if m.startswith("blocks.xml:")] for k in ("errors", "warnings")}
+        assert [k for k, v in stops.items() if v] == [level], patch
+        assert ("testTypo" in stops[level][-1]) == (typo in patch)
 
 
 def test_concurrent_calls_keep_their_own_mods(mod, tmp_path):

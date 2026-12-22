@@ -10,15 +10,27 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
-## 0.15.8 (2026-12-22)
+## 0.15.8 (2026-12-23)
 
 - Fixed: a parapet behind a rooftop unit no longer reads as roof (#130). A unit in a parapet's corner, or one wide
   enough to break up the deck, hid the deck from the parapet beside it, and those cells counted as roof. The scan now
-  lets the deck run on under a unit up to six cells long either way. The unit's own top still counts as roof over a room.
-- Still left: some of the parapet near a unit more than six cells long, one no higher than the parapet, or a
-  hollow one, still reads as roof.
+  lets the deck run on under a unit up to six cells long either way. The unit's own top still counts as roof over a
+  room.
+- Still left: some of the parapet near a unit more than six cells long, one no higher than the parapet, or a hollow
+  one, still reads as roof. Two layouts read worse than before (#136): a roof strip up to three cells deep in front of
+  a rooftop wall with windows can turn to wall, and caps on a parapet's corners above a lower roof can turn to roof.
 - Vanilla barely moves. Roofs lose 282 cells (0.08%) in 76 POIs, nearly all copings, rails and trim on flat roofs,
   and outside walls gain them.
+
+## 0.15.7 (2026-12-22)
+
+- Fixed: `xml-check` no longer mixes up errors and warnings when a `<conditional>` decides whether the game can read
+  `blocks.xml` (#128). Some conditions can't be told offline, such as `gamepref('GameDifficulty') == 0`. The check now
+  reads the file with all of those applied and again with none. A stop both ways is an error, and a stop one way only
+  is a warning that says which. Before, a conditional that edits a block or sits in an included file gave an error for
+  a mod that loads, and a conditional stop hid a later one that always happens. A block that fails in an `<else>`
+  wasn't reported at all. A condition the kit can tell, such as `mod_loaded()`, now gives an error instead of a
+  warning when its branch fails.
 
 ## 0.15.6 (2026-12-22)
 
