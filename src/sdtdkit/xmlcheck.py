@@ -109,7 +109,9 @@ def _blocks_stops(cfg: Config, mod_dirs: list[Path]) -> tuple[list[str], list[st
 
     def stop(unknown: bool):
         folder = gamedata.mod_config(cfg, game, [str(m) for m in mod_dirs], unknown)
-        return poi_gamedata.GameData(folder=str(folder)).blocks_stop(), json.loads((folder / "manifest.json").read_text())["unsure"]
+        # another kit version sharing the cache may have just written a manifest without `unsure`: read both ways then
+        unsure = json.loads((folder / "manifest.json").read_text()).get("unsure", True)
+        return poi_gamedata.GameData(folder=str(folder)).blocks_stop(), unsure
     applied, unsure = stop(True)
     left_out = stop(False)[0] if unsure else applied
     found = [(s, how) for s, how in ((applied, "applied"), (left_out, "left out")) if s]

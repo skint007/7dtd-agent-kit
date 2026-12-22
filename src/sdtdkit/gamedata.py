@@ -78,7 +78,8 @@ def mod_config(cfg: Config, game: Path, mods: list[str], unknown: bool = True) -
     tell (`unsure`) and the hash of CONFIG_CODE; the folder
     is rebuilt when one of those files changes, appears or disappears, or when the kit's code does."""
     mods = sorted(mods, key=lambda m: load_order(cfg, game, Path(m)))
-    out = cfg.cache_dir / "config" / hashlib.sha1("\0".join([str(game), *mods, *([] if unknown else ["-"])]).encode()).hexdigest()[:16]
+    key = "\0".join([str(game), *mods]) + ("" if unknown else "\0\0left out")
+    out = cfg.cache_dir / "config" / hashlib.sha1(key.encode()).hexdigest()[:16]
     manifest = out / "manifest.json"
     from .poi.analyze import _code_key
     code = _code_key(CONFIG_CODE)
