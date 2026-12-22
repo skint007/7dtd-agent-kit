@@ -10,6 +10,16 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.7 (2026-12-22)
+
+- Fixed: `xml-check` no longer mixes up errors and warnings when a `<conditional>` decides whether the game can read
+  `blocks.xml` (#128). Some conditions can't be told offline, such as `gamepref('GameDifficulty') == 0`. The check now
+  reads the file with all of those applied and again with none. A stop both ways is an error, and a stop one way only
+  is a warning that says which. Before, a conditional that edits a block or sits in an included file gave an error for
+  a mod that loads, and a conditional stop hid a later one that always happens. A block that fails in an `<else>`
+  wasn't reported at all. A condition the kit can tell, such as `mod_loaded()`, now gives an error instead of a
+  warning when its branch fails.
+
 ## 0.15.6 (2026-12-22)
 
 - Fixed: `mod load-check` no longer fails for every mod when Epic refuses the server's login (#133). Its throwaway
