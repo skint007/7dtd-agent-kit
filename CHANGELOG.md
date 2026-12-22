@@ -10,6 +10,14 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.2 (2026-12-22)
+
+- Fixed: `xml-check` and `mod load-check` now order mods by folder name the way the game does (#120). The game
+  sorts names with Mono's culture compare, where hyphens and apostrophes only break ties. The kit sorted plain
+  lowercase text, so it put `0-SCore` before `0_TFP_Harmony` while the game loads them the other way round. When
+  one mod patched something the other adds, the check could report an error the game never hits, or miss one it
+  does. The kit now copies the game's compare for ASCII names, checked against the game's own runtime.
+
 ## 0.15.1 (2026-12-22)
 
 - Fixed: rafters reaching out over a free-standing wall no longer pull the wall into the building (#101). Take an
