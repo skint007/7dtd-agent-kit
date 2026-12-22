@@ -10,6 +10,17 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.4 (2026-12-22)
+
+- Fixed: more parapets over a closed room read as outside wall instead of roof (#123). A coping on the parapet, or
+  ground outside that comes a block or more up the walls, used to leave most of it as roof.
+- Fixed: a shed roof's wedge courses beside a flat deck over a room stay roof. Some used to read as wall.
+- Still left: a rooftop unit in a parapet's corner, or a wide one near it, still leaves some of the parapet as roof
+  (#130). So does a sloping coping. A closed low gable two or three cells long beside a flat roof still loses roof
+  cells to wall, because at that length it has the shape of a parapet.
+- Vanilla moves a little. Roofs lose 1,224 cells (0.34%) in 153 POIs, nearly all copings, rails and trim on flat
+  roofs, and outside walls gain them. Shares in `poi palette all` move by 0.5 points or less.
+
 ## 0.15.3 (2026-12-22)
 
 - `xml-check` now catches a composite block with no features (#124). A block whose `Class` is `CompositeTileEntity`
