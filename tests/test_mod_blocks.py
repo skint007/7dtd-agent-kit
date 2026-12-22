@@ -190,6 +190,15 @@ def test_mod_config_patches_apply_as_in_game(mod, tmp_path):
                       .replace("</insertBefore>", "</append>"))
     [error] = [e for e in check_mod(cfg, folder)["errors"] if e.startswith("blocks.xml:")]
     assert '<block name="woodShapes">' in error and "Could not find Extends block testWideBase" in error
+    # and at a composite block with no features (#124). They're inherited unless the Extends leaves them out
+    (folder / "Config" / "shapes.xml").unlink()
+    composite = ('<configs><append xpath="/blocks"><block name="testMaster"><property name="Extends" '
+                 'value="cntFridgeStainlessSteel"{}/><property name="Class" value="CompositeTileEntity"/></block></append></configs>')
+    for skip, thrown in (("", None), (' param1="CompositeFeatures"', "has no CompositeFeatures property"),
+                         (' param1="CompositeFeatures.TEFeatureStorage"', "No CompositeFeatures specified!")):
+        blocks.write_text(composite.format(skip))
+        errors = [e for e in check_mod(cfg, folder)["errors"] if e.startswith("blocks.xml:")]
+        assert not errors if thrown is None else '<block name="testMaster">' in errors[0] and thrown in errors[0]
 
 
 def test_concurrent_calls_keep_their_own_mods(mod, tmp_path):
