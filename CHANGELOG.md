@@ -16,7 +16,8 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   sorts names with Mono's culture compare, where hyphens and apostrophes only break ties. The kit sorted plain
   lowercase text, so it put `0-SCore` before `0_TFP_Harmony` while the game loads them the other way round. When
   one mod patched something the other adds, the check could report an error the game never hits, or miss one it
-  does. The kit now copies the game's compare for ASCII names, checked against the game's own runtime.
+  does. The kit now copies the game's compare for names in printable ASCII, checked against the game's own
+  runtime. Other characters still sort in a fixed order, but only roughly the game's.
 
 ## 0.15.1 (2026-12-22)
 

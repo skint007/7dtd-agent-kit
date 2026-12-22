@@ -156,14 +156,16 @@ def load_order(cfg: Config, game: Path, mod: Path) -> tuple:
     return rank, _NAME_KEY(mod.name)
 
 
-# How the game's Mono orders printable ASCII, ignoring case, hyphens and apostrophes. Other characters sort after.
+# How the game's Mono orders printable ASCII, ignoring case, hyphens and apostrophes. Any other character sorts
+# after them by code point, with no case folding, which keeps the order consistent but only roughly the game's.
 _ORDER = {c: i for i, c in enumerate(" !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>0123456789abcdefghijklmnopqrstuvwxyz")}
+_ORDER.update({c.upper(): i for c, i in _ORDER.items() if c.isalpha()})
 _TIE = "'-"
 
 
 def _mono_compare(a: str, b: str) -> int:
     """Compares folder names as the game's Array.Sort does: Mono's invariant-culture compare (SimpleCollator.
-    CompareInternal), cut down to what ASCII needs. Letters compare without case, then the first case difference
+    CompareInternal), cut down to what printable ASCII needs. Letters compare without case, then the first case difference
     decides with lowercase first. Hyphens and apostrophes only break ties, and only the first place they differ
     counts. A name that runs out first comes first, whatever else differed. Checked against the game's runtime."""
     i = j = 0
@@ -189,8 +191,7 @@ def _mono_compare(a: str, b: str) -> int:
                 else:
                     tie_set = True
             continue
-        l1, l2 = c1.lower(), c2.lower()
-        r = _ORDER.get(l1, len(_ORDER) + ord(l1)) - _ORDER.get(l2, len(_ORDER) + ord(l2))
+        r = _ORDER.get(c1, len(_ORDER) + ord(c1)) - _ORDER.get(c2, len(_ORDER) + ord(c2))
         if r:
             return r
         i += 1
