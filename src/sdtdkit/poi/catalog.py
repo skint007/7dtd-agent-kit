@@ -725,17 +725,27 @@ class Scan:
             return np.broadcast_to(cols[:, None, :], s.shape)
         # the building: columns with a room in them and two cells round that for wall thickness and trim, or with
         # a roof over open air (an open shed, a carport, a canopy) and the cell round that its posts and walls
-        # stand in, and the columns whose structure joins the roof over the sheltered air (a wall two thick under
-        # the shed's roof, not a wall out on the lot)
+        # stand in, and the structure that joins the roof over the sheltered air (a wall two thick under the
+        # shed's roof, not a wall out on the lot)
         rooms = round_it(in_air.any(axis=1), 2)
         sheltered = out_air & z["roofed"]
         over = _shift(np.logical_or.accumulate(sheltered, axis=1), dy=-1)      # sheltered air somewhere under it
         # structure over the sheltered air joins what touches it face to face four cells on (a two-thick wall's
-        # corner, an eave stepping down, a facade rising past the roof), never across a gap
+        # corner, an eave stepping down, a facade rising past the roof), never across a gap. Past that, solid
+        # structure in the joined columns joins when solid structure in those columns ties it to them, however far
+        # (that wall down to its foot, cladding on it, the wall under a window). Something in those columns with
+        # only air or paving plates (decals) between it and them stays out (a wall on the lot under rafters,
+        # #101). Screens and decals in those columns are in the building as before.
         joined = s & over
         for _ in range(4):
             joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
-        footprint = rooms | round_it(sheltered.any(axis=1), 1) | round_it(joined.any(axis=1), 0)
+        cols = round_it(joined.any(axis=1), 0)
+        while True:
+            grow = cols & s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1)) & ~joined
+            if not grow.any():
+                break
+            joined |= grow
+        footprint = rooms | round_it(sheltered.any(axis=1), 1) | joined | (cols & self.struct & ~s)
         # a slab with the sky above and sheltered air right under its solid run (soil on it included) is a roof too
         # when it covers any of the view up (not a sign) and doesn't stand on a roof (a parapet). Near the
         # rooms only air two deep counts (a porch): under a one-cell eave it has the open sky beside it, or air under

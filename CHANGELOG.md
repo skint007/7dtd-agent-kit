@@ -10,6 +10,24 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.1 (2026-12-22)
+
+- Fixed: rafters reaching out over a free-standing wall no longer pull the wall into the building (#101). Take an
+  open pavilion with rafters running two cells past its roof over a concrete lot wall, with four cells of air
+  between them. The wall read as outside wall and gave the pavilion 7.7% bare concrete. Now it is lot, as it is
+  with no rafters. Structure that joins a shed's roof used to bring its whole column into the building. Now a
+  cell in those columns joins only when solid structure in those columns connects it to the roof, face to face.
+  Paving plates on the lot don't count, so they don't pull the wall in either. A two-thick shed wall, the wall
+  under its windows, a knee wall against its posts, a facade rising past the roof and an eave stepping down read
+  as before.
+- Still left: a lot wall joined to a shed's posts by full-block paving still counts as building wall. Rafters that
+  cover the air under them, such as full blocks, count as an eave, and a wall under an eave is still a building
+  wall. A barred-window corridor still opens when the partition behind it stops below the top row of bars (#100).
+- Vanilla barely moves. Outside walls lose 194 cells (0.02%), mostly kerbs, slabs and fences under eaves and
+  trim, and lot gains 249 (0.07%). 64 POIs change. Plain-cube shares in `poi palette` move by 0.1 points or less,
+  and only industrial's bare concrete median moves, 12.0 to 12.1. Graded POIs stay at 852, and one `poi design`
+  line moves by 0.1 points.
+
 ## 0.15.0 (2026-12-21)
 
 - New `poi design` checks from a player walking a scripted fort. Each was run over all 1,105 vanilla POIs and tuned
