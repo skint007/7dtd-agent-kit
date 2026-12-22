@@ -345,6 +345,10 @@ def wait_ready(cfg: Config, name: str, timeout: float = 900, proc: subprocess.Po
         alive = proc.poll() is None if proc else bool(inst.process())
         if not alive:
             summary = _startup_summary(inst)
+            if any("Failed initializing cross platform user" in p["message"] for p in summary["problems"]):
+                summary["hint"] = ("The Epic Online Services login failed, so the server quit before loading a world. "
+                                   "This isn't about the mods. Make an instance without it: `7dtd-kit server create "
+                                   "<name> --no-eos`.")
             return {"ready": False, "exited": True, "seconds": round(time.monotonic() - t0, 1), **summary}
         time.sleep(1)
     return {"ready": False, "timed_out": True, "seconds": timeout, **_startup_summary(inst),

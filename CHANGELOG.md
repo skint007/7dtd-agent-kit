@@ -10,6 +10,13 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.6 (2026-12-22)
+
+- Fixed: `mod load-check` no longer fails for every mod when Epic refuses the server's login (#133). Its throwaway
+  server now starts without Epic Online Services, which loading a mod doesn't need. A server you keep, with
+  `--instance` or `--keep-running`, still logs in. If that login fails, `mod load-check` and `server start` now say
+  so in `hint` instead of leaving it in the log.
+
 ## 0.15.5 (2026-12-22)
 
 - Fixed: full-block paving between an open shed's posts and a lot wall no longer pulls the wall into the building

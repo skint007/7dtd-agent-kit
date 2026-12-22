@@ -223,7 +223,10 @@ def load_check(cfg: Config, mod_paths: list[Path], instance: str | None = None, 
     instance = instance or f"loadcheck-{os.getpid()}-{int(time.time()) % 100000}"
     inst = server.Instance(cfg, instance)
     if not inst.exists():
-        server.create(cfg, instance, world=world, bridge=False)
+        # Loading a mod needs nothing from Epic, whose login can fail and take the server down (#133). A server that
+        # outlives the check keeps the login: a player may join it.
+        server.create(cfg, instance, world=world, bridge=False,
+                      eos=False if throwaway and not keep_running else None)
     elif inst.process():
         raise ModError(f"Instance {instance!r} is running; stop it first or omit the instance name.")
     for child in inst.mods_dir.iterdir() if inst.mods_dir.exists() else []:
@@ -266,6 +269,7 @@ def load_check(cfg: Config, mod_paths: list[Path], instance: str | None = None, 
         "offline_xml_check": offline,
         "server_ready": started.get("ready"),
         "startup_seconds": started.get("seconds"),
+        **({"hint": started["hint"]} if "hint" in started else {}),
         **report,
         "shared_mods_also_loaded": server.shared_mods(cfg),
         "log": str(log_copy) if not keep_running else str(inst.log_file),
