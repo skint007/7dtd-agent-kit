@@ -761,13 +761,22 @@ class Scan:
         # structure in the joined columns joins when solid structure in those columns ties it to them, however far
         # (that wall down to its foot, cladding on it, the wall under a window). Something in those columns with
         # only air or paving plates (decals) between it and them stays out (a wall on the lot under rafters,
-        # #101). Screens and decals in those columns are in the building as before.
+        # #101). So does a wall that only paving of full blocks ties to them: a course one high on the ground joins,
+        # and so does paving past it, but not a wall it runs up to (#125). A knee wall against the shed's posts
+        # touches them above the ground row too. Screens and decals in those columns are in the building as before.
+        low = s & ~_shift(s, dy=1)
+        paving = low & _shift(z["terrain"], dy=-1, fill=self._ground_level() == 0)
+
+        def touching(cells):
+            """What touches these cells face to face, less the walls beside paving."""
+            return (_beside(cells & ~paving) | (_beside(cells & paving) & low)
+                    | _shift(cells, dy=1) | _shift(cells, dy=-1))
         joined = s & over
         for _ in range(4):
-            joined |= s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1))
+            joined |= s & touching(joined)
         cols = round_it(joined.any(axis=1), 0)
         while True:
-            grow = cols & s & (_beside(joined) | _shift(joined, dy=1) | _shift(joined, dy=-1)) & ~joined
+            grow = cols & s & touching(joined) & ~joined
             if not grow.any():
                 break
             joined |= grow

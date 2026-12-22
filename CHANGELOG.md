@@ -10,6 +10,16 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.5 (2026-12-22)
+
+- Fixed: full-block paving between an open shed's posts and a lot wall no longer pulls the wall into the building
+  (#125). Take a pavilion with rafters reaching over a concrete lot wall, and a row of `concreteShapes:cube` paving
+  between them. The wall read as outside wall. Now it is lot, as it is with paving plates. A knee wall against the
+  posts and a wall that reaches the rafters still belong to the building.
+- Still left: a wall under rafters that roof the air, such as full blocks, still counts as building wall.
+- Vanilla barely moves. Outside walls lose 156 cells (0.02%), mostly pipes, planters and trim on the lot, and lot
+  gains 179 (0.05%), in 30 POIs.
+
 ## 0.15.4 (2026-12-22)
 
 - Fixed: more parapets over a closed room read as outside wall instead of roof (#123). A coping on the parapet, or
