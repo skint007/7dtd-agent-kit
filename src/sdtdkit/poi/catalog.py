@@ -765,8 +765,8 @@ class Scan:
         # and so does more of it, but not a wall it runs up to, nor the top of one holding the ground up (#125). A knee
         # wall against the shed's posts touches them above the ground row too. Screens and decals in those columns are
         # in the building as before.
-        paving = ((self.kind == FULL) & s & ~_shift(s, dy=1)       # the world's ground is under the bottom layer too
-                  & _shift(z["terrain"], dy=-1, fill=self._ground_level() is not None))
+        paving = ((self.kind == FULL) & s & ~_shift(self.struct, dy=1)       # nothing on it, a railing included
+                  & _shift(z["terrain"], dy=-1, fill=self._ground_level() == 0))
 
         def touching(cells):
             """What touches these cells face to face, less what paving runs up to."""
