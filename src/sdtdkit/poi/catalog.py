@@ -636,9 +636,9 @@ class Scan:
 
         With `rooms`, for a slab over indoor air, only a plain parapet stands: a band on a level deck six across whose
         far side drops into outdoor air past that deck, its top running on three cells or more, open to the sky or
-        under a coping one cell high (neither the coping nor the band's outer edge a sloping piece). The drop is
-        measured from the deck, however high the ground outside comes up the wall. The courses of a pitched or mansard
-        roof over rooms match each of the other tests, stepping down onto the next course or into the attic (#108).
+        under a coping one cell high. Neither its outer edge nor the coping is a sloping piece. The drop is measured
+        from the deck, however high the ground outside comes up the wall. The courses of a pitched or mansard roof
+        over rooms match each of the other tests, stepping down onto the next course or into the attic (#108).
 
         Last, _gaps() fills in the parapet a rooftop unit hides from the deck (#123).
 
@@ -704,7 +704,8 @@ class Scan:
                 corner, edge = edge, edge & (below < level)      # no deck lines up with a corner: any drop will do
                 # its top runs on three cells or more along the band, where a pitched roof's course seen along
                 # the ridge is one or two across (a short gable or a dormer beside a flat roof)
-                for run in (band(near, edge, dz, dx) & open_up, band(near, edge & ~pitched, dz, dx) & capped):
+                top = band(near, edge & ~pitched, dz, dx)
+                for run in (top & open_up, top & capped):
                     along = [_shift(run, dz=k * dx, dx=k * dz) for k in (-2, -1, 1, 2)]
                     out |= run & ((along[1] & along[2]) | (along[0] & along[1]) | (along[2] & along[3]))
             else:
@@ -728,7 +729,7 @@ class Scan:
         stood |= up(self._gaps(stood, level_top | capped, drops))
         return stood & open_up & _shift(s, dy=-1)
 
-    def _gaps(self, stood, top, drops, n=8):
+    def _gaps(self, stood, top, drops, n=10):
         """Cells of a parapet that a rooftop unit against it or near it hides from the deck, so _standing's tests miss
         them: a gap up to n cells long in what stands along one drop (within three cells of it), with more of the
         parapet at both ends, or at one end and the building's edge at the other (a unit in its corner). The gap is
