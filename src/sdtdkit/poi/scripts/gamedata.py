@@ -421,26 +421,33 @@ class GameData:
         """(Class, the feature classes in CompositeFeatures or None for no CompositeFeatures) of a _Def. Both are
         inherited like any property (DynamicProperties.CopyFrom): an Extends' param1 can leave out either, or one
         feature as "CompositeFeatures.TEFeatureStorage"."""
-        cls, features = self._composite(d.base) if d.base else (None, None)
-        if "Class" in d.skip:
-            cls = None
-        if "CompositeFeatures" in d.skip:
-            features = None
-        elif features:
-            features = frozenset(f for f in features if f"CompositeFeatures.{f}" not in d.skip)
-        for el in (d.element, d.shape):
-            for p in el.iterfind("property") if el is not None else ():
-                if p.get("class") == "CompositeFeatures":
-                    features = (features or frozenset()) | {f.get("class") for f in p.iterfind("property[@class]")}
-                elif p.get("name") == "Class" and "class" not in p.attrib:
-                    cls = p.get("value")
+        chain = [d]
+        while chain[-1].base:
+            chain.append(chain[-1].base)
+        cls = features = None
+        for d in reversed(chain):                   # from the first block down, as each was built
+            if "Class" in d.skip:
+                cls = None
+            if "CompositeFeatures" in d.skip:
+                features = None
+            elif features:
+                features = frozenset(f for f in features if f"CompositeFeatures.{f}" not in d.skip)
+            for el in (d.element, d.shape):
+                for p in el.iterfind("property") if el is not None else ():
+                    if p.get("class") == "CompositeFeatures":
+                        features = (features or frozenset()) | {f.get("class") for f in p.iterfind("property[@class]")}
+                    elif p.get("name") == "Class" and "class" not in p.attrib:
+                        cls = p.get("value")
         return cls, features
 
     def _composite_fault(self, d):
         """The Stop reason for a block of class CompositeTileEntity with no features, or None."""
         cls, features = self._composite(d)
-        # the game takes the name with or without its prefix, and with an assembly after a comma
-        if (cls or "").split(",")[0].strip() not in ("CompositeTileEntity", "BlockCompositeTileEntity") or features:
+        # the game takes the name with or without its prefix, and with an assembly after a comma (a mod's own class
+        # by that name comes from another one)
+        name, _, assembly = (cls or "").partition(",")
+        if (features or name.strip() not in ("CompositeTileEntity", "BlockCompositeTileEntity")
+                or assembly.split(",")[0].strip() not in ("", "Assembly-CSharp")):
             return None
         return "composite" if features is None else "features"
 
