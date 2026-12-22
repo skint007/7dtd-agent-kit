@@ -310,6 +310,20 @@ def test_roof_tells_a_cap_from_a_parapet(kit, tmp_path):
     parapet(b, 3)
     r = roles(b, "room")
     assert not r["roof"][:, 6].any() and r["roof"][5:15, 5, 5:15].all()
+    # so it does with a coping along its inner ring, or the ground a block up its walls, or a rooftop unit in its
+    # corner. The unit is roof itself (#123)
+    for case in ("coping", "ground", "corner"):
+        b = lot(20, 20)
+        if case == "ground":
+            b.fill(0, 1, 0, 19, 1, 19, "terrDirt")
+        b.fill(2, 1, 2, 17, 5, 17, "concreteShapes:cube")
+        b.fill(3, 1, 3, 16, 4, 16, "air")
+        parapet(b, 3, 2 if case == "coping" else None)
+        if case == "corner":
+            b.fill(5, 6, 5, 6, 7, 6, "concreteShapes:cube")
+        r = roles(b, f"room-{case}")
+        assert r["roof"][:, 6:8].sum() == (4 if case == "corner" else 0), case
+        assert r["roof"][7:15, 5, 7:15].all()
     # the ridge of a low pitched roof on posts stands on nothing: its slopes either side are no deck
     b = lot(20, 19)
     canopy(b, 17, 16)

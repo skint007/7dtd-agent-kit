@@ -622,9 +622,12 @@ class Scan:
         parapet doesn't cut the deck short (#109), while a roof sloping down past it is still no deck.
 
         With `rooms`, for a slab over indoor air, only a plain parapet stands: a band on a level deck six across whose
-        far side drops into outdoor air past the slab it stands on, its top running on three cells or more. The
-        courses of a pitched or mansard roof over rooms match each of the other tests, stepping down onto the next
-        course or into the attic (#108).
+        far side drops into outdoor air past that deck, its top running on three cells or more, open to the sky or
+        under a coping one cell high. The drop is measured from the deck, however high the ground outside comes up
+        the wall. The courses of a pitched or mansard roof over rooms match each of the other tests, stepping down
+        onto the next course or into the attic (#108).
+
+        Last, _gaps() fills in the parapet a rooftop unit hides from the deck (#123).
 
         Returns the top cells that stand: the sky above them and not right over air."""
         np = self.np
@@ -660,6 +663,7 @@ class Scan:
             """out and what stands on it, up to the top: the solid run above each of its cells."""
             return out | (s & (np.maximum.accumulate(np.where(out, y16, -1), axis=1) > gap))
         open_up = _shift(sky, dy=1, fill=True)
+        capped = s & _shift(s & open_up, dy=1)                            # under a coping one cell high
 
         def settle(out):
             """out with its corners filled and what stands on it. A corner, where no deck air or drop lines up across
@@ -669,18 +673,25 @@ class Scan:
                 n = sum(_shift(out, dz=dz, dx=dx).astype(np.int8) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
                 out |= rim & (n >= 2) & (open_up | _shift(out, dy=1))
             return up(out)
-        out, rim, edges = np.zeros_like(s), np.zeros_like(s), {}
+        out, rim = np.zeros_like(s), np.zeros_like(s)
+        edges, drops = {}, {}                          # by direction: the far side's drop, and any drop there at all
         for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):                      # the deck air on this side
             drop = s & _shift(~s, dz=-dz, dx=-dx, fill=True)
             below = _shift(last, dz=-dz, dx=-dx, fill=-1)
-            edge = drop & (below < ys - 1)
+            corner = edge = drop & (below < ys - 1)
             if rooms:
-                edge &= (below < foot) & _shift(self.zones()["out_air"], dz=-dz, dx=-dx, fill=True)
+                near = onto(dz, dx, 6, True)
+                level = np.where(near, _shift(deck, dz=dz, dx=dx, fill=-1), -1)       # the deck the band stands on
+                for _ in range(2):                                                     # carried across the band
+                    level = np.maximum(level, np.where(s, _shift(level, dz=dz, dx=dx, fill=-1), -1))
+                edge &= _shift(self.zones()["out_air"], dz=-dz, dx=-dx, fill=True)
+                corner, edge = edge, edge & (below < level)      # no deck lines up with a corner: any drop will do
                 # its top runs on three cells or more along the band, where a pitched roof's course seen along
                 # the ridge is one or two across (a short gable or a dormer beside a flat roof)
-                top = band(onto(dz, dx, 6, True), edge, dz, dx) & open_up
-                along = [_shift(top, dz=k * dx, dx=k * dz) for k in (-2, -1, 1, 2)]
-                out |= top & ((along[1] & along[2]) | (along[0] & along[1]) | (along[2] & along[3]))
+                top = band(near, edge, dz, dx)
+                for run in (top & open_up, top & capped):
+                    along = [_shift(run, dz=k * dx, dx=k * dz) for k in (-2, -1, 1, 2)]
+                    out |= run & ((along[1] & along[2]) | (along[0] & along[1]) | (along[2] & along[3]))
             else:
                 # a ledge open to the sky with a wall going on up beside it: by the drop, or by a step down (a curb
                 # by a ramp) when the wall rises two cells or more (the next course of a pitched roof rises one)
@@ -689,8 +700,8 @@ class Scan:
                 ledge = rise & (edge | (drop & (below < ys) & _shift(wall & _shift(s, dy=2), dz=dz, dx=dx)))
                 out |= (onto(dz, dx, 1) & edge) | ledge | band(onto(dz, dx, 6), edge, dz, dx)
                 out |= band(onto(dz, dx, 3, True), onto(-dz, -dx, 1), dz, dx)
-            rim |= band(s, edge, dz, dx) | onto(dz, dx, 1)
-            edges[dz, dx] = edge
+            rim |= band(s, corner, dz, dx) | onto(dz, dx, 1)
+            edges[dz, dx], drops[dz, dx] = edge, corner
         stood = settle(out)
         if not rooms:                         # a second look, with the deck running on under what stands on it
             bare = np.maximum.accumulate(np.where(ground & ~stood, ys, -1), axis=1)     # where it lands without that
@@ -699,7 +710,36 @@ class Scan:
             for (dz, dx), edge in edges.items():
                 out |= band(onto(dz, dx, 6, True), edge, dz, dx)
             stood = settle(out)
+        stood |= up(self._gaps(stood, s & (open_up | capped), drops))
         return stood & open_up & _shift(s, dy=-1)
+
+    def _gaps(self, stood, top, drops, n=6):
+        """Cells of a parapet that a rooftop unit against it or near it hides from the deck, so _standing's tests miss
+        them: a gap up to n cells long in what stands along one drop (within three cells of it), with more of the
+        parapet at both ends, or at one end and the building's edge at the other (a unit in its corner). The gap is
+        of one block, turned one way, as the cells next to it are: a pitched roof's courses beside a parapet aren't.
+
+        stood: the cells found standing. top: the solid cells open to the sky or under a coping. drops: per deck
+        direction (dz, dx), the cells with a drop on the far side."""
+        np = self.np
+        out = np.zeros_like(stood)
+        for (dz, dx), drop in drops.items():
+            line = drop & top
+            for _ in range(2):
+                line = line | (top & _shift(line, dz=-dz, dx=-dx))
+            seed, ends = stood & line, []
+            for k in (1, -1):                                 # from each end along the drop
+                step = dict(dz=k * dx, dx=k * dz)
+                last = line & ~_shift(self.struct, **step)      # the parapet stops here
+                same = line & (_shift(self.gid, **step) == self.gid) & (_shift(self.rot, **step) == self.rot)
+                here, at_end = seed, last
+                for _ in range(n):
+                    here = here | (same & _shift(here, **step))
+                    at_end = at_end | (same & _shift(at_end, **step))
+                ends.append((here, at_end))
+            (a, a_end), (b, b_end) = ends
+            out |= line & ((a & b) | (a & b_end) | (a_end & b))
+        return out
 
     def roles(self) -> dict:
         """Role name -> mask of the structural cells in that part of the building. Outdoor screens and decals (zones
