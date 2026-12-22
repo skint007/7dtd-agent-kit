@@ -765,19 +765,17 @@ class Scan:
         # and so does more of it, but not a wall it runs up to, nor the top of one holding the ground up (#125). A knee
         # wall against the shed's posts touches them above the ground row too. Screens and decals in those columns are
         # in the building as before.
-        paving = ((self.kind == FULL) & s & ~_shift(self.struct, dy=1)       # nothing on it, a railing included
-                  & _shift(z["terrain"], dy=-1, fill=self._ground_level() == 0))
-
-        def touching(cells):
-            """What touches these cells face to face, less what paving runs up to."""
-            return (_beside(cells & ~paving) | (_beside(cells & paving) & paving)
-                    | _shift(cells, dy=1) | _shift(cells, dy=-1))
-        joined = s & over
+        near = s & over
         for _ in range(4):
-            joined |= s & touching(joined)
-        cols = round_it(joined.any(axis=1), 0)
+            near |= s & (_beside(near) | _shift(near, dy=1) | _shift(near, dy=-1))
+        cols = round_it(near.any(axis=1), 0)
+        # with nothing standing on it (a railing), though paint may lie on it
+        paving = ((self.kind == FULL) & s & ~_shift(self.struct & ~z["decals"], dy=1)
+                  & _shift(z["terrain"], dy=-1, fill=self._ground_level() == 0))
+        joined = s & over
         while True:
-            grow = cols & s & touching(joined) & ~joined
+            grow = (_beside(joined & ~paving) | (_beside(joined & paving) & paving)
+                    | _shift(joined, dy=1) | _shift(joined, dy=-1)) & cols & s & ~joined
             if not grow.any():
                 break
             joined |= grow

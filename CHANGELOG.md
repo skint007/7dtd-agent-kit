@@ -18,11 +18,10 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   posts and a wall that reaches the rafters still belong to the building.
 - Still left: a wall under rafters that roof the air, such as full blocks, still counts as building wall. So does a
   lot wall joined by paving of half blocks, paving two or more blocks high, or paving sunk level with the ground in a
-  prefab with one ground layer. A knee wall
-  that meets the shed's posts only through a course one high on the ground now counts as lot, since it's the same
-  shape as a lot wall joined by paving.
-- Vanilla barely moves. Outside walls lose 106 cells (0.01%), mostly counters, planters and trim on the lot, and lot
-  gains 194 (0.05%), in 41 POIs.
+  prefab with one ground layer. A knee wall that meets the shed's posts only through a course one high on the ground
+  now counts as lot, since it's the same shape as a lot wall joined by paving.
+- Vanilla barely moves. Outside walls lose 95 cells (0.01%), mostly counters, planters and trim on the lot, and lot
+  gains 167 (0.05%), in 36 POIs.
 
 ## 0.15.4 (2026-12-22)
 
