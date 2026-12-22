@@ -10,6 +10,16 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.8 (2026-12-22)
+
+- Fixed: a parapet behind a rooftop unit no longer reads as roof (#130). A unit in a parapet's corner, or one wide
+  enough to break up the deck, hid the deck from the parapet beside it, and those cells counted as roof. The scan now
+  lets the deck run on under a unit up to six cells across. The unit's own top still counts as roof over a room.
+- Still left: some of the parapet near a unit more than six cells across, or one no higher than the parapet, still
+  reads as roof.
+- Vanilla barely moves. Roofs lose 382 cells (0.11%) in 101 POIs, nearly all copings, rails and trim on flat roofs,
+  and outside walls gain them.
+
 ## 0.15.6 (2026-12-22)
 
 - Fixed: `mod load-check` no longer fails for every mod when Epic refuses the server's login (#133). Its throwaway

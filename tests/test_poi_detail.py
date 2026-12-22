@@ -320,6 +320,19 @@ def test_roof_tells_a_cap_from_a_parapet(kit, tmp_path):
         parapet(b, 3, 2 if case == "coping" else None)
         r = roles(b, f"room-{case}")
         assert not r["roof"][:, 6:8].any() and r["roof"][5:15, 5, 5:15].all(), case
+    # or a rooftop unit in its corner, or one that breaks up the deck. The unit is roof itself, and so is a canopy in
+    # line with the parapet at its height (#130)
+    for lo, hi in ((5, 6), (7, 11)):
+        b = lot(20, 27)
+        b.fill(2, 1, 2, 17, 5, 17, "concreteShapes:cube")
+        b.fill(3, 1, 3, 16, 4, 16, "air")
+        parapet(b, 3)
+        b.fill(lo, 6, lo, hi, 7, hi, "concreteShapes:cube")
+        b.fill(2, 5, 18, 4, 6, 22, "brickShapes:cube")
+        for x in (2, 4):
+            b.fill(x, 1, 22, x, 4, 22, "concreteShapes:cube")
+        r = roles(b, f"room-unit{lo}")["roof"]
+        assert r[lo:hi + 1, 7, lo:hi + 1].all() and r[:18, 6:8].sum() == (hi - lo + 1) ** 2 and r[18:22, 6, 3].all()
     # a shed roof along one side of a flat deck steps up like a coping, but it's still roof
     b = lot(20, 20)
     b.fill(2, 1, 2, 17, 5, 17, "concreteShapes:cube")

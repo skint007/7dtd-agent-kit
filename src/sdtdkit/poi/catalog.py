@@ -651,12 +651,13 @@ class Scan:
         deck = np.where(sky & np.take_along_axis(cover, np.maximum(last, 0), axis=1) & (last >= 0), last, -1)
         far = deck                                    # the deck the tests count past its first cell
 
-        def onto(dz, dx, n, level=False):
-            """Solid cells with n cells of deck air on that side landing at or above their foot (all at one height)."""
-            first = _shift(deck, dz=dz, dx=dx, fill=-1)
+        def onto(dz, dx, n, level=False, past=None):
+            """Solid cells with n cells of deck air on that side landing at or above their foot (all at one height).
+            past: the deck to count on instead (past_units)."""
+            first = _shift(deck if past is None else past, dz=dz, dx=dx, fill=-1)
             out = s & (first >= foot)
             for k in range(2, n + 1):
-                then = _shift(far, dz=k * dz, dx=k * dx, fill=-1)
+                then = _shift(far if past is None else past, dz=k * dz, dx=k * dx, fill=-1)
                 out &= (then == first) if level else (then >= foot)
             return out
 
@@ -680,14 +681,24 @@ class Scan:
         level_top = s & open_up & ~pitched
         capped = s & _shift(level_top, dy=1)                              # under a coping one cell high
 
+        def past_units(dz, dx):
+            """The deck, running on from that side under what stands on it higher than this layer, up to six cells
+            across: a rooftop unit between a parapet and the rest of the deck (#130). A canopy or an upper roof in
+            line with the parapet has nothing standing behind it, so no deck runs on to it."""
+            out = deck
+            for _ in range(6):
+                out = np.where((out < 0) & s & ~open_up, _shift(out, dz=dz, dx=dx, fill=-1), out)
+            return out
+
         def settle(out):
             """out with its corners filled and what stands on it. A corner, where no deck air or drop lines up across
             it, is a cell with the band on two sides of it, not one (a roof's edge), open to the sky, under a coping
-            one cell high (over rooms) or under a cell of the band found on the layer above (a coping on its inner
-            ring, #109)."""
+            one cell high that runs on beside it (over rooms, so not a rooftop unit in the corner), or under a cell of
+            the band found on the layer above (a coping on its inner ring, #109)."""
             for _ in range(5):
                 n = sum(_shift(out, dz=dz, dx=dx).astype(np.int8) for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-                out |= rim & (n >= 2) & (open_up | (capped & rooms) | _shift(out, dy=1))
+                coped = capped & rooms & _beside(out & capped)
+                out |= rim & (n >= 2) & (open_up | coped | _shift(out, dy=1))
             return up(out)
         out, rim, edges = np.zeros_like(s), np.zeros_like(s), {}
         for dz, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):                      # the deck air on this side
@@ -695,8 +706,9 @@ class Scan:
             below = _shift(last, dz=-dz, dx=-dx, fill=-1)
             corner = edge = drop & (below < ys - 1)
             if rooms:
-                near = onto(dz, dx, 6, True)
-                level = np.where(near, _shift(deck, dz=dz, dx=dx, fill=-1), -1)       # the deck the band stands on
+                near, past = onto(dz, dx, 6, True), past_units(dz, dx)
+                hidden = onto(dz, dx, 6, True, past) & level_top                       # with a unit in the way
+                level = np.where(near | hidden, _shift(past, dz=dz, dx=dx, fill=-1), -1)    # the deck it stands on
                 for _ in range(2):                                                     # carried across the band
                     level = np.maximum(level, np.where(s, _shift(level, dz=dz, dx=dx, fill=-1), -1))
                 edge &= _shift(self.zones()["out_air"], dz=-dz, dx=-dx, fill=True)
@@ -704,7 +716,9 @@ class Scan:
                 # its top runs on three cells or more along the band, where a pitched roof's course seen along
                 # the ridge is one or two across (a short gable or a dormer beside a flat roof)
                 slope = pitched & _shift(pitched, dz=dz, dx=dx)                # two sloping rows from the drop: a roof
-                for run in (band(near, edge & ~slope, dz, dx) & open_up, band(near, edge & ~pitched, dz, dx) & capped):
+                for run in ((band(near, edge & ~slope, dz, dx) & open_up)
+                            | (band(hidden, edge & ~pitched, dz, dx) & level_top),
+                            band(near, edge & ~pitched, dz, dx) & capped):
                     along = [_shift(run, dz=k * dx, dx=k * dz) for k in (-2, -1, 1, 2)]
                     out |= run & ((along[1] & along[2]) | (along[0] & along[1]) | (along[2] & along[3]))
             else:
@@ -724,6 +738,7 @@ class Scan:
             far = np.maximum(deck, np.where(on_deck, bare, -1))
             for (dz, dx), edge in edges.items():
                 out |= band(onto(dz, dx, 6, True), edge, dz, dx)
+                out |= band(onto(dz, dx, 6, True, past_units(dz, dx)) & level_top, edge & ~pitched, dz, dx) & level_top
             stood = settle(out)
         return stood & open_up & _shift(s, dy=-1)
 
