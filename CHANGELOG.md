@@ -21,8 +21,8 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   prefab with one ground layer. A knee wall
   that meets the shed's posts only through a course one high on the ground now counts as lot, since it's the same
   shape as a lot wall joined by paving.
-- Vanilla barely moves. Outside walls lose 129 cells (0.01%), mostly counters, planters and trim on the lot, and lot
-  gains 212 (0.06%), in 41 POIs.
+- Vanilla barely moves. Outside walls lose 106 cells (0.01%), mostly counters, planters and trim on the lot, and lot
+  gains 194 (0.05%), in 41 POIs.
 
 ## 0.15.4 (2026-12-22)
 
