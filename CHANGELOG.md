@@ -15,9 +15,9 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Fixed: a parapet behind a rooftop unit no longer reads as roof (#130). A unit in a parapet's corner, or one wide
   enough to break up the deck, hid the deck from the parapet beside it, and those cells counted as roof. The scan now
   lets the deck run on under a unit up to six cells across. The unit's own top still counts as roof over a room.
-- Still left: some of the parapet near a unit more than six cells across, or one no higher than the parapet, still
-  reads as roof.
-- Vanilla barely moves. Roofs lose 382 cells (0.11%) in 101 POIs, nearly all copings, rails and trim on flat roofs,
+- Still left: some of the parapet near a unit more than six cells across, one no higher than the parapet, or a
+  hollow one, still reads as roof.
+- Vanilla barely moves. Roofs lose 315 cells (0.09%) in 82 POIs, nearly all copings, rails and trim on flat roofs,
   and outside walls gain them.
 
 ## 0.15.6 (2026-12-22)

@@ -333,6 +333,14 @@ def test_roof_tells_a_cap_from_a_parapet(kit, tmp_path):
             b.fill(x, 1, 22, x, 4, 22, "concreteShapes:cube")
         r = roles(b, f"room-unit{lo}")["roof"]
         assert r[lo:hi + 1, 7, lo:hi + 1].all() and r[:18, 6:8].sum() == (hi - lo + 1) ** 2 and r[18:22, 6, 3].all()
+    # a strip of roof in front of an upper storey is roof: the deck past the storey is no deck of its own (#130)
+    b = lot(20, 24)
+    b.fill(2, 1, 2, 17, 5, 21, "concreteShapes:cube")
+    b.fill(3, 1, 3, 16, 4, 20, "air")
+    b.fill(2, 6, 2, 17, 10, 8, "concreteShapes:cube")
+    b.fill(2, 7, 2, 17, 10, 4, "air")
+    b.fill(3, 7, 6, 16, 9, 7, "air")
+    assert roles(b, "strip")["roof"][3:5, 6, 3:17].all()
     # a shed roof along one side of a flat deck steps up like a coping, but it's still roof
     b = lot(20, 20)
     b.fill(2, 1, 2, 17, 5, 17, "concreteShapes:cube")
