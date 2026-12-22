@@ -12,15 +12,13 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 
 ## 0.15.4 (2026-12-22)
 
-- Fixed: more parapets on flat roofs read as outside wall instead of roof (#123). Over a closed room, a coping on the
-  parapet, or ground outside that comes a block or more up the walls, used to leave most of it as roof. So did a
-  rooftop unit in the parapet's corner or close to it, over a room or an open deck. The unit itself still counts as
-  roof over a room.
+- Fixed: more parapets over a closed room read as outside wall instead of roof (#123). A coping on the parapet, or
+  ground outside that comes a block or more up the walls, used to leave most of it as roof.
 - Fixed: a shed roof's wedge courses beside a flat deck over a room stay roof. Some used to read as wall.
-- Still left: a closed low gable two or three cells long beside a flat roof still loses roof cells to wall, because
-  at that length it has the shape of a parapet. A sloping coping on a parapet over a room still counts as roof. So
-  does some of the parapet near a rooftop unit that fills most of the deck.
-- Vanilla moves a little. Roofs lose 1,582 cells (0.43%) in 182 POIs, nearly all copings, rails and trim on flat
+- Still left: a rooftop unit in a parapet's corner, or a wide one near it, still leaves some of the parapet as roof
+  (#130). So does a sloping coping. A closed low gable two or three cells long beside a flat roof still loses roof
+  cells to wall, because at that length it has the shape of a parapet.
+- Vanilla moves a little. Roofs lose 1,224 cells (0.34%) in 153 POIs, nearly all copings, rails and trim on flat
   roofs, and outside walls gain them. Shares in `poi palette all` move by 0.5 points or less.
 
 ## 0.15.2 (2026-12-22)
