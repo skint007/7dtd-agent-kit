@@ -682,15 +682,21 @@ class Scan:
         capped = s & _shift(level_top, dy=1)                              # under a coping one cell high
         ends = np.minimum.accumulate(np.where(s, self.sy, ys)[:, ::-1], axis=1)[:, ::-1]        # where the run above ends
         unit = s & ~open_up & ((ends == self.sy) | np.take_along_axis(sky, np.minimum(ends, self.sy - 1), axis=1))
+        small = unit                                          # those no more than six cells long either way
+        for dz, dx in ((1, 0), (0, 1)):
+            start = long = np.logical_and.reduce([_shift(unit, dz=k * dz, dx=k * dx) for k in range(7)])
+            for k in range(1, 7):
+                long = long | _shift(start, dz=-k * dz, dx=-k * dx)
+            small = small & ~long
 
         def past_units(dz, dx):
             """The deck, running on from that side under what stands on it higher than this layer, up to six cells
-            across: a rooftop unit between a parapet and the rest of the deck (#130). A unit is solid up to the sky,
-            where an upper storey has a room in it. A canopy or an upper roof in line with the parapet has nothing
-            standing behind it, so no deck runs on to it."""
+            long either way: a rooftop unit between a parapet and the rest of the deck (#130). A unit is solid up to
+            the sky, where an upper storey has a room in it, and a wall across the roof is longer. A canopy or an
+            upper roof in line with the parapet has nothing standing behind it, so no deck runs on to it."""
             out = deck
             for _ in range(6):
-                out = np.where((out < 0) & unit, _shift(out, dz=dz, dx=dx, fill=-1), out)
+                out = np.where((out < 0) & small, _shift(out, dz=dz, dx=dx, fill=-1), out)
             return out
 
         def run3(a, dz, dx):
@@ -737,7 +743,7 @@ class Scan:
                 out |= (onto(dz, dx, 1) & edge) | ledge | band(onto(dz, dx, 6), edge, dz, dx)
                 out |= band(onto(dz, dx, 3, True), onto(-dz, -dx, 1), dz, dx)
             rim |= band(s, corner, dz, dx) | onto(dz, dx, 1)
-            outer |= corner
+            outer |= corner & (_shift(deck, dz=-dz, dx=-dx, fill=-1) < 0)       # off the deck, not down onto it
             edges[dz, dx] = edge
         stood = settle(out)
         if not rooms:                         # a second look, with the deck running on under what stands on it
