@@ -95,9 +95,10 @@ def _broken(index: _Index, patched: bool, files: set[str]) -> set[tuple[str, str
 def _blocks_stop_error(cfg: Config, mod_dirs: list[Path]) -> tuple[str, bool] | None:
     """Why the game stops reading blocks.xml with these mods loaded, and whether that's only a warning, or None when
     it reads it all. Each Extends must name a block registered by the time the game reads it, a family:shape variant
-    included, and each shape's Extends is read again for every family whose filter takes that shape (GameData.blocks_stop
-    does that walk). The kit takes a conditional branch it can't decide offline (gamepref() and the like), so a stop at
-    a block or shape that a mod adds inside a <conditional> is a warning."""
+    included, and each shape's Extends is read again for every family whose filter takes that shape. A block of class
+    CompositeTileEntity must have a feature, its own or inherited (GameData.blocks_stop does that walk). The kit takes
+    a conditional branch it can't decide offline (gamepref() and the like), so a stop at a block or shape that a mod
+    adds inside a <conditional> is a warning."""
     from .poi.analyze import MODS, _gamedata
     token = MODS.set(os.pathsep.join(str(m) for m in mod_dirs))
     try:
@@ -135,6 +136,16 @@ def _stop_message(stop) -> str:
                 f"its AutoShape, and a block whose name has no ':' can't have one, so Block.Init throws an "
                 f"IndexOutOfRangeException. {_lost('That block never loads', stop.later)} Add param1=\"AutoShape\" "
                 f"to its Extends, or give it <property name=\"AutoShape\" value=\"None\"/>.")
+    if stop.reason in ("composite", "features"):
+        block = stop.element.get("name", "") + (f":{stop.shape}" if stop.shape is not None else "")
+        thrown = (f"'Block {block} uses class BlockCompositeTileEntity but has no CompositeFeatures property'"
+                  if stop.reason == "composite" else f"'Block \"{block}\": No CompositeFeatures specified!'")
+        lost = _lost("That block never loads" if stop.shape is None
+                     else f"The family's variants from {stop.shape!r} on never load", stop.later)
+        return (f"blocks.xml: the game stops reading it at {at}. Its Class is CompositeTileEntity and it has no feature, "
+                f"its own or inherited, so the game throws {thrown}. {lost} Give it or a block it extends a <property "
+                f"class=\"CompositeFeatures\"> with at least one feature class in it, such as TEFeatureStorage. If it's "
+                f"only a master for other blocks, set Class on the ones that have features instead.")
     if stop.reason == "drops":
         what += f" copies drops from its last Extends, {name!r}{whose}"
         thrown = "a NullReferenceException in Block.CopyDroppedFrom"

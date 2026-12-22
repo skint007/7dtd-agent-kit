@@ -10,6 +10,13 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.15.3 (2026-12-22)
+
+- `xml-check` now catches a composite block with no features (#124). A block whose `Class` is `CompositeTileEntity`
+  and that has no `CompositeFeatures`, or an empty one, makes the game stop reading `blocks.xml` there. Every block
+  after it goes missing and the client hangs on the loading screen. Features a block inherits count, unless its
+  `Extends` leaves them out with `param1`. The check quotes the error the game throws.
+
 ## 0.15.2 (2026-12-22)
 
 - Fixed: `xml-check` and `mod load-check` now order mods by folder name the way the game does (#120). The game
