@@ -16,11 +16,12 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   (#125). Take a pavilion with rafters reaching over a concrete lot wall, and a row of `concreteShapes:cube` paving
   between them. The wall read as outside wall. Now it is lot, as it is with paving plates. A knee wall against the
   posts and a wall that reaches the rafters still belong to the building.
-- Still left: a wall under rafters that roof the air, such as full blocks, still counts as building wall. A knee wall
+- Still left: a wall under rafters that roof the air, such as full blocks, still counts as building wall. So does a
+  lot wall joined by paving of half blocks, or paving two or more blocks high. A knee wall
   that meets the shed's posts only through a course one high on the ground now counts as lot, since it's the same
   shape as a lot wall joined by paving.
-- Vanilla barely moves. Outside walls lose 137 cells (0.01%), mostly counters, planters and trim on the lot, and lot
-  gains 189 (0.05%), in 37 POIs.
+- Vanilla barely moves. Outside walls lose 129 cells (0.01%), mostly counters, planters and trim on the lot, and lot
+  gains 212 (0.06%), in 41 POIs.
 
 ## 0.15.4 (2026-12-22)
 

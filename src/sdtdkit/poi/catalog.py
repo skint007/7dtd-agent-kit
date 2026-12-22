@@ -765,10 +765,8 @@ class Scan:
         # and so does more of it, but not a wall it runs up to, nor the top of one holding the ground up (#125). A knee
         # wall against the shed's posts touches them above the ground row too. Screens and decals in those columns are
         # in the building as before.
-        a, up = self.names.arrays(), _up_axis()[self.rot]
-        roofing = a["roofing"][self.gid, up] & self.struct
-        # paving covers its cell seen from above; an upright panel or a post one high doesn't
-        paving = s & roofing & ~_shift(s, dy=1) & _shift(z["terrain"], dy=-1, fill=self._ground_level() == 0)
+        paving = ((self.kind == FULL) & s & ~_shift(s, dy=1)       # the world's ground is under the bottom layer too
+                  & _shift(z["terrain"], dy=-1, fill=self._ground_level() is not None))
 
         def touching(cells):
             """What touches these cells face to face, less what paving runs up to."""
@@ -794,6 +792,8 @@ class Scan:
         stands = self._standing(s, foot, sheltered | in_air, sky)
         parapet = self._standing(s, foot, sheltered | in_air, sky, rooms=True)      # a parapet over rooms is no roof
         roof &= ~parapet
+        a, up = self.names.arrays(), _up_axis()[self.rot]
+        roofing = a["roofing"][self.gid, up] & self.struct
         lid = np.minimum.accumulate(np.where(roofing, ys, self.sy)[:, ::-1], axis=1)[:, ::-1]
         lid = _shift(lid, dy=1, fill=self.sy)                  # the height of the first roofing above each cell
         opening = np.zeros_like(s)
