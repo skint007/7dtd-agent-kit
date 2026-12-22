@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from . import gamedata, mods, xmlpatch
 from .config import Config, NotConfigured
 
 # (file, xpath to the referencing attribute values, kind of name it must be). A block's or shape's Extends is checked
-# by _blocks_stop_error instead: what it may name depends on where blocks.xml reads it.
+# by _blocks_stops instead: what it may name depends on where blocks.xml reads it.
 REFERENCES = [
     ("recipes.xml", "//recipe/@name", "item_or_block"),
     ("recipes.xml", "//recipe/ingredient/@name", "item_or_block"),
@@ -92,38 +93,34 @@ def _broken(index: _Index, patched: bool, files: set[str]) -> set[tuple[str, str
     return out
 
 
-def _blocks_stop_error(cfg: Config, mod_dirs: list[Path]) -> tuple[str, bool] | None:
-    """Why the game stops reading blocks.xml with these mods loaded, and whether that's only a warning, or None when
-    it reads it all. Each Extends must name a block registered by the time the game reads it, a family:shape variant
-    included, and each shape's Extends is read again for every family whose filter takes that shape. A block of class
-    CompositeTileEntity must have a feature, its own or inherited (GameData.blocks_stop does that walk). The kit takes
-    a conditional branch it can't decide offline (gamepref() and the like), so a stop at a block or shape that a mod
-    adds inside a <conditional> is a warning."""
-    from .poi.analyze import MODS, _gamedata
-    token = MODS.set(os.pathsep.join(str(m) for m in mod_dirs))
-    try:
-        stop = _gamedata(cfg).blocks_stop()
-    finally:
-        MODS.reset(token)
-    if stop is None:
-        return None
-    soft = _in_conditional(mod_dirs, {(el.tag, el.get("name")) for el in (stop.element, stop.owner)})
-    message = _stop_message(stop)
-    return (f"{message} It comes from a conditional branch, which may not apply in game." if soft else message), soft
+def _blocks_stops(cfg: Config, mod_dirs: list[Path]) -> tuple[list[str], list[str]]:
+    """(errors, warnings) for where the game stops reading blocks.xml with these mods loaded, both empty when it reads
+    it all. Each Extends must name a block registered by the time the game reads it, a family:shape variant included,
+    and each shape's Extends is read again for every family whose filter takes that shape. A block of class
+    CompositeTileEntity must have a feature, its own or inherited (GameData.blocks_stop does that walk).
+
+    The kit can't tell some conditionals offline (gamepref() and the like), so it reads the file with all of those
+    applied and again with none. A stop both ways is an error, and a stop one way only is a warning."""
+    from .poi.analyze import _game
+    game = _game(cfg)
+    os.environ["SEVEN_DAYS_TO_DIE"] = str(game)             # the scripts' gamedata reads it, as in analyze._gamedata
+    from .poi.scripts import gamedata as poi_gamedata
+    poi_gamedata.GAME = str(game)
+
+    def stop(unknown: bool):
+        folder = gamedata.mod_config(cfg, game, [str(m) for m in mod_dirs], unknown)
+        return poi_gamedata.GameData(folder=str(folder)).blocks_stop(), json.loads((folder / "manifest.json").read_text())["unsure"]
+    applied, unsure = stop(True)
+    left_out = stop(False)[0] if unsure else applied
+    found = [(s, how) for s, how in ((applied, "applied"), (left_out, "left out")) if s]
+    if len(found) == 2 and _stop_key(applied) == _stop_key(left_out):
+        return [_stop_message(applied)], []
+    messages = [f"{_stop_message(s)} That's with every <conditional> the kit can't decide offline {how}." for s, how in found]
+    return (messages, []) if len(found) == 2 else ([], messages)
 
 
-def _in_conditional(mod_dirs: list[Path], elements: set[tuple[str, str | None]]) -> bool:
-    """Whether a mod's blocks.xml or shapes.xml adds one of these (tag, name) elements inside a <conditional>."""
-    for m in mod_dirs:
-        for rel in ("blocks.xml", "shapes.xml"):
-            f = m / "Config" / rel
-            try:
-                found = xmlpatch.parse_file(f).xpath("//conditional//block | //conditional//shape") if f.is_file() else []
-            except etree.XMLSyntaxError:
-                continue
-            if any((el.tag, el.get("name")) in elements for el in found):
-                return True
-    return False
+def _stop_key(stop) -> tuple:
+    return stop.element.get("name"), stop.shape, stop.reason, stop.missing
 
 
 def _stop_message(stop) -> str:
@@ -263,9 +260,9 @@ def check_mod(cfg: Config, mod_dir: Path, deps: list[Path] | None = None) -> dic
     index = _Index(cfg, all_mods)
     if any((m / "Config" / f).is_file() for m in all_mods for f in ("blocks.xml", "shapes.xml")):
         try:
-            if stop := _blocks_stop_error(cfg, all_mods):
-                message, soft = stop
-                (result["warnings"] if soft else result["errors"]).append(message)
+            errors, warnings = _blocks_stops(cfg, all_mods)
+            result["errors"] += errors
+            result["warnings"] += warnings
         except NotConfigured as e:          # it reads the game from an install with Data/Prefabs
             result["warnings"].append(f"Extends in blocks.xml and shapes.xml not checked: {e}")
     try:

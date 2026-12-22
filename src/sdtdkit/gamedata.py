@@ -68,15 +68,17 @@ POI_FILES = ("blocks.xml", "shapes.xml", "painting.xml")
 CONFIG_CODE = ("../gamedata.py", "../xmlpatch.py", "../mods.py", "../detect.py")
 
 
-def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
+def mod_config(cfg: Config, game: Path, mods: list[str], unknown: bool = True) -> Path:
     """A folder holding each of POI_FILES that `mods` patch, as the game builds it with them loaded: their patches
     and includes applied in the game's load order, `@modfolder:` resolved to the mod's Name, and conditionals
-    evaluated (mod_loaded and mod_version against `mods`, game_version against the installed build). A mod whose
+    evaluated (mod_loaded and mod_version against `mods`, game_version against the installed build). One that can't
+    be told offline (gamepref() and the like) applies, or doesn't with `unknown` False. A mod whose
     ModInfo.xml the game refuses (mods.read_mod_info) is left out, as the game skips it. Its
-    manifest.json lists the mods by ModInfo Name, every file the build read and the hash of CONFIG_CODE; the folder
+    manifest.json lists the mods by ModInfo Name, every file the build read, whether it met a conditional it couldn't
+    tell (`unsure`) and the hash of CONFIG_CODE; the folder
     is rebuilt when one of those files changes, appears or disappears, or when the kit's code does."""
     mods = sorted(mods, key=lambda m: load_order(cfg, game, Path(m)))
-    out = cfg.cache_dir / "config" / hashlib.sha1("\0".join([str(game), *mods]).encode()).hexdigest()[:16]
+    out = cfg.cache_dir / "config" / hashlib.sha1("\0".join([str(game), *mods, *([] if unknown else ["-"])]).encode()).hexdigest()[:16]
     manifest = out / "manifest.json"
     from .poi.analyze import _code_key
     code = _code_key(CONFIG_CODE)
@@ -97,7 +99,7 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
             continue
         names[m] = name
         versions[name] = version
-    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read) or _logged_version(cfg, game, read))
+    when = xmlpatch.Conditions(versions, lambda: _game_version(game, read) or _logged_version(cfg, game, read), unknown)
     _prune(out.parent)
     out.mkdir(parents=True, exist_ok=True)
     for rel in POI_FILES:
@@ -122,7 +124,8 @@ def mod_config(cfg: Config, game: Path, mods: list[str]) -> Path:
             continue
         xmlpatch.resolve_conditionals(tree, when)
         _write(out / rel, etree.tostring(tree, encoding="utf-8", xml_declaration=True))
-    _write(manifest, json.dumps({"mods": {n: m for m, n in names.items()}, "read": read, "code": code}).encode())
+    _write(manifest, json.dumps({"mods": {n: m for m, n in names.items()}, "read": read, "code": code,
+                                  "unsure": when.unsure}).encode())
     return out
 
 
