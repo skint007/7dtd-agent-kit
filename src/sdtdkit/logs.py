@@ -24,9 +24,10 @@ NOISE = [
     r"\[MultiBlockManager\]\[Alignment\] SetTerrainAlignmentDirty failed",
     r"^Failed to retrieve sign data for global id",
     r"^\[PROPS\] ActionTarget implicitly converted",
-    # Expected when an instance runs without Epic Online Services (-crossplatform=None, the Windows default):
+    # Expected when an instance runs without Epic Online Services (-crossplatform=None, as load-check does):
     r"^Command line argument 'crossplatform' is not a configfile property",
     r"requires EOS as the cross-platform provider",
+    r"^\[Platform\] Platform PSN Errored on init, removing from the list of server platforms",
     r"^\[Discord\] Full Discord integration only available when running with EOS",
     # EOS on a fresh instance: no title-storage cache yet, and a slow HTTP response. Every load-check prints them.
     r"^\[EOS\] \[LogEOSTitleStorage - Warning\] (?:CacheRegistry: could not open registry file|"
