@@ -18,8 +18,9 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   roof over a room.
 - Fixed: a shed roof's wedge courses beside a flat deck over a room stay roof. Some used to read as wall.
 - Still left: a closed low gable two or three cells long beside a flat roof still loses roof cells to wall, because
-  at that length it has the shape of a parapet. A sloping coping on a parapet over a room still counts as roof.
-- Vanilla moves a little. Roofs lose 1,542 cells (0.42%) in 237 POIs, nearly all copings, rails and trim on flat
+  at that length it has the shape of a parapet. A sloping coping on a parapet over a room still counts as roof. So
+  does some of the parapet near a rooftop unit that fills most of the deck.
+- Vanilla moves a little. Roofs lose 1,621 cells (0.45%) in 225 POIs, nearly all copings, rails and trim on flat
   roofs, and outside walls gain them. Shares in `poi palette all` move by 0.5 points or less.
 
 ## 0.15.2 (2026-12-22)

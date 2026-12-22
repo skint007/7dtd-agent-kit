@@ -334,6 +334,13 @@ def test_roof_tells_a_cap_from_a_parapet(kit, tmp_path):
     b.fill(2, 7, 4, 17, 7, 4, "woodShapes:wedge60Tip")
     r = roles(b, "shed-roof")["roof"]
     assert r[3, 6, 3:17].all() and r[4, 7, 3:17].all()
+    # an upper roof level with the parapet of a lower deck beside it is no part of that parapet
+    b = lot(20, 20)
+    b.fill(2, 1, 2, 17, 5, 17, "concreteShapes:cube")
+    b.fill(3, 1, 3, 16, 4, 16, "air")
+    parapet(b, 3)
+    b.fill(2, 6, 2, 8, 6, 17, "brickShapes:cube")
+    assert roles(b, "upper-roof")["roof"][3:17, 6, 3:9].all()
     # the ridge of a low pitched roof on posts stands on nothing: its slopes either side are no deck
     b = lot(20, 19)
     canopy(b, 17, 16)
