@@ -17,8 +17,9 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   prefab, or in `--out`. It takes about a minute to start, then a few seconds for each POI, and a folder does every POI
   in it. A mod's own blocks are drawn too. Your own game must be closed. It never changes the prefab, or the game's
   files.
-- It keeps signs, which the game's own `prefab convert` command loses. On 24 vanilla POIs the triangles match the
-  game's meshes, and so do the signs except in one whose shipped mesh is out of date.
+- It keeps signs, which the game's own `prefab convert` command loses. On 24 vanilla POIs the buildings match the
+  game's meshes, though two have some flat squares split along the other diagonal, and so do the signs, except in one
+  whose shipped mesh is out of date.
 - `poi lint` warns when a `.mesh` is older than its blocks, and says how to build one.
 - Fixed: `client play` could stop at the EULA window the game opens for a moment on every start, though the player had
   accepted it.
