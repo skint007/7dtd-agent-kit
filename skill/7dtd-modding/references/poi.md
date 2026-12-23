@@ -59,7 +59,8 @@ and a stale one shows the old building. Only the game can build it:
   again. Ask the player to close their own game first, and stop the agent client if it's running. Pass every POI of a
   mod in one call, and those of another mod in the next.
 - It works on a copy, so the prefab stays as it is. The mod the prefab lives in and those in `SDTDKIT_MODS` are loaded
-  for the run when they add or change blocks, as are those installed in the game's own `Mods` folder. The game's own
+  for the run when they add or change blocks, and their code runs, as in the player's game: look a stranger's mod over
+  first. So are the mods installed in the game's own `Mods` folder. The game's own
   prefabs need `--out`.
 - `signs` counts the signs it draws, `sign_blocks` those placed. Fewer is normal: a sign shows from far away only with
   "show on imposter" switched on in the sign's settings in the editor.

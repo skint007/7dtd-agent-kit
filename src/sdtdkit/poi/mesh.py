@@ -150,7 +150,7 @@ def _mods_of(bases: list[Path]) -> list[Path]:
     for base in bases:
         use_mod_of(base)
         mods = [Path(m).resolve() for m in active_mods().split(os.pathsep) if m and os.path.isdir(m)]
-        need.setdefault(tuple(m for m in dict.fromkeys(mods) if m in named or any(m.glob("*.dll"))
+        need.setdefault(tuple(m for m in dict.fromkeys(mods) if m in named
                               or any((m / "Config" / f).is_file() for f in DRAWS)), base.name)
     if len(need) > 1:
         raise PrefabError("These prefabs need different mods, which would show in each other's meshes: "
@@ -182,6 +182,7 @@ def make(cfg: Config, prefabs: list[str], out: str | None = None, timeout: float
             t0 = time.monotonic()
             agentclient.prefab_editor(cfg)
             ready = round(time.monotonic() - t0, 1)
+            _check_mods(cfg, wanted)
             _check_blocks(cfg, blocks)
             local = agentclient.data_dir(cfg) / "LocalPrefabs"
             local.mkdir(exist_ok=True)
@@ -224,6 +225,16 @@ def _add_mods(cfg: Config, wanted: list[Path], ours: list[Path]):
         made.rename(folder / mod.name)
 
 
+def _check_mods(cfg: Config, wanted: list[Path]):
+    """The game goes on without a mod it can't load, and would draw the prefab without that mod's changes."""
+    from .. import agentclient, bridge, mods
+    skipped = [m.name for m in wanted if not bridge.call(
+        cfg, "agent", "call", {"path": "ModManager.ModLoaded", "args": [mods.mod_info(m)["Name"]]}, timeout=60).get("result")]
+    if skipped:
+        raise agentclient.ClientError(f"The game did not load {', '.join(skipped)}, which these prefabs need. "
+                                      "`7dtd-kit mod load-check` on it shows why.")
+
+
 def _check_blocks(cfg: Config, blocks: dict[str, set[str]]):
     """The editor quietly swaps a block it doesn't know for a placeholder, which would end up in the mesh. A mod can take
     out a block of the game's, so this asks about them all."""
@@ -262,7 +273,8 @@ def _wait_for_signs(game, expected: int, timeout: float):
     start = changed = time.monotonic()
     count = 0
     while count < expected and time.monotonic() - changed < SIGNS_SETTLE and time.monotonic() - start < timeout:
-        now = len(game("call", path="PrefabHelpers.CollectImposterSignData").get("result") or [])
+        found = game("call", path="PrefabHelpers.CollectImposterSignData").get("result") or []
+        now = found["_count"] if isinstance(found, dict) else len(found)         # the bridge cuts long lists short
         if now != count:
             count, changed = now, time.monotonic()
         time.sleep(0.2)

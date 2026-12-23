@@ -304,14 +304,17 @@ def stop(cfg: Config, timeout: float = 40) -> dict:
     if p:
         how = "quit"
         try:
-            bridge.call(cfg, "agent", "quit", timeout=5)
-        except Exception:
-            how = "terminate"
-        try:
+            try:
+                bridge.call(cfg, "agent", "quit", timeout=5)
+            except Exception:
+                how = "terminate"
             p.wait(timeout)
         except psutil.TimeoutExpired:
             how += ", then terminated after timeout"
             _kill_tree(p)
+        except BaseException:           # the kit itself is being stopped: no time to wait, but don't leave the game behind
+            _kill_tree(p)
+            raise
     # Under Proton a wineserver for our prefix can outlive the game and block the next launch.
     prefix = str(home(cfg) / "prefix")
     for q in psutil.process_iter(["name"]):
@@ -360,7 +363,8 @@ def _main_menu(cfg: Config, timeout: float = 180) -> dict:
                               "agent ui_press '{\"window\": \"windowEula\", \"path\": \"btnAccept\"}'. "
                               "If the window is gone, `7dtd-kit client stop` and start again to see it.")
         return menu
-    return _wait(cfg, there, timeout, "the main menu")
+    return _wait(cfg, there, timeout, "the main menu (the game stops before it when Steam isn't signed in on this machine, "
+                                      "such as when the player signed in on another one: ask them, don't sign in for them)")
 
 
 # What GameUtils.StartSinglePrefabEditing sets before it starts the game: (GamePrefs getter, name, value).

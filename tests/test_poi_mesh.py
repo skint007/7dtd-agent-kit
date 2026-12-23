@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+import psutil
 import pytest
 
 from sdtdkit import agentclient, bridge, config, mods
@@ -82,7 +83,7 @@ class Game:
 
     def __init__(self, cfg, monkeypatch, running=False):
         self.cfg, self.running, self.log = cfg, running, []
-        self.signs = iter(())
+        self.signs, self.broken = iter(()), set()
         self.unknown, self.loads, self.writes, self.building = set(), True, _mesh(), False
         self.loaded, self.folder = None, None
         monkeypatch.setattr(agentclient, "running", lambda c: self.running)
@@ -117,9 +118,13 @@ class Game:
             return {"value": self.folder or (f"Z:{self.loaded.parent}" if self.loaded else None)}
         if path == "Block.GetBlockByName":
             return {"result": None if params["args"][0] in self.unknown else {"_type": "Block"}}
+        if path == "ModManager.ModLoaded":
+            return {"result": params["args"][0] not in self.broken}
         if path == "PrefabHelpers.CollectImposterSignData":
             self.log.append("signs")
             n = next(self.signs, 0)
+            if n > 50:                                           # Inspect.Dump
+                return {"result": {"_count": n, "first_50": ["ImposterCanvas"] * 50}}
             return {"result": ["ImposterCanvas"] * n if n else None}
         if path == "PrefabHelpers.convert":
             self.log.append("convert")
@@ -185,6 +190,10 @@ def test_signs_are_waited_for(cfg, tmp_path, monkeypatch):
     game.signs = iter([0, 4, *[4] * 1000])                                       # one is not for distant meshes
     assert mesh.make(cfg, [str(base)])["ok"]
     assert 10 < game.log.count("signs") < 200
+    game.log.clear()
+    monkeypatch.setattr(mesh, "_sign_blocks", lambda c, b: 90)
+    game.signs = iter([n for n in range(48, 91) for _ in range(9)])              # slow, but always another one
+    assert mesh.make(cfg, [str(base)])["ok"] and game.log.count("signs") == 42 * 9 + 1
 
 
 def test_failures_clean_up(cfg, tmp_path, monkeypatch):
@@ -291,6 +300,10 @@ def test_mod_blocks(cfg, tmp_path, monkeypatch):
         with pytest.raises(agentclient.ClientError, match=f"{name}.*mod load-check"):
             mesh.make(cfg, [str(base)])
     game.unknown = set()
+    game.broken = {"TestMod"}                                    # its DLL doesn't fit this game version, say
+    with pytest.raises(agentclient.ClientError, match="did not load test-mod"):
+        mesh.make(cfg, [str(base)])
+    game.broken = set()
 
     # a mod that only changes the game's own blocks alters the mesh too
     plain = _copy(cfg, tmp_path / "pois", to="plain_01")
@@ -426,3 +439,17 @@ cli.main(["poi", "mesh", "x"])
         time.sleep(0.02)
     p.terminate()
     assert p.wait(10) == 143 and log.read_text() == "cleaned up"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses sleep and SIGTERM")
+def test_stop_leaves_no_game_behind_when_interrupted(cfg, monkeypatch):
+    """The kit is told to stop while it waits for the game to quit."""
+    game = subprocess.Popen(["sleep", "60"])
+    agentclient._save_state(cfg, {"pid": game.pid})
+
+    def interrupted(*a, **k):
+        raise SystemExit(143)
+    monkeypatch.setattr(bridge, "call", interrupted)
+    with pytest.raises(SystemExit):
+        agentclient.stop(cfg)
+    assert not psutil.pid_exists(game.pid)
