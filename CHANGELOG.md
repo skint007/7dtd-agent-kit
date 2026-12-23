@@ -10,6 +10,14 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.16.1 (2026-12-23)
+
+- Fixed: `poi design` now recognises a mod's workstation that uses its own C# class (#139), such as
+  `Class="MyMod.AdvancedWorkbench, MyMod"` inheriting the game's `BlockWorkstation`. Before, one in a trader or any
+  other POI got no `trader-working-station` or `live-workstation` finding. The kit reads what the class inherits from
+  in the mod's DLL, also through another mod in use, and needs no .NET or decompiler for it.
+- Still left: a class that inherits through a generic parent (`Bench<T>`) isn't recognised.
+
 ## 0.16.0 (2026-12-23)
 
 - `poi design` checks that a trader's workstations can be looted, as in vanilla. All 5 vanilla traders have a busted
