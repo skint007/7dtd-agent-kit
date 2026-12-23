@@ -2445,24 +2445,34 @@ def _script_spawns(script: str) -> int:
 
 
 def _spawn_maxima(props: dict) -> list[int]:
-    """The most each sleeper volume spawns: its group maximum and what its SVS<index> script adds."""
-    maxima = [int(s) if s.strip().isdigit() else 0 for s in props.get("SleeperVolumeGroup", "").split(",")[2::3]]
+    """The most each sleeper volume spawns: its group maximum and what its SVS<index> script adds. An old prefab lists only
+    a group name for each volume, which the game gives 5 (PrefabSleeperVolumeList)."""
+    fields = [s.strip() for s in props.get("SleeperVolumeGroup", "").split(",")]
+    volumes = len([s for s in props.get("SleeperVolumeStart", "").split("#") if s.strip()])
+    maxima = [int(s) if s.isdigit() else 0 for s in fields[2::3]]
+    if len(fields) == volumes and not any(s.isdigit() for s in fields):
+        maxima = [5] * volumes
     return [n + _script_spawns(props.get(f"SVS{i}", "")) for i, n in enumerate(maxima)]
+
+
+def _woken_together(props: dict, n: int) -> list[set[int]]:
+    """For each of the first n sleeper volumes, those the game wakes with it: itself, and the ones that share its
+    SleeperVolumeGroupId. "trigger" volumes neither wake nor get woken by a link: only their channel spawns them
+    (SleeperVolume.IsTriggerAndNoRespawn)."""
+    ids = [x.strip() for x in props.get("SleeperVolumeGroupId", "").split(",")] + ["0"] * n
+    flags = [int(x, 16) & 7 for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()] + [0] * n
+    links = [i for i in range(n) if ids[i].isdigit() and int(ids[i]) and SLEEPER_TRIGGER[min(flags[i], 4)] != "trigger"]
+    return [{i, *(j for j in links if i in links and ids[j] == ids[i])} for i in range(n)]
 
 
 def _loot_fight(props: dict, loot: dict, index: int | None, maxima: list[int]) -> set[int]:
     """The volumes that wake when a player walks into the loot room: `index` (its own), others in the room, and those
-    linked to any of them by SleeperVolumeGroupId. "trigger" volumes neither wake nor get woken by a link: only their
-    channel spawns them (SleeperVolume.IsTriggerAndNoRespawn)."""
+    linked to any of them (_woken_together)."""
     if index is None:
         return set()
     starts, sizes = ([tuple(int(v) for v in s.split(",")) for s in props.get(k, "").split("#") if s.strip()]
                      for k in ("SleeperVolumeStart", "SleeperVolumeSize"))
-    ids = [x.strip() for x in props.get("SleeperVolumeGroupId", "").split(",")]
     n = min(len(starts), len(sizes), len(maxima))
-    ids += ["0"] * (n - len(ids))
-    flags = [int(x, 16) & 7 for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()] + [0] * n
-    links = {i for i in range(n) if ids[i].isdigit() and int(ids[i]) and SLEEPER_TRIGGER[min(flags[i], 4)] != "trigger"}
     cells = loot.get("_cells") or set()
     floor = {(x, z) for x, _, z in cells}
     here = {index}
@@ -2470,8 +2480,8 @@ def _loot_fight(props: dict, loot: dict, index: int | None, maxima: list[int]) -
         shared = {(x, z) for x, y, z in cells if all(starts[i][k] <= c < starts[i][k] + sizes[i][k] for k, c in enumerate((x, y, z)))}
         if shared and (2 * len(shared) >= len(floor) or 2 * len(shared) >= sizes[i][0] * sizes[i][2]):
             here.add(i)
-    woken = {ids[i] for i in here & links}
-    return here | {i for i in links if ids[i] in woken}
+    together = _woken_together(props, n)
+    return here.union(*(together[i] for i in here if i < n))
 
 
 def _pacing(tier, props, rooms, loot, volume, floor=None):

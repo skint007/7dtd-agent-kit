@@ -27,7 +27,7 @@ POSES = ("Idle", "Sit", "SideLeft", "Back")
 
 from sdtdkit import config as kit_config
 from sdtdkit.poi import analyze
-from sdtdkit.poi.design import (_gates, _Grid, _loot_fight, _loot_room, _loot_volume, _rooms_and_dressing, _spawn_maxima,
+from sdtdkit.poi.design import (_gates, _Grid, _loot_fight, _loot_room, _loot_volume, _rooms_and_dressing, _spawn_maxima, _woken_together,
                                 _trigger_records)
 
 cfg, base = kit_config.load(), Path(SRC)
@@ -60,17 +60,26 @@ def owns(i, c):
     return inside(i, c) and not any(priority[j] and j != i and inside(j, c) for j in range(count))
 
 
+together = _woken_together(props, count)            # volume -> those that wake with it, itself too
+own_kind = set()                                    # spots that spawn a group of their own, whatever the volume says
 spots = {}                                          # cell -> whether only an infested quest uses it
 for i, name in g.nim.items():
     p = g.gd.props(name)
     if p.get("Class") == "Sleeper":
-        spots.update({(int(x), int(y), int(z)): p.get("SpawnMode") == "Infested" for z, y, x in g.np.argwhere(g.type == i)})
+        cells = [(int(x), int(y), int(z)) for z, y, x in g.np.argwhere(g.type == i)]
+        spots.update(dict.fromkeys(cells, p.get("SpawnMode") == "Infested"))
+        own_kind.update(cells if p.get("SpawnGroup") else ())
 
 
 def room_for(i):
-    """The most volume i's spots hold: a spot each, and on an infested quest too."""
+    """The highest count volume i's spots hold on top of its script's waves: a spot each, and on an infested quest too."""
     mine = [infested for c, infested in spots.items() if owns(i, c)]
-    return min(mine.count(False), int(len(mine) / INFESTED[tier] + 1e-6))
+    return min(mine.count(False), int(len(mine) / INFESTED[tier] + 1e-6)) - waves[i]
+
+
+# Multi-blocks turned 45 degrees: the cells they take aren't known, so nothing new goes within their reach.
+diagonal = [(int(x), int(y), int(z), max(dim)) for z, y, x in g.np.argwhere((g.type != 0) & (g.rot >= 24))
+            for dim in [g.gd.multidim(g.name_id(int(g.type[z, y, x])))] if dim]
 
 
 def free_floor(i):
@@ -92,7 +101,8 @@ def free_floor(i):
 
     def lies(c):
         x, y, z = c
-        return (owns(i, c) and g.name(*c) in ("", "air") and g.traits(g.name(x, y - 1, z))["kind"] in ("solid", "terrain")
+        return (owns(i, c) and g.name(*c) in ("", "air")
+                and not any(max(abs(x - a), abs(y - h), abs(z - b)) <= reach for a, h, b, reach in diagonal) and g.traits(g.name(x, y - 1, z))["kind"] in ("solid", "terrain")
                 and not any(g.inb(x + a, y, z + b) and g.traits(g.name(x + a, y, z + b))["door"] for a, b in SIDES))
     seen = {c for c in spots if owns(i, c)}
     todo = list(seen)
@@ -110,10 +120,14 @@ def free_floor(i):
 
 
 def raise_to(i, want, free):
-    """Volume i's maximum to `want`, with the spots that takes. False, and nothing changed, when its floor is full."""
+    """Volume i's maximum to `want`, with the spots that takes. False, and nothing changed, when its floor is full or its
+    spots spawn a group of their own, such as vultures, which a new one wouldn't."""
     have = [infested for c, infested in spots.items() if owns(i, c)]
-    need = [False] * max(0, want - have.count(False))
-    need += [True] * max(0, math.ceil(want * INFESTED[tier] - 1e-6) - len(have) - len(need))
+    most = want + waves[i]
+    need = [False] * max(0, most - have.count(False))
+    need += [True] * max(0, math.ceil(most * INFESTED[tier] - 1e-6) - len(have) - len(need))
+    if need and any(owns(i, c) for c in own_kind):
+        return False
     new = [c for _, c in zip(need, free)]
     if len(new) < len(need):
         return False
@@ -149,19 +163,25 @@ total = max(total, had + fighting() - was)
 others = [i for i in range(count) if hi[i] > 0 and i not in fight]
 
 
-def most(i):
-    return min(ROOM_PEAK[tier] - waves[i], room_for(i))
+def space(i):
+    """How many more volume i can take before its fight, linked volumes and waves too, is as big as one outside the loot
+    room gets."""
+    return ROOM_PEAK[tier] - sum(hi[j] + waves[j] for j in together[i])
+
+
+def more(i):
+    return min(space(i), room_for(i) - hi[i])
 
 
 while sum(hi) + sum(waves) < total:
-    i = max(others, key=lambda i: (most(i) - hi[i], hi[i], -i), default=None)
-    if i is None or hi[i] >= most(i):
+    i = max(others, key=lambda i: (more(i), hi[i], -i), default=None)
+    if i is None or more(i) <= 0:
         break
     hi[i] += 1
 floors = {i: free_floor(i) for i in others}
 while sum(hi) + sum(waves) < total and floors:
     i = max(floors, key=lambda i: (hi[i], -i))
-    if hi[i] + waves[i] >= ROOM_PEAK[tier] or not raise_to(i, hi[i] + 1, floors[i]):
+    if space(i) <= 0 or not raise_to(i, hi[i] + 1, floors[i]):
         del floors[i]
 for i in range(len(hi)):
     lo[i] += hi[i] - before[i]
@@ -172,7 +192,7 @@ old, new = props["SleeperVolumeGroup"], ",".join(f"{k},{a},{b}" for k, a, b in z
 if e.xml.count(f'"{old}"') != 1:
     sys.exit("SleeperVolumeGroup isn't in the .xml as one plain value; nothing was changed.")
 e.xml = e.xml.replace(f'"{old}"', f'"{new}"')
-for line in e.check():
+for line in e.check(hanging_ok=lambda *_: True):    # free_floor looked at the floor, other blocks' halves too
     print("PROBLEM:", line)
 if e.problems:
     sys.exit(1)

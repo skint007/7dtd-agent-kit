@@ -36,9 +36,10 @@ FLOAT_GAP = 0.3       # a block standing on one whose top is this far under its 
 SLEEPER_TRIGGER = {"active": 0, "passive": 1, "attack": 2, "trigger": 3, "wander": 4}   # the low bits of a volume's flags
 
 
-# V3.5 clear POIs by tier, scripted (SVS) spawns counted: the median total, then the loot-room fight to aim for, vanilla's
-# mean. That fight is every volume in the loot room and those that wake with them (SleeperVolume.TouchGroup, which skips
+# V3.5 clear POIs by tier, scripted (SVS) spawns counted: the median total, then the loot-room fight to aim for, about
+# vanilla's mean. That fight is every volume in the loot room and those that wake with them (SleeperVolume.TouchGroup, which skips
 # "trigger" volumes): median 3, 3, 5, 7, 9, mean 2.8, 3.7, 5.5, 8.0, 12.5.
+# These are the counts in the .xml: from tier 3 the game spawns nine tenths of them, of vanilla's too (difficultyTierScale).
 SLEEPER_TARGETS = {1: (8, 3), 2: (15, 4), 3: (23, 6), 4: (43, 8), 5: (176, 12)}
 FEWEST_SLEEPERS = {1: 6, 2: 13, 3: 19, 4: 32, 5: 131}                            # the total nine in ten have at least
 LOOT_LEAST = {1: 3, 2: 3, 3: 4, 4: 5, 5: 7}         # a loot room with fewer spots than this is too small for its tier

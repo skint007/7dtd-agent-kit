@@ -90,7 +90,8 @@ The planner returns maxima. A smaller minimum permits variation between runs.
 | 4 | 43 | 8 | 6 |
 | 5 | 176 | 12 | 11 |
 
-Totals are medians for V3.5 clear POIs, scripted waves counted. Vanilla's total hardly grows with the floor in tiers 1
+Totals are medians for V3.5 clear POIs, scripted waves counted. All are counts in the `.xml`; from tier 3 the game
+spawns nine tenths of them, of vanilla's too. Vanilla's total hardly grows with the floor in tiers 1
 to 4, so a much bigger building than vanilla's feels empty: keep it near vanilla's size, or pass
 `total=sleeper_total(tier, floor_cells)`, which goes up to vanilla's fullest POIs. The planner reserves about a quarter
 of areas as quiet and refuses budgets that exceed the remaining capacity.

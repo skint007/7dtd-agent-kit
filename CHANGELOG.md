@@ -24,6 +24,8 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   has fewer than nine in ten vanilla ones of its tier.
 - A script whose rooms can't hold a tier's usual total gets a plan for what they hold, down to what nine in ten vanilla
   POIs have (131 in tier 5). Below that `sleeper_plan` stops: add spawn sites, or pass `total=`.
+- Fixed: `poi edit` turned the blocks of a prefab in the older version 17 format (166 vanilla POIs) the wrong way. It now
+  refuses them: save the prefab once in the game's editor, which writes the current format.
 - Run `7dtd-kit install-skill <agent>` after updating: the flow reference covers it.
 
 ## 0.17.0 (2026-12-23)
