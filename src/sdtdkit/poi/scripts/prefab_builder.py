@@ -36,10 +36,11 @@ FLOAT_GAP = 0.3       # a block standing on one whose top is this far under its 
 SLEEPER_TRIGGER = {"active": 0, "passive": 1, "attack": 2, "trigger": 3, "wander": 4}   # the low bits of a volume's flags
 
 
-# V3.5 clear POIs by tier, scripted (SVS) spawns counted: the median total, then the loot-room fight to aim for. That fight
-# is every volume in the loot room and those linked to them (SleeperVolume.TouchGroup): median 3, 3, 5, 7, 15, mean 2.9,
-# 3.8, 5.7, 8.5, 16.8.
-SLEEPER_TARGETS = {1: (8, 3), 2: (15, 4), 3: (23, 6), 4: (43, 8), 5: (176, 15)}
+# V3.5 clear POIs by tier, scripted (SVS) spawns counted: the median total, then the loot-room fight to aim for, vanilla's
+# mean. That fight is every volume in the loot room and those that wake with them (SleeperVolume.TouchGroup, which skips
+# "trigger" volumes): median 3, 3, 5, 7, 9, mean 2.8, 3.7, 5.5, 8.0, 12.5.
+SLEEPER_TARGETS = {1: (8, 3), 2: (15, 4), 3: (23, 6), 4: (43, 8), 5: (176, 12)}
+FEWEST_SLEEPERS = {1: 6, 2: 13, 3: 19, 4: 32, 5: 131}                            # the total nine in ten have at least
 LOOT_LEAST = {1: 3, 2: 3, 3: 4, 4: 5, 5: 7}         # a loot room with fewer spots than this is too small for its tier
 
 
@@ -49,7 +50,7 @@ SLEEPER_FULL = {1: (427, 10), 2: (797, 18), 3: (1229, 27), 4: (2365, 52), 5: (73
 SLEEPER_SMALL = {5: ((1710, 136), 3443)}            # tier 5 alone has fewer in small ones: its smallest fifth, and the median floor
 
 
-# The most for a fight outside the loot room: about vanilla's second biggest (median 2, 3, 3, 5, 11).
+# The most for a fight outside the loot room: about vanilla's second biggest (median 2, 3, 3, 5, 10).
 ROOM_PEAK = {1: 2, 2: 3, 3: 4, 4: 6, 5: 11}
 
 
@@ -113,17 +114,17 @@ def sleeper_plan(tier, capacities, rng, *, loot_room=-1, total=None):
     """Plan maximum spawns for rooms in route order. Capacities are usable normal spawn sites,
     excluding infested extras. Zero means quiet: omit that volume and its markers. Pass a seeded
     random.Random. The loot room defaults to the last room and takes what it has spots for, up to the
-    tier's target (link a second volume to it for the rest: Builder.sleeper_volume link=). total: see
-    sleeper_total. No blocks or volumes are changed."""
+    tier's target (link a second volume to it for the rest: Builder.sleeper_volume link=). Rooms that
+    can't hold the tier's usual total get what they can, if nine in ten vanilla POIs have no more; total
+    (see sleeper_total) is met exactly, with a loot room to match. No blocks or volumes are changed."""
     if tier not in SLEEPER_TARGETS or not capacities or not -len(capacities) <= loot_room < len(capacities):
         raise ValueError("Use tier 1-5 and choose a loot room in the route")
-    budget, peak = SLEEPER_TARGETS[tier]
-    if total is not None:
-        budget = total
+    usual, peak = SLEEPER_TARGETS[tier]
+    budget, least = usual if total is None else total, LOOT_LEAST[tier]
+    if any(not isinstance(c, int) or c < 0 for c in capacities) or not isinstance(budget, int) or budget < least:
+        raise ValueError(f"Use nonnegative integer capacities and a total of at least {least}")
     loot_room %= len(capacities)
-    peak = max(LOOT_LEAST[tier], min(peak, capacities[loot_room])) if isinstance(capacities[loot_room], int) else peak
-    if any(not isinstance(c, int) or c < 0 for c in capacities) or not isinstance(budget, int) or budget < peak:
-        raise ValueError(f"Use nonnegative integer capacities and a total of at least {peak}")
+    peak = max(least, min(peak, capacities[loot_room], round(peak * budget / usual)))
     if capacities[loot_room] < peak:
         raise ValueError(f"Leave at least {peak} normal spawn sites in the tier {tier} loot room")
     counts = [0] * len(capacities)
@@ -134,6 +135,10 @@ def sleeper_plan(tier, capacities, rng, *, loot_room=-1, total=None):
     rng.shuffle(order)
     most = min(peak - 1, ROOM_PEAK[tier])
     order.sort(key=lambda i: min(capacities[i], most), reverse=True)
+    if total is None:
+        fits = sum(min(capacities[i], most) for i in order[:len(capacities) - 1 - len(capacities) // 4])
+        if peak + fits >= FEWEST_SLEEPERS[tier]:
+            left = min(left, fits)
     # With a long route, don't spend the entire budget on one sleeper per room.
     bursts = min(LARGE_GROUPS[tier] - 1, sum(capacities[i] >= 3 for i in order), left // 3)
     active = order[:min(left - 2 * bursts, len(capacities) - 1 - len(capacities) // 4)]

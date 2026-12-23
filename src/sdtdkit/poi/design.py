@@ -2422,23 +2422,38 @@ def _wake_check(tier, props, maxima):
     return (stats if wakes else {}), findings
 
 
+def _script_spawns(script: str) -> int:
+    """The most an SVS script spawns, run as MinScript does, loops included. '^' separates commands."""
+    lines = [w for w in (cmd.split() for cmd in script.split("^")) if w and not w[0].startswith("/")]
+    labels = {w[1]: k for k, w in enumerate(lines) if w[0] == "label" and len(w) > 1}
+    total, at, left = 0.0, 0, 0
+    for _ in range(10_000):                                # a loop without an end
+        if at >= len(lines):
+            break
+        w = lines[at]
+        try:
+            if w[0] == "spawn" and len(w) > 1:
+                total += float(w[3] if len(w) > 3 else w[2] if len(w) > 2 else 1)
+            elif w[0] == "loop" and len(w) == 3 and w[1] in labels:
+                left = (int(w[2]) if left <= 0 else left) - 1
+                if left > 0:
+                    at = labels[w[1]]
+        except ValueError:
+            pass
+        at += 1
+    return math.ceil(total)
+
+
 def _spawn_maxima(props: dict) -> list[int]:
-    """The most each sleeper volume spawns: its group maximum and what its SVS<index> script adds (MinScript)."""
+    """The most each sleeper volume spawns: its group maximum and what its SVS<index> script adds."""
     maxima = [int(s) if s.strip().isdigit() else 0 for s in props.get("SleeperVolumeGroup", "").split(",")[2::3]]
-    for i in range(len(maxima)):
-        for cmd in props.get(f"SVS{i}", "").split("^"):
-            words = cmd.split()
-            if words[:1] == ["spawn"] and len(words) > 1:
-                try:
-                    maxima[i] += math.ceil(float(words[-1])) if len(words) > 2 else 1
-                except ValueError:
-                    continue
-    return maxima
+    return [n + _script_spawns(props.get(f"SVS{i}", "")) for i, n in enumerate(maxima)]
 
 
 def _loot_fight(props: dict, loot: dict, index: int | None, maxima: list[int]) -> set[int]:
     """The volumes that wake when a player walks into the loot room: `index` (its own), others in the room, and those
-    linked to any of them by SleeperVolumeGroupId."""
+    linked to any of them by SleeperVolumeGroupId. "trigger" volumes neither wake nor get woken by a link: only their
+    channel spawns them (SleeperVolume.IsTriggerAndNoRespawn)."""
     if index is None:
         return set()
     starts, sizes = ([tuple(int(v) for v in s.split(",")) for s in props.get(k, "").split("#") if s.strip()]
@@ -2446,6 +2461,8 @@ def _loot_fight(props: dict, loot: dict, index: int | None, maxima: list[int]) -
     ids = [x.strip() for x in props.get("SleeperVolumeGroupId", "").split(",")]
     n = min(len(starts), len(sizes), len(maxima))
     ids += ["0"] * (n - len(ids))
+    flags = [int(x, 16) & 7 for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()] + [0] * n
+    links = {i for i in range(n) if ids[i].isdigit() and int(ids[i]) and SLEEPER_TRIGGER[min(flags[i], 4)] != "trigger"}
     cells = loot.get("_cells") or set()
     floor = {(x, z) for x, _, z in cells}
     here = {index}
@@ -2453,17 +2470,13 @@ def _loot_fight(props: dict, loot: dict, index: int | None, maxima: list[int]) -
         shared = {(x, z) for x, y, z in cells if all(starts[i][k] <= c < starts[i][k] + sizes[i][k] for k, c in enumerate((x, y, z)))}
         if shared and (2 * len(shared) >= len(floor) or 2 * len(shared) >= sizes[i][0] * sizes[i][2]):
             here.add(i)
-    linked = {ids[i] for i in here if i < n and ids[i].isdigit() and int(ids[i])}
-    return here | {i for i in range(n) if ids[i] in linked}
-
-
-# The total (volume maxima and scripts) nine in ten V3.5 clear POIs of the tier have at least.
-FEWEST_SLEEPERS = {1: 6, 2: 13, 3: 19, 4: 32, 5: 131}
+    woken = {ids[i] for i in here & links}
+    return here | {i for i in links if ids[i] in woken}
 
 
 def _pacing(tier, props, rooms, loot, volume, floor=None):
     """Volume limits describe possible encounters. Markers are alternate sites, not extra zombies."""
-    from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS, sleeper_total
+    from prefab_builder import FEWEST_SLEEPERS, LARGE_GROUPS, SLEEPER_TARGETS, sleeper_total
     maxima = _spawn_maxima(props)
     active = [n for n in maxima if n > 0]
     wake_stats, wake_findings = _wake_check(tier, props, maxima)

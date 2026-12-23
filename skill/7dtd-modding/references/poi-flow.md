@@ -88,15 +88,15 @@ The planner returns maxima. A smaller minimum permits variation between runs.
 | 2 | 15 | 4 | 3 |
 | 3 | 23 | 6 | 4 |
 | 4 | 43 | 8 | 6 |
-| 5 | 176 | 15 | 11 |
+| 5 | 176 | 12 | 11 |
 
 Totals are medians for V3.5 clear POIs, scripted waves counted. Vanilla's total hardly grows with the floor in tiers 1
 to 4, so a much bigger building than vanilla's feels empty: keep it near vanilla's size, or pass
 `total=sleeper_total(tier, floor_cells)`, which goes up to vanilla's fullest POIs. The planner reserves about a quarter
 of areas as quiet and refuses budgets that exceed the remaining capacity.
 
-**The loot-room fight is everything that wakes together**: every volume in the room and those linked to them. Two
-in five vanilla tier 3 to 5 loot rooms are linked to a volume outside. Link a small loot room to a closet, balcony or back
+**The loot-room fight is everything that wakes together**: every volume in the room and those linked to them. A third
+of vanilla tier 3 to 5 loot rooms are linked to a volume outside. Link a small loot room to a closet, balcony or back
 room reached from it with `b.sleeper_volume(..., link=1)` on both, never to the room before it, or the stash wakes
 early. From tier 4 most vanilla loot rooms use a tougher group: `GroupZomBadass`, or one that fits the place
 (`GroupZomSoldier`, `ZomUtilityWorker`, `GroupSpecialInfected`).

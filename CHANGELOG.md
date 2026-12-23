@@ -14,7 +14,7 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 
 - Scripted POIs get as many zombies as vanilla's. The loot-room fight was counted as its biggest single sleeper volume,
   and zombies that vanilla spawns from scripts weren't counted at all. `sleeper_plan` now aims for a loot-room fight of
-  3, 4, 6, 8 and 15 for tiers 1 to 5 (was 3, 3, 4, 5, 7) and a tier 5 total of 176 (was 110).
+  3, 4, 6, 8 and 12 for tiers 1 to 5 (was 3, 3, 4, 5, 7) and a tier 5 total of 176 (was 110).
 - New: `7dtd-kit poi edit rebalance-sleepers <src> <out>` does the same for a finished POI. It raises the loot-room fight
   and the total within the spawn spots, adds spots on free floor, gives generic tier 4 and 5 loot rooms vanilla's tough
   mix, and changes nothing else.
@@ -22,7 +22,8 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   `sleeper_total(tier, floor)` gives the total for a building's size.
 - `poi design` counts linked volumes and scripted waves in the loot-room fight, and warns with `few-sleepers` when a POI
   has fewer than nine in ten vanilla ones of its tier.
-- A script whose rooms can't hold the new tier 5 total now stops in `sleeper_plan`: add spawn sites, or pass `total=`.
+- A script whose rooms can't hold a tier's usual total gets a plan for what they hold, down to what nine in ten vanilla
+  POIs have (131 in tier 5). Below that `sleeper_plan` stops: add spawn sites, or pass `total=`.
 - Run `7dtd-kit install-skill <agent>` after updating: the flow reference covers it.
 
 ## 0.17.0 (2026-12-23)
