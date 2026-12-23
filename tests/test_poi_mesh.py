@@ -26,7 +26,8 @@ def _mesh(version=7, triangles=1, signs=0, name=b"0,0"):
         out += struct.pack("<3f", *p) if version >= 6 else struct.pack("<3h", *(100 * c for c in p))
     out += struct.pack("<I", 3) + bytes(3 * (4 + 2 * (version > 2) + (version > 3) + (version > 4)))
     out += struct.pack("<I", 3 * triangles) + struct.pack("<3H", 0, 1, 2) * triangles
-    return out + (struct.pack("<H", signs) + b"sign" * signs if version >= 7 else b"")
+    sign = struct.pack("<H10f?", 2, *range(10), False) + b"\x04mine" + bytes(16) + b"\0\0\x01"
+    return out + (struct.pack("<H", signs) + sign * signs if version >= 7 else b"")
 
 
 @pytest.mark.parametrize("version", range(1, 8))
@@ -43,8 +44,13 @@ def test_read_refuses_what_is_not_whole(tmp_path):
         f.write_bytes(data)
         with pytest.raises(PrefabError, match="not a whole"):
             mesh.read(f)
-    f.write_bytes(_mesh(signs=2))
+    good = _mesh(signs=2)
+    f.write_bytes(good)
     assert mesh.read(f).signs == 2
+    for n in range(len(_mesh()), len(good)):                     # the disk filled up while it wrote the signs
+        f.write_bytes(good[:n])
+        with pytest.raises(PrefabError, match="not a whole"):
+            mesh.read(f)
 
 
 @pytest.fixture()
@@ -73,7 +79,7 @@ class Game:
         self.cfg, self.running, self.log = cfg, running, []
         self.signs = iter(())
         self.unknown, self.loads, self.writes, self.building = set(), True, _mesh(), False
-        self.loaded = None
+        self.loaded, self.folder = None, None
         monkeypatch.setattr(agentclient, "running", lambda c: self.running)
         monkeypatch.setattr(agentclient, "prefab_editor", self.start)
         monkeypatch.setattr(agentclient, "stop", self.stop)
@@ -99,10 +105,14 @@ class Game:
             found = list((agentclient.data_dir(cfg) / "LocalPrefabs").rglob(f"{name}.tts"))
             assert len(found) == 1
             self.loaded = found[0] if self.loads else None
+            self.stage = found[0].parent
             self.staged = sorted(f.name for f in found[0].parent.iterdir())
             return []
-        if path == "PrefabEditModeManager.Instance.LoadedPrefab.Name":
-            return {"value": self.loaded.stem if self.loaded else None}
+        if path == "PrefabEditModeManager.Instance.LoadedPrefab.Folder":
+            return {"value": self.folder or (f"Z:{self.loaded.parent}" if self.loaded else None)}
+        if path == "PrefabEditModeManager.Instance.NewVoxelPrefab":
+            self.log.append("new")
+            return {"result": True}
         if path == "Block.GetBlockByName":
             return {"result": None if params["args"][0] in self.unknown else {"_type": "Block"}}
         if path == "PrefabHelpers.CollectImposterSignData":
@@ -155,7 +165,7 @@ def test_make_a_folder_and_a_running_client(cfg, tmp_path, monkeypatch):
     res = mesh.make(cfg, [str(tmp_path / "pois")], out=str(tmp_path / "out"))
     assert [m["prefab"] for m in res["meshes"]] == ["a_01", "b_01"] and "client stop" in res["client"]
     assert sorted(f.name for f in (tmp_path / "out").iterdir()) == ["a_01.mesh", "b_01.mesh"]
-    assert "stop" not in game.log                                                # someone else started it
+    assert "stop" not in game.log and game.log[-1] == "new"      # someone else started it; the copy isn't left loaded
 
 
 def test_signs_are_waited_for(cfg, tmp_path, monkeypatch):
@@ -185,15 +195,62 @@ def test_failures_clean_up(cfg, tmp_path, monkeypatch):
     assert not res["ok"] and "could not load" in res["meshes"][0]["error"]
     game.loads, game.writes = True, _mesh(triangles=0)
     assert "empty" in mesh.make(cfg, [str(base)])["meshes"][0]["error"]
+    game.folder = "Z:/work/LocalPrefabs/someone"                                 # the game searches links the kit doesn't
+    assert "another prefab by this name" in mesh.make(cfg, [str(base)])["meshes"][0]["error"]
+    assert game.log[-2:] == ["load mine_01", "stop"]                             # so it never wrote there
+    game.folder = None
     game.writes = _mesh()[:-3]
     with pytest.raises(PrefabError, match="not a whole"):
         mesh.make(cfg, [str(base)])
     game.writes = None
     with pytest.raises(PrefabError, match="did not finish"):
         mesh.make(cfg, [str(base)], timeout=0.05)
-    assert not game.running and not game.building and game.log.count("stop") == 4
+    assert not game.running and not game.building and game.log.count("stop") == 5
     assert target.read_bytes() == b"old"                                         # only a good mesh replaces it
     assert not list((agentclient.data_dir(cfg) / "LocalPrefabs").iterdir())
+
+
+def test_a_timeout_stops_a_client_that_was_open(cfg, tmp_path, monkeypatch):
+    """The game may still be building: it would write the mesh to whatever prefab someone opens next."""
+    game = Game(cfg, monkeypatch, running=True)
+    base = _copy(cfg, tmp_path / "pois", to="mine_01")
+    game.writes = None
+    with pytest.raises(PrefabError, match="was stopped"):
+        mesh.make(cfg, [str(base)], timeout=0.05)
+    assert game.log[-1] == "stop" and "new" not in game.log
+
+
+def test_other_files_are_left_alone(cfg, tmp_path, monkeypatch):
+    game = Game(cfg, monkeypatch)
+    base = _copy(cfg, tmp_path / "pois", to="mine_01")
+    local = agentclient.data_dir(cfg) / "LocalPrefabs"
+    keep = [local / mesh.STAGE / "work.tts", local / f"{mesh.STAGE}old/work.tts", base.with_name("mine_01.mesh.tmp"),
+            base.with_name("mine_01.mesh.7dtd-kit-new")]
+    for f in keep:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("mine")
+    out = local / "out"                                                          # an odd place, but theirs to choose
+    assert mesh.make(cfg, [str(base)], out=str(out))["ok"] and (out / "mine_01.mesh").read_bytes() == _mesh()
+    assert mesh.make(cfg, [str(base)])["ok"]
+    monkeypatch.setattr(agentclient, "prefab_editor", lambda c: (_ for _ in ()).throw(agentclient.ClientError("in a world")))
+    with pytest.raises(agentclient.ClientError, match="in a world"):
+        mesh.make(cfg, [str(base)])
+    assert all(f.read_text() == "mine" for f in keep) and not game.stage.exists()
+    assert base.with_name("mine_01.mesh").stat().st_mode == base.with_name("mine_01.tts").stat().st_mode
+
+
+def test_the_games_prefabs_behind_links(cfg, tmp_path, monkeypatch):
+    game = Game(cfg, monkeypatch)
+    real = tmp_path / "other-drive/Prefabs"
+    _copy(cfg, real / "POIs", to="shipped_01")
+    install = tmp_path / "install"
+    (install / "Data").mkdir(parents=True)
+    (install / "Data/Prefabs").symlink_to(real)
+    monkeypatch.setitem(cfg.paths, "server_dir", str(install))
+    for path in (install / "Data/Prefabs/POIs/shipped_01", real / "POIs/shipped_01"):
+        with pytest.raises(PrefabError, match="the game's own"):
+            mesh.make(cfg, [str(path)])
+    assert game.log == []
 
 
 def test_refusals(cfg, tmp_path, monkeypatch):
@@ -205,10 +262,6 @@ def test_refusals(cfg, tmp_path, monkeypatch):
     a, b = _copy(cfg, tmp_path / "a", to="same_01"), _copy(cfg, tmp_path / "b", to="Same_01")
     with pytest.raises(PrefabError, match="Two prefabs"):
         mesh.make(cfg, [str(a), str(b)])
-    left = _copy(cfg, agentclient.data_dir(cfg) / "LocalPrefabs", to="same_01")
-    with pytest.raises(PrefabError, match="already has a prefab"):
-        mesh.make(cfg, [str(a)])
-    assert left.with_name("same_01.tts").is_file()                               # someone's: not ours to take away
     monkeypatch.setattr(mods, "client_running", lambda: [{"pid": 1}])
     with pytest.raises(agentclient.ClientError, match="own game is running"):
         mesh.make(cfg, [str(b)], out=str(tmp_path / "out"))
@@ -237,14 +290,29 @@ def test_mod_blocks(cfg, tmp_path, monkeypatch):
     folder = agentclient.data_dir(cfg) / "Mods"
     assert mesh.make(cfg, [str(base)])["ok"]
     assert game.mods == ["test-mod"] and not list(folder.iterdir())
-    mods.deploy(cfg, mod, folder)                                                # there before: stays
-    assert mesh.make(cfg, [str(base)])["ok"] and [p.name for p in folder.iterdir()] == ["test-mod"]
-
     game.unknown = {"testMeshCube"}
     with pytest.raises(agentclient.ClientError, match="testMeshCube.*mod load-check"):
         mesh.make(cfg, [str(base)])
+
+    # a mod that only changes the game's own blocks alters the mesh too
+    plain = _copy(cfg, tmp_path / "pois", to="plain_01")
+    monkeypatch.setenv("SDTDKIT_MODS", str(mod))
+    assert mesh.make(cfg, [str(plain)])["ok"] and game.mods == ["test-mod"]
+    monkeypatch.setenv("SDTDKIT_MODS", "")
+    assert mesh.make(cfg, [str(plain)])["ok"] and game.mods == []
+
+    # a copy that is there already, by folder or by Name, may be another version: not replaced, not drawn with
+    for name in ("test-mod", "elsewhere"):
+        shutil.copytree(mod, folder / name, dirs_exist_ok=True)
+        (folder / name / "old.txt").write_text("1.0")
+        game.log.clear()
+        with pytest.raises(agentclient.ClientError, match="own copy of test-mod"):
+            mesh.make(cfg, [str(base)])
+        assert (folder / name / "old.txt").read_text() == "1.0" and "start" not in game.log
+        (folder / name).rename(tmp_path / f"was-{name}")
+
     game.running = True
-    with pytest.raises(agentclient.ClientError, match="already running without their mod"):
+    with pytest.raises(agentclient.ClientError, match="without the kit's copy"):
         mesh.make(cfg, [str(base)])
 
 
@@ -266,6 +334,7 @@ def test_lint_flags_a_stale_mesh(cfg, tmp_path):
 @pytest.mark.parametrize("states, accepted, outcome", [
     ([{"open_windows": ["windowEula"]}, {"open_windows": ["windowEula"]}, {"main_menu_ready": True}], True, "menu"),
     ([{"open_windows": ["windowEula"]}], False, "EULA"),
+    ([{"main_menu_ready": True}], False, "EULA"),                # they declined it
     ([{"in_world": True}], True, "menu"),
 ])
 def test_main_menu_waits_out_an_accepted_eula(monkeypatch, states, accepted, outcome):
@@ -280,6 +349,33 @@ def test_main_menu_waits_out_an_accepted_eula(monkeypatch, states, accepted, out
     else:
         with pytest.raises(agentclient.ClientError, match="EULA"):
             agentclient._main_menu(None)
+
+
+def test_prefab_editor_leaves_unsaved_work_alone(monkeypatch):
+    monkeypatch.setattr(agentclient, "running", lambda c: True)
+    monkeypatch.setattr(bridge, "call", lambda c, t, method, params=None, timeout=30:
+                        {"in_world": True} if method == "client_state" else {"result": True, "value": True})
+    with pytest.raises(agentclient.ClientError, match="unsaved changes"):
+        agentclient.prefab_editor(None)
+
+
+def test_prefab_editor_waits_for_a_client_that_is_starting(monkeypatch):
+    """launch() would stop one whose bridge doesn't answer yet."""
+    asked = []
+
+    def call(cfg, target, method, params=None, timeout=30):
+        if method == "client_state":
+            asked.append(1)
+            if len(asked) < 4:
+                raise bridge.BridgeError("still starting")
+            return {"in_world": True}
+        return {"result": False}
+    monkeypatch.setattr(agentclient, "running", lambda c: True)
+    monkeypatch.setattr(agentclient, "launch", lambda *a, **k: pytest.fail("restarted it"))
+    monkeypatch.setattr(agentclient.time, "sleep", lambda s: None)
+    monkeypatch.setattr(bridge, "call", call)
+    with pytest.raises(agentclient.ClientError, match="in a world"):
+        agentclient.prefab_editor(None)
 
 
 def test_prefab_editor_leaves_a_world_alone(monkeypatch):
