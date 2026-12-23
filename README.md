@@ -116,6 +116,7 @@ than the kit. It reads `CHANGELOG.md` from GitHub at most once a day and nothing
 7dtd-kit poi edit strip-sleepers bank_02 ./out/bank_02_base
 7dtd-kit poi edit blend-terrain ./out/my_poi ./out/repaired  # blend paving edges at ground level
 7dtd-kit poi render bank_02 bank.png --from 135 --pitch 35
+7dtd-kit poi mesh MyMod/Prefabs/POIs       # distant meshes (.mesh), built by the agent's hidden game client
 7dtd-kit poi design ./out/my_poi               # furniture, facing, stairs, traps, loot room, gated doors, paint, wear, plain-cube parts vs vanilla
 7dtd-kit poi palette residential               # what vanilla builds each part of a building from (materials, shapes, paints, props)
 7dtd-kit poi shape crown --render crown.png    # one of the ~2,500 shapes: geometry, vanilla neighbours, the rotation for each placement

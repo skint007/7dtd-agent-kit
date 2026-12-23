@@ -343,17 +343,49 @@ def _wait(cfg: Config, pred, timeout: float, what: str, interval: float = 2) -> 
     raise ClientError(f"Timed out after {timeout:.0f} s waiting for {what}. Last state: {json.dumps(last)[:600]}")
 
 
+def _main_menu(cfg: Config, timeout: float = 180) -> dict:
+    """Wait for the main menu, or a world the client is already in. The game opens its EULA window on every start and
+    shuts it again by itself when the player has accepted the latest version, so only one they haven't stops us."""
+    def there(s: dict) -> bool:
+        if s.get("main_menu_ready") or s.get("in_world"):
+            return True
+        if "windowEula" in (s.get("open_windows") or []) and not bridge.call(
+                cfg, "agent", "call", {"path": "GameManager.HasAcceptedLatestEula"}, timeout=10).get("result"):
+            raise ClientError("The game is showing its EULA in the agent client's fresh profile. Ask the user to accept it "
+                              "(they agreed to it for their own game), then: bridge call agent ui_set "
+                              "{window: windowEula, path: textScroll/scrollbar, value: 1} and ui_press {window: windowEula, path: btnAccept}.")
+        return False
+    return _wait(cfg, there, timeout, "the main menu")
+
+
+def prefab_editor(cfg: Config, timeout: float = 150) -> dict:
+    """Get the agent's client into the game's Prefab Editor, starting it if needed. One that is in a world is left alone."""
+    if not running(cfg) or not _bridge_ready(cfg):
+        launch(cfg)
+
+    def editing() -> bool:
+        return bool(bridge.call(cfg, "agent", "call", {"path": "PrefabEditModeManager.Instance.IsActive"}, timeout=10).get("result"))
+    st = _main_menu(cfg)
+    if st.get("in_world") and not editing():
+        raise ClientError("The agent client is in a world, which may be someone's test. Stop it (`7dtd-kit client stop`) "
+                          "when nobody needs it, and run this again.")
+    if not st.get("in_world"):
+        bridge.call(cfg, "agent", "console", {"command": "prefabeditor"})
+
+    def ready(s: dict) -> bool:
+        if not s.get("in_world") or "loadingScreen" in (s.get("open_windows") or []) or not editing():
+            return False
+        # The editor opens the last prefab a second after it starts, or a new one. Before that it could replace ours.
+        return bool(bridge.call(cfg, "agent", "inspect", {"path": "PrefabEditModeManager.Instance.VoxelPrefab"}, timeout=10).get("value"))
+    return _wait(cfg, ready, timeout, "the Prefab Editor", interval=1)
+
+
 def play(cfg: Config, world: str = "Navezgane", name: str = "AgentTest", fresh: bool = False,
          connect: str | None = None, hidden: bool = True, timeout: float = 300) -> dict:
     """Launch if needed, get into a world (local game or a server), spawn, and return once input works."""
     if not running(cfg) or not _bridge_ready(cfg):
         launch(cfg, hidden=hidden)
-    st = _wait(cfg, lambda s: s.get("main_menu_ready") or s.get("in_world") or "windowEula" in (s.get("open_windows") or []),
-               180, "the main menu")
-    if "windowEula" in (st.get("open_windows") or []):
-        raise ClientError("The game is showing its EULA in the agent client's fresh profile. Ask the user to accept it "
-                          "(they agreed to it for their own game), then: bridge call agent ui_set "
-                          "{window: windowEula, path: textScroll/scrollbar, value: 1} and ui_press {window: windowEula, path: btnAccept}.")
+    st = _main_menu(cfg)
     if st.get("in_world"):
         bridge.call(cfg, "agent", "game_exit")
         _wait(cfg, lambda s: s.get("main_menu_ready"), 90, "the main menu after leaving the world")

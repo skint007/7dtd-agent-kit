@@ -77,6 +77,7 @@ If `configured` is false or `problems` names a path:
   against the vanilla band of the tier. Its findings are part of done: fix each one, or quote it to the user and
   ask. Never waive one on the user's behalf or put it down to a preference they did not state; being under the
   tier's band for shapes, non-cube walls or wall decor is the boxy look players complain about.
+- A finished POI needs its distant mesh: `7dtd-kit poi mesh <prefab>`, last of all (`references/poi.md`).
 - Signs and custom objects: avoid pixel art unless the user asks for it. Use vanilla `signLetter_*` shapes
   for lettering. Build props and mascots from recognizable parts with depth. Check them at player height
   from the front and side. See "Signs, mascots and custom objects" in `references/poi-design.md`.

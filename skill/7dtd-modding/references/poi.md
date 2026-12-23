@@ -46,6 +46,24 @@ its in-world name, and `Config/rwgmixer.xml` for spawn counts. `poi lint <mod>` 
 including the footprint: a town POI (commercial, industrial, residential, downtown, countrytown, ...) must be
 exactly 25x25, 42x42, 60x60 or 100x100 in x and z, or world generation never places it.
 
+## Distant mesh
+
+`<name>.mesh` is what the game shows of a POI from far away: without one the lot looks empty until a player comes close,
+and a stale one shows the old building. Only the game can build it:
+
+`7dtd-kit poi mesh <prefab or folder>... [--out DIR]`
+
+- Do it last, after the final change to the blocks and any edit pass (those copy the old `.mesh` along). `poi lint`
+  warns when the `.mesh` is older than the `.tts`.
+- It starts the agent's hidden client in the Prefab Editor (about a minute, then seconds per prefab) and stops it
+  again. Ask the player to close their own game first. Pass every POI of a pack in one call.
+- It works on a copy, so the prefab stays as it is. A mod's own blocks need the mod the prefab lives in, or
+  `SDTDKIT_MODS`. The game's own prefabs need `--out`.
+- `signs` counts the signs it draws, `sign_blocks` those placed. Fewer is normal: a sign shows from far away only with
+  "show on imposter" switched on in the sign's settings in the editor.
+- Don't use the editor's `prefab convert` by hand: it loses the signs, and saving afterwards writes the simplified
+  blocks over the prefab.
+
 ## Edit passes
 
 `7dtd-kit poi edit <pass> <src> <out-base>`; use a fresh output base for each pass. If any output file already

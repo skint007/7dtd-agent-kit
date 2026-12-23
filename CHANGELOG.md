@@ -10,6 +10,20 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.17.0 (2026-12-23)
+
+- New: `7dtd-kit poi mesh <prefab>...` (MCP `poi_mesh`) builds a POI's distant mesh, the `.mesh` file the game shows
+  from far away. The agent's hidden client opens the Prefab Editor, converts a copy and puts the `.mesh` beside your
+  prefab, or in `--out`. It takes about a minute to start, then a few seconds for each POI, and a folder does every POI
+  in it. A mod's own blocks are drawn too. Your own game must be closed. It never changes the prefab, or the game's
+  files.
+- It keeps signs, which the game's own `prefab convert` command loses. On 24 vanilla POIs the triangles match the
+  game's meshes, and so do the signs except in one whose shipped mesh is out of date.
+- `poi lint` warns when a `.mesh` is older than its blocks, and says how to build one.
+- Fixed: `client play` could stop at the EULA window the game opens for a moment on every start, though the player had
+  accepted it.
+- Run `7dtd-kit install-skill <agent>` after updating: the POI reference covers it.
+
 ## 0.16.1 (2026-12-23)
 
 - Fixed: `poi design` now recognises a mod's workstation that uses its own C# class (#139), such as

@@ -242,6 +242,15 @@ def _register():
         return edit(_cfg(), operation, src, out, extra_args)
 
     @tool
+    def poi_mesh(prefabs: list[str], out_dir: str | None = None) -> dict:
+        """Build the distant mesh of prefabs (<name>.mesh, what the game shows of a POI from far away) and put it beside
+        each one, replacing an old one, or in out_dir. Do this last, after the final change to the blocks. Starts the
+        agent's hidden game client in the Prefab Editor (about a minute, then seconds per prefab) and stops it again, so
+        the player's own game must be closed. prefabs: names, paths or folders. The prefab itself is not touched."""
+        from . import mesh
+        return mesh.make(_cfg(), prefabs, out_dir)
+
+    @tool
     def poi_render(prefab: str, out_png: str, options: list[str] | None = None) -> dict:
         """Render a prefab with the game's real models and textures to a PNG (needs uv and blender). Show the image
         to the user while working on a POI. options e.g. ['--from', '135', '--pitch', '35', '--ymax', '6']."""
