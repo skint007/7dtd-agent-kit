@@ -1,11 +1,11 @@
 #!/bin/sh
-# Rebuilds ../StationMod.dll and ../AddOnMod.dll: build.sh "/path/to/7 Days To Die". Needs a .NET SDK.
+# Rebuilds the DLLs in the folder above: build.sh "/path/to/7 Days To Die". Needs a .NET SDK.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 managed="$1/7DaysToDie_Data/Managed"
 [ -d "$managed" ] || managed="$1/7DaysToDieServer_Data/Managed"
 work=$(mktemp -d)
-for name in StationMod AddOnMod; do
+for name in StationMod AddOnMod Decoy; do
   mkdir "$work/$name"
   cp "$here/$name.cs" "$work/$name/"
   extra=""
