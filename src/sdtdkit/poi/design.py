@@ -2073,6 +2073,18 @@ def _room_sizes(rooms: list) -> dict:
 
 NOT_LAMP = ("decoComputer", "decoLaptop", "tv", "cntWoodBurningStove", "burningBarrel", "decoPumpkin")
 LIVE_WORKSTATION_CLASSES = {"Collector", "Workstation", "Campfire", "Forge"}
+# What to put instead of each player station: the block vanilla places, which players can search. The game turns the
+# RandomLootHelpers into the wrecked station with its own loot, or a working one when the world is made with the
+# WorkstationsInTheWild option on (blockplaceholders.xml). The campfire and apiary have no wreck to search.
+LOOTABLE_STATIONS = {"workbench": "cntWorkbenchBustedRandomLootHelper", "forge": "cntForgeBustedRandomLootHelper",
+                     "cementMixer": "cntCementMixerBustedRandomLootHelper",
+                     "chemistryStation": "cntChemistryStationBustedRandomLootHelper",
+                     "cntDewCollector": "cntCollapsedDewCollector"}
+EMPTY_STATIONS = {"cntCollapsedWorkbenchEmpty": "cntWorkbenchBustedRandomLootHelper"}      # wrecks with nothing to search
+
+
+def _is_trader(props: dict) -> bool:
+    return props.get("TraderArea", "").strip().lower() == "true"
 
 
 def _lights(g: _Grid) -> tuple[dict, list]:
@@ -2109,14 +2121,21 @@ def _workstations(g: _Grid) -> tuple[dict, list]:
     """Live heat-generating player workstations/collectors (cntApiary, cntDewCollector, workbench, chemistryStation,
     forge, cementMixer, campfire): vanilla never places them in POIs (0 of 1,105) because they generate heatmap
     (attracting screamers) and hand out working crafting stations. Use busted/collapsed variants or custom lootable
-    blocks without HeatMapStrength."""
+    blocks without HeatMapStrength.
+
+    A trader (TraderArea) gets its own, stricter check: a working station there is an error whether or not it makes
+    heat, and a workbench wreck with nothing in it is flagged too. All 5 vanilla traders have one each of the busted
+    workbench, forge, cement mixer and chemistry station, for players to search."""
     np = g.np
-    live = []
+    trader = _is_trader(xml_props(g.base))
+    live, empty = [], []
     for z, y, x in np.argwhere(g.type != 0):
         x, y, z = int(x), int(y), int(z)
         if (x, y, z) in g.parent:
             continue
         n = g.name_id(int(g.type[z, y, x]))
+        if n in EMPTY_STATIONS:
+            empty.append((x, y, z, n))
         if n == "tableSaw" or n.startswith("cntCollapsed"):
             continue
         p = g.gd.props(n)
@@ -2126,10 +2145,26 @@ def _workstations(g: _Grid) -> tuple[dict, list]:
             heat = float(p.get("HeatMapStrength") or 0)
         except ValueError:
             heat = 0.0
-        if heat > 0:
+        if heat > 0 or trader:
             live.append((x, y, z, n))
     findings = []
-    if live:
+    if trader:
+        for cells, check, severity, what in (
+                (live, "trader-working-station", "error", "working station(s), which players can craft at but not search"),
+                (empty, "trader-empty-station", "warn", "wrecked workbench(es) with nothing to search")):
+            if not cells:
+                continue
+            names = sorted({c[3] for c in cells})
+            swaps = [f"{n} -> {to}" for n in names for to in [(LOOTABLE_STATIONS | EMPTY_STATIONS).get(n)] if to]
+            other = [n for n in names if n not in LOOTABLE_STATIONS and n not in EMPTY_STATIONS]
+            findings.append(dict(check=check, severity=severity, cells=[c[:3] for c in cells[:20]], blocks=names,
+                                 message=f"This trader has {len(cells)} {what} ({', '.join(names[:6])}). All 5 vanilla traders "
+                                         "have a busted workbench, forge, cement mixer and chemistry station that "
+                                         "players can loot, and none has a working one."
+                                         + (f" Swap {', '.join(swaps)} (same rotation)." if swaps else "")
+                                         + (f" No lootable version is known for {', '.join(other)}: take it out or use a "
+                                            "lootable prop." if other else "")))
+    elif live:
         names = sorted({c[3] for c in live})
         findings.append(dict(check="live-workstation", severity="warn", cells=[c[:3] for c in live[:20]], blocks=names,
                              message=f"{len(live)} live heat-generating workstations or collectors ({', '.join(names[:6])}): "
@@ -2459,7 +2494,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
                                          "fetch satchel when a quest picks it and the rest turn into purses, backpacks and "
                                          "small piles, which is most of what a player finds to search on the way in. Set "
                                          "them down a room apart, on the route and in its dead ends.", cells=near[:20]))
-    if loot and props.get("TraderArea") != "True":       # a trader's building has no loot room to keep players from
+    if loot and not _is_trader(props):                   # a trader's building has no loot room to keep players from
         from . import layout
         o_stats, o_find = layout.loot_from_outside(g, loot, gates, m["rooms"])
         s.update(o_stats)

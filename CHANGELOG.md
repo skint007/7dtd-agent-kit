@@ -10,6 +10,16 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.16.0 (2026-12-23)
+
+- `poi design` checks that a trader's workstations can be looted, as in vanilla. All 5 vanilla traders have a busted
+  workbench, forge, cement mixer and chemistry station, and none has a working one. In a prefab with `TraderArea`:
+  - `trader-working-station` (error) flags working stations and collectors, including a mod's station that makes no
+    heat, and names the lootable block to swap in, such as `cntWorkbenchBustedRandomLootHelper` for `workbench`. It
+    takes the place of the `live-workstation` warning there.
+  - `trader-empty-station` (warning) flags `cntCollapsedWorkbenchEmpty`, the wreck with nothing to search.
+- Run `7dtd-kit install-skill <agent>` after updating: the furnishing reference covers it.
+
 ## 0.15.8 (2026-12-23)
 
 - Fixed: a parapet behind a rooftop unit no longer reads as roof (#130). A unit in a parapet's corner, or one wide
