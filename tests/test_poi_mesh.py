@@ -4,6 +4,9 @@ fake bridge here; needs a configured game install for the vanilla prefabs, skipp
 import os
 import shutil
 import struct
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -300,6 +303,23 @@ def test_mod_blocks(cfg, tmp_path, monkeypatch):
     monkeypatch.setenv("SDTDKIT_MODS", "")
     assert mesh.make(cfg, [str(plain)])["ok"] and game.mods == []
 
+    # one named in SDTDKIT_MODS counts whatever it holds: another mod's patch can ask whether it's loaded
+    items = tmp_path / "items-only"
+    (items / "Config").mkdir(parents=True)
+    (items / "Config/items.xml").write_text("<configs/>")
+    (items / "ModInfo.xml").write_text('<xml><Name value="ItemsOnly"/><DisplayName value="Items"/></xml>')
+    monkeypatch.setenv("SDTDKIT_MODS", str(items))
+    assert mesh.make(cfg, [str(base)])["ok"] and game.mods == ["items-only", "test-mod"]
+    monkeypatch.setenv("SDTDKIT_MODS", "")
+
+    # a block only the game knows, from a mod installed there, may be a sign
+    alone = _copy(cfg, tmp_path / "pois", to="alone_01")
+    shutil.copyfile(nim, alone.with_name("alone_01.blocks.nim"))
+    use_mod_of(alone)
+    assert mesh._sign_blocks(cfg, alone) > 0
+    use_mod_of(base)
+    assert mesh._sign_blocks(cfg, base) == 0
+
     # a copy that is there already, by folder or by Name, may be another version: not replaced, not drawn with
     for name in ("test-mod", "elsewhere"):
         shutil.copytree(mod, folder / name, dirs_exist_ok=True)
@@ -359,15 +379,50 @@ def test_prefab_editor_waits_until_it_is_ready(monkeypatch):
     """The editor opens a prefab of its own a second after it starts, which would replace one loaded before that."""
     states = iter([{"main_menu_ready": True}, {}, {"in_world": True, "open_windows": ["loadingScreen"]}] + [{"in_world": True}] * 9)
     voxel = iter([None, None, "Prefab"])
-    log = []
+    log, prefs, started = [], {}, []
 
     def call(cfg, target, method, params=None, timeout=30):
         log.append(params.get("command") or params["path"] if params else method)
         if method == "client_state":
             return next(states)
+        if params["path"] == "GamePrefs.Set":
+            prefs.__setitem__(*params["args"])
+        if params["path"].startswith("GamePrefs.Get"):
+            return {"result": prefs[params["args"][0]]}
+        if params["path"].endswith("StartServers"):
+            started.append(params["args"])
         return {"result": True, "value": next(voxel) if method == "inspect" else None}
     monkeypatch.setattr(agentclient, "launch", lambda c: log.append("launch"))
     monkeypatch.setattr(agentclient.time, "sleep", lambda s: None)
     monkeypatch.setattr(bridge, "call", call)
     agentclient.prefab_editor(None)
-    assert log[0] == "launch" and "prefabeditor" in log and next(voxel, "used up") == "used up"
+    assert log[0] == "launch" and next(voxel, "used up") == "used up"
+    assert started == [["", True]]                               # offline: no lobby on the player's Steam account
+    assert prefs["GameWorld"] == "Empty" and prefs["GameMode"] == "GameModeEditWorld"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no SIGTERM to catch")
+def test_a_terminated_command_cleans_up(tmp_path):
+    """A job runner's timeout ends the command with SIGTERM, which would leave the game and the mod copies behind."""
+    log = tmp_path / "log"
+    code = f"""
+import time
+from pathlib import Path
+from sdtdkit import cli, config
+from sdtdkit.poi import mesh
+config.load = lambda: None
+def make(*a, **k):
+    try:
+        Path({str(log)!r}).write_text("working")
+        time.sleep(30)
+    finally:
+        Path({str(log)!r}).write_text("cleaned up")
+mesh.make = make
+cli.main(["poi", "mesh", "x"])
+"""
+    p = subprocess.Popen([sys.executable, "-c", code])
+    while not (log.is_file() and log.read_text()):
+        assert p.poll() is None
+        time.sleep(0.02)
+    p.terminate()
+    assert p.wait(10) == 143 and log.read_text() == "cleaned up"

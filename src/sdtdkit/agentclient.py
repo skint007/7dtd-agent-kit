@@ -355,18 +355,35 @@ def _main_menu(cfg: Config, timeout: float = 180) -> dict:
                 cfg, "agent", "call", {"path": "GameManager.HasAcceptedLatestEula"}, timeout=10).get("result"):
             raise ClientError("The game is showing its EULA in the agent client's fresh profile. Ask the user to accept it "
                               "(they agreed to it for their own game). Then, with the client running (`7dtd-kit client launch` "
-                              "starts it): bridge call agent ui_set "
-                              "{window: windowEula, path: textScroll/scrollbar, value: 1} and ui_press {window: windowEula, path: btnAccept}. "
+                              "starts it): 7dtd-kit bridge call agent ui_set "
+                              "'{\"window\": \"windowEula\", \"path\": \"textScroll/scrollbar\", \"value\": 1}' and 7dtd-kit bridge call "
+                              "agent ui_press '{\"window\": \"windowEula\", \"path\": \"btnAccept\"}'. "
                               "If the window is gone, `7dtd-kit client stop` and start again to see it.")
         return menu
     return _wait(cfg, there, timeout, "the main menu")
 
 
+# What GameUtils.StartSinglePrefabEditing sets before it starts the game: (GamePrefs getter, name, value).
+EDITOR_PREFS = (("GetString", "SandboxPreset", ""), ("GetString", "SandboxCode", ""), ("GetString", "GameWorld", "Empty"),
+                ("GetInt", "GameWorldLocationType", 4), ("GetString", "GameMode", "GameModeEditWorld"),
+                ("GetString", "GameName", "PrefabEditor"), ("GetInt", "GameSaveStorageType", 0), ("GetInt", "GameDifficulty", 1),
+                ("GetInt", "ServerVisibility", 0))
+
+
 def prefab_editor(cfg: Config, timeout: float = 150) -> dict:
-    """Start the agent's client in the game's Prefab Editor."""
+    """Start the agent's client in the game's Prefab Editor, offline. The game's own `prefabeditor` command hosts it
+    online: a lobby the player's Steam friends can see and join."""
     launch(cfg)
     _main_menu(cfg)
-    bridge.call(cfg, "agent", "console", {"command": "prefabeditor"})
+
+    def call(path, *args):
+        return bridge.call(cfg, "agent", "call", {"path": path, "args": list(args)}, timeout=30).get("result")
+    for get, name, value in EDITOR_PREFS:
+        call("GamePrefs.Set", name, value)
+        now = call(f"GamePrefs.{get}", name)
+        if (now or "") != value and now != value:
+            raise ClientError(f"Could not set up the Prefab Editor: {name} is {now!r} instead of {value!r}.")
+    call("ConnectionManager.Instance.StartServers", "", True)
 
     def ready(s: dict) -> bool:
         if not s.get("in_world") or "loadingScreen" in (s.get("open_windows") or []):

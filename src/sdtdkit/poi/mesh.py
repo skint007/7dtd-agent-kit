@@ -142,14 +142,16 @@ def _blocks(bases: list[Path]) -> dict[str, set[str]]:
 
 
 def _mods_of(bases: list[Path]) -> list[Path]:
-    """The mods in use for the prefabs (SDTDKIT_MODS and the mod each one lives in) that can change how a block looks,
-    one of the game's own too. They're loaded for the whole run, so prefabs that need different ones can't share it."""
+    """The mods to load for the prefabs: those in SDTDKIT_MODS, and the one each prefab lives in when it can change how a
+    block looks, one of the game's own too. They're loaded for the whole run, so prefabs that need different ones can't
+    share it."""
+    named = {Path(m).resolve() for m in os.environ.get("SDTDKIT_MODS", "").split(os.pathsep) if m}
     need: dict[tuple[Path, ...], str] = {}
     for base in bases:
         use_mod_of(base)
         mods = [Path(m).resolve() for m in active_mods().split(os.pathsep) if m and os.path.isdir(m)]
-        need.setdefault(tuple(m for m in dict.fromkeys(mods) if any((m / "Config" / f).is_file() for f in DRAWS)
-                              or any(m.glob("*.dll"))), base.name)
+        need.setdefault(tuple(m for m in dict.fromkeys(mods) if m in named or any(m.glob("*.dll"))
+                              or any((m / "Config" / f).is_file() for f in DRAWS)), base.name)
     if len(need) > 1:
         raise PrefabError("These prefabs need different mods, which would show in each other's meshes: "
                           + "; ".join(f"{name} {', '.join(m.name for m in mods) or 'none'}" for mods, name in need.items())
@@ -242,14 +244,15 @@ def _check_blocks(cfg: Config, blocks: dict[str, set[str]]):
 
 
 def _sign_blocks(cfg: Config, base: Path) -> int:
-    """How many blocks with a sign's canvas the prefab places."""
+    """How many blocks with a sign's canvas the prefab places, counting those of a mod only the game has loaded, which may
+    have one."""
     from .scripts.tts import Prefab, read_nim
     use_mod_of(base)
     gd = _gamedata(cfg)
     _, names = read_nim(str(base.with_name(base.name + ".blocks.nim")))
     raw = Prefab(f"{base}.tts").blocks
     own = (raw & 0xFFFF)[(raw & (1 << 30)) == 0]                 # not the other cells of a multi-block
-    signs = [i for i, n in names.items() if "TEFeatureCanvas" in (gd.composite_features(n) or ())]
+    signs = [i for i, n in names.items() if n != "air" and (not gd.exists(n) or "TEFeatureCanvas" in (gd.composite_features(n) or ()))]
     return int(sum((own == i).sum() for i in signs))
 
 

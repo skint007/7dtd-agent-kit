@@ -200,6 +200,12 @@ def cmd_poi(a):
         _out(poi.render(cfg, a.prefab, a.out, a.options))
     if a.poi_cmd == "mesh":
         from .poi import mesh
+        import signal
+
+        def stopped(*_):                # a job runner's timeout: leave through mesh.make's clean-up, once
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            sys.exit(143)
+        signal.signal(signal.SIGTERM, stopped)
         res = mesh.make(cfg, a.prefabs, a.out, timeout=a.timeout)
         _out(res, 0 if res["ok"] else 1)
     if a.poi_cmd == "design":

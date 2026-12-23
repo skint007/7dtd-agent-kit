@@ -16,7 +16,7 @@ the files that measure them, so a change to the scan needs no counter bump. The 
   from far away. The agent's hidden client opens the Prefab Editor, converts a copy and puts the `.mesh` beside your
   prefab, or in `--out`. It takes about a minute to start, then a few seconds for each POI, and a folder does every POI
   in it. A mod's own blocks are drawn too. Your own game must be closed. It never changes the prefab, or the game's
-  files.
+  files, and the editor runs offline, so no lobby shows on Steam.
 - It keeps signs, which the game's own `prefab convert` command loses. On 24 vanilla POIs the buildings match the
   game's meshes, though two have some flat squares split along the other diagonal, and so do the signs, except in one
   whose shipped mesh is out of date.
