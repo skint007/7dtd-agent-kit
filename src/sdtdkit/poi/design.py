@@ -2074,8 +2074,9 @@ def _room_sizes(rooms: list) -> dict:
 NOT_LAMP = ("decoComputer", "decoLaptop", "tv", "cntWoodBurningStove", "burningBarrel", "decoPumpkin")
 LIVE_WORKSTATION_CLASSES = {"Collector", "Workstation", "Campfire", "Forge"}
 # What to put instead of each player station: the block vanilla places, which players can search. The game turns the
-# RandomLootHelpers into the wrecked station with its own loot, or a working one when the world is made with the
-# WorkstationsInTheWild option on (blockplaceholders.xml). The campfire and apiary have no wreck to search.
+# RandomLootHelpers into the wrecked station with its own loot, or a working one by the chance the world's
+# WorkstationsInTheWild option gives, 0 by default (blockplaceholders.xml). The campfire and apiary have no wreck to
+# search.
 LOOTABLE_STATIONS = {"workbench": "cntWorkbenchBustedRandomLootHelper", "forge": "cntForgeBustedRandomLootHelper",
                      "cementMixer": "cntCementMixerBustedRandomLootHelper",
                      "chemistryStation": "cntChemistryStationBustedRandomLootHelper",
@@ -2085,6 +2086,12 @@ EMPTY_STATIONS = {"cntCollapsedWorkbenchEmpty": "cntWorkbenchBustedRandomLootHel
 
 def _is_trader(props: dict) -> bool:
     return props.get("TraderArea", "").strip().lower() == "true"
+
+
+def _is_station(props: dict) -> bool:
+    """A block players craft or collect at. The game finds a Class with or without its Block prefix, and with an
+    assembly after a comma (ReflectionHelpers.GetTypeWithPrefix). Wrecks and the table saw have no such class."""
+    return (props.get("Class") or "").split(",")[0].strip().removeprefix("Block") in LIVE_WORKSTATION_CLASSES
 
 
 def _lights(g: _Grid) -> tuple[dict, list]:
@@ -2136,10 +2143,8 @@ def _workstations(g: _Grid) -> tuple[dict, list]:
         n = g.name_id(int(g.type[z, y, x]))
         if n in EMPTY_STATIONS:
             empty.append((x, y, z, n))
-        if n == "tableSaw" or n.startswith("cntCollapsed"):
-            continue
         p = g.gd.props(n)
-        if p.get("Class") not in LIVE_WORKSTATION_CLASSES:
+        if not _is_station(p):
             continue
         try:
             heat = float(p.get("HeatMapStrength") or 0)

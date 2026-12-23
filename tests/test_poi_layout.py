@@ -1705,6 +1705,29 @@ def test_trader_station_without_heat(kit, tmp_path, monkeypatch):
             assert {f["check"] for f in design._workstations(g)[1]} == expected
 
 
+@pytest.mark.parametrize("block, cls", [("workbench", "BlockWorkstation"), ("workbench", "Workstation, Assembly-CSharp"),
+                                        ("cntCollapsedWorkbench", "Workstation")])
+def test_trader_station_by_its_class(kit, tmp_path, monkeypatch, block, cls):
+    """A mod's working station is found by the class the game gives it, however it is spelled or the block named."""
+    cfg, Builder, paint, _, _ = kit
+    design = importlib.import_module("sdtdkit.poi.design")
+    b = _room(Builder, paint)
+    b.props.append(("TraderArea", "True"))
+    b.put(4, 1, 4, block, 0)
+    g = _grid(cfg, b, tmp_path, "by_class")
+    real = g.gd.props
+    monkeypatch.setattr(g.gd, "props", lambda n: {**real(n), "Class": cls} if n == block else real(n))
+    assert [f["check"] for f in design._workstations(g)[1]] == ["trader-working-station"]
+
+
+def test_vanilla_wrecks_are_not_stations(kit):
+    design = importlib.import_module("sdtdkit.poi.design")
+    gd = design._gamedata(kit[0])
+    wrecks = [n for n in gd.blocks if n.startswith("cntCollapsed")] + ["tableSaw", "cntForgeWorkstationBroken"]
+    assert len(wrecks) > 5 and not [n for n in wrecks if design._is_station(gd.props(n))]
+    assert all(design._is_station(gd.props(n)) for n in (*design.LOOTABLE_STATIONS, "campfire", "cntApiary"))
+
+
 @pytest.mark.parametrize("name", ["trader_bob", "trader_hugh", "trader_jen", "trader_joel", "trader_rekt"])
 def test_vanilla_traders_have_no_working_stations(kit, name):
     design = importlib.import_module("sdtdkit.poi.design")
