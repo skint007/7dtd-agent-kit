@@ -2,7 +2,9 @@
 inside a mod folder brings that mod's blocks into every check and render, for that call only. Needs a configured game install (vanilla block definitions); skipped
 without one."""
 
+import importlib
 import os
+import shutil
 import sys
 import threading
 from pathlib import Path
@@ -259,3 +261,47 @@ def test_concurrent_calls_keep_their_own_mods(mod, tmp_path):
     assert out["modA"] == ("TowardsPlacer", "TowardsPlacer")
     assert out["modB"] == ("TowardsPlacer90", "TowardsPlacer90")
     assert out["after"] == ("", None)
+
+
+STATION_BLOCKS = """<configs>
+  <append xpath="/blocks">
+    <block name="testMegaBench">
+      <property name="Extends" value="workbench"/>
+      <property name="Class" value="StationMod.MegaBench, StationMod"/>
+    </block>
+    <block name="testColdBench">
+      <property name="Extends" value="workbench" param1="HeatMapStrength"/>
+      <property name="Class" value="StationMod.AdvancedWorkbench, StationMod"/>
+    </block>
+    <block name="testStatue">
+      <property name="Extends" value="workbench"/>
+      <property name="Class" value="StationMod.Statue, StationMod"/>
+    </block>
+  </append>
+</configs>
+"""
+
+
+@pytest.mark.parametrize("trader, expected", [
+    ("True", {"trader-working-station": ["testColdBench", "testMegaBench"]}),
+    ("False", {"live-workstation": ["testMegaBench"]}),
+])
+def test_station_with_a_class_of_the_mods_own(mod, trader, expected):
+    """A block whose C# class inherits from the game's workstation is a working station; the mod's DLL says so (#139)."""
+    cfg, folder = mod
+    (folder / "Config" / "blocks.xml").write_text(STATION_BLOCKS)
+    shutil.copy(Path(__file__).parent / "data/station_mods/StationMod.dll", folder)
+    from prefab_builder import Builder, paint
+    from sdtdkit.poi.analyze import find, use_mod_of
+    design = importlib.import_module("sdtdkit.poi.design")
+    base = folder / "Prefabs/POIs/test_trader"
+    base.parent.mkdir(parents=True)
+    use_mod_of(base)                                     # so the builder knows the mod's blocks
+    b = Builder(16, 6, 16)
+    b.props = [("PrefabSize", "16, 6, 16"), ("YOffset", "0"), ("DifficultyTier", "0"), ("TraderArea", trader)]
+    b.fill(0, 0, 0, 15, 0, 15, "concreteShapes:cube", 0, paint(2))
+    for x, block in ((3, "testMegaBench"), (7, "testColdBench"), (11, "testStatue")):
+        b.put(x, 1, 5, block, 0)
+    b.save(str(base))
+    found = design._workstations(design._Grid(cfg, find(cfg, str(base))))[1]
+    assert {f["check"]: f["blocks"] for f in found} == expected

@@ -53,6 +53,7 @@ import struct
 from collections import Counter, deque
 from pathlib import Path
 
+from ..assemblies import game_class
 from ..config import Config
 from .analyze import PrefabError, _code_key, _game, _gamedata, _vanilla_stamp, find, vanilla_only, xml_props
 
@@ -2088,10 +2089,12 @@ def _is_trader(props: dict) -> bool:
     return props.get("TraderArea", "").strip().lower() == "true"
 
 
-def _is_station(props: dict) -> bool:
-    """A block players craft or collect at. The game finds a Class with or without its Block prefix, and with an
-    assembly after a comma (ReflectionHelpers.GetTypeWithPrefix). Wrecks and the table saw have no such class."""
-    return (props.get("Class") or "").split(",")[0].strip().removeprefix("Block") in LIVE_WORKSTATION_CLASSES
+def _is_station(props: dict, mods=()) -> bool:
+    """A block players craft or collect at: its Class is one of the game's stations or, for a class of a mod's own,
+    inherits from one (read from the DLLs of `mods`, the mod folders in use). Wrecks and the table saw have no such
+    class."""
+    cls = game_class(props.get("Class") or "", "Block", mods)
+    return cls is not None and cls.removeprefix("Block") in LIVE_WORKSTATION_CLASSES
 
 
 def _lights(g: _Grid) -> tuple[dict, list]:
@@ -2135,6 +2138,8 @@ def _workstations(g: _Grid) -> tuple[dict, list]:
     workbench, forge, cement mixer and chemistry station, for players to search."""
     np = g.np
     trader = _is_trader(xml_props(g.base))
+    mods = list(g.gd.mod_paths.values())
+    station = {}                                    # block name -> _is_station, asked once a name
     live, empty = [], []
     for z, y, x in np.argwhere(g.type != 0):
         x, y, z = int(x), int(y), int(z)
@@ -2143,9 +2148,11 @@ def _workstations(g: _Grid) -> tuple[dict, list]:
         n = g.name_id(int(g.type[z, y, x]))
         if n in EMPTY_STATIONS:
             empty.append((x, y, z, n))
-        p = g.gd.props(n)
-        if not _is_station(p):
+        if n not in station:
+            station[n] = _is_station(g.gd.props(n), mods)
+        if not station[n]:
             continue
+        p = g.gd.props(n)
         try:
             heat = float(p.get("HeatMapStrength") or 0)
         except ValueError:
