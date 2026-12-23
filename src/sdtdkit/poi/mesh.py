@@ -198,11 +198,19 @@ def make(cfg: Config, prefabs: list[str], out: str | None = None, timeout: float
     return {"ok": all(d["ok"] for d in done), "meshes": done, "editor_ready_seconds": ready}
 
 
+def _installed(cfg: Config, mod: Path) -> bool:
+    """Whether the game loads this very folder anyway, from its own Mods."""
+    from .. import mods
+    folder = mods.client_mods_dir(cfg)
+    return any(d.resolve() == mod for d in folder.iterdir()) if folder.is_dir() else False
+
+
 def _add_mods(cfg: Config, wanted: list[Path], ours: list[Path]):
     """Copy these mods into the agent client's own Mods, which load ahead of the game's, adding each folder made to
     `ours`. A copy that is there already may be another version, under test: it's not ours to replace, or to draw a
-    prefab with."""
+    prefab with. One the game has installed stays there, in its place in the load order."""
     from .. import agentclient, mods
+    wanted = [m for m in wanted if not _installed(cfg, m)]
     if not wanted:
         return
     folder = agentclient.data_dir(cfg) / "Mods"
@@ -226,10 +234,19 @@ def _add_mods(cfg: Config, wanted: list[Path], ours: list[Path]):
 
 
 def _check_mods(cfg: Config, wanted: list[Path]):
-    """The game goes on without a mod it can't load, and would draw the prefab without that mod's changes."""
+    """The game goes on without a mod it can't load, or with an older copy from its own Mods folder, and would draw the
+    prefab with that one's blocks."""
     from .. import agentclient, bridge, mods
-    skipped = [m.name for m in wanted if not bridge.call(
-        cfg, "agent", "call", {"path": "ModManager.ModLoaded", "args": [mods.mod_info(m)["Name"]]}, timeout=60).get("result")]
+
+    def plain(path):
+        return str(path).replace("\\", "/").rstrip("/").lower()
+    skipped = []
+    for mod in wanted:
+        found = bridge.call(cfg, "agent", "call", {"path": "ModManager.GetMod", "args": [mods.mod_info(mod)["Name"], True]},
+                            timeout=60).get("result")
+        ours = agentclient.game_path(cfg, agentclient.data_dir(cfg) / "Mods" / mod.name)
+        if not found or not _installed(cfg, mod) and plain(found.get("Path") or found.get("<Path>k__BackingField")) != plain(ours):
+            skipped.append(mod.name)
     if skipped:
         raise agentclient.ClientError(f"The game did not load {', '.join(skipped)}, which these prefabs need. "
                                       "`7dtd-kit mod load-check` on it shows why.")

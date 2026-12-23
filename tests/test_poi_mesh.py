@@ -83,7 +83,7 @@ class Game:
 
     def __init__(self, cfg, monkeypatch, running=False):
         self.cfg, self.running, self.log = cfg, running, []
-        self.signs, self.broken = iter(()), set()
+        self.signs, self.broken, self.installed = iter(()), set(), None
         self.unknown, self.loads, self.writes, self.building = set(), True, _mesh(), False
         self.loaded, self.folder = None, None
         monkeypatch.setattr(agentclient, "running", lambda c: self.running)
@@ -118,8 +118,12 @@ class Game:
             return {"value": self.folder or (f"Z:{self.loaded.parent}" if self.loaded else None)}
         if path == "Block.GetBlockByName":
             return {"result": None if params["args"][0] in self.unknown else {"_type": "Block"}}
-        if path == "ModManager.ModLoaded":
-            return {"result": params["args"][0] not in self.broken}
+        if path == "ModManager.GetMod":
+            name = {"TestMod": "test-mod", "ItemsOnly": "items-only"}[params["args"][0]]
+            folder = agentclient.data_dir(cfg) / "Mods" / name
+            if params["args"][0] in self.broken or not folder.is_dir():
+                folder = self.installed
+            return {"result": folder and {"_type": "Mod", "Path": agentclient.game_path(cfg, folder).replace("/", "\\")}}
         if path == "PrefabHelpers.CollectImposterSignData":
             self.log.append("signs")
             n = next(self.signs, 0)
@@ -303,7 +307,18 @@ def test_mod_blocks(cfg, tmp_path, monkeypatch):
     game.broken = {"TestMod"}                                    # its DLL doesn't fit this game version, say
     with pytest.raises(agentclient.ClientError, match="did not load test-mod"):
         mesh.make(cfg, [str(base)])
+    game.installed = tmp_path / "game/Mods/test-mod"             # and the game takes the older one the player has installed
+    with pytest.raises(agentclient.ClientError, match="did not load test-mod"):
+        mesh.make(cfg, [str(base)])
     game.broken = set()
+    assert mesh.make(cfg, [str(base)])["ok"]
+
+    # a prefab of the installed copy: loaded where it is, in its place in the load order, not copied
+    shutil.copytree(mod, game.installed)
+    monkeypatch.setattr(mods, "client_mods_dir", lambda c: tmp_path / "game/Mods")
+    assert mesh.make(cfg, [str(game.installed / "Prefabs/POIs/modded_01")], out=str(tmp_path / "out"))["ok"] and game.mods == []
+    game.installed = None
+    monkeypatch.setattr(mods, "client_mods_dir", lambda c: tmp_path / "none")
 
     # a mod that only changes the game's own blocks alters the mesh too
     plain = _copy(cfg, tmp_path / "pois", to="plain_01")
@@ -452,4 +467,28 @@ def test_stop_leaves_no_game_behind_when_interrupted(cfg, monkeypatch):
     monkeypatch.setattr(bridge, "call", interrupted)
     with pytest.raises(SystemExit):
         agentclient.stop(cfg)
-    assert not psutil.pid_exists(game.pid)
+    assert not psutil.pid_exists(game.pid) and agentclient._state(cfg)["pid"] is None
+
+
+def test_the_mcp_tool_runs_the_command(monkeypatch):
+    """In a process of its own, which cleans up when the MCP host closes."""
+    import json
+    from sdtdkit import mcp_server, poi
+    tools = {}
+    monkeypatch.setattr(mcp_server, "tool", lambda f: tools.setdefault(f.__name__, f))
+    poi._register()
+    ran = []
+
+    def run(cmd, **k):
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(answer), "")
+    monkeypatch.setattr(poi.subprocess, "run", run)
+    answer = {"ok": True, "meshes": []}
+    assert tools["poi_mesh"](["a_01", "b_01"], "/tmp/out") == answer
+    assert ran[0][1:] == ["-m", "sdtdkit.cli", "poi", "mesh", "--out", "/tmp/out", "--", "a_01", "b_01"]
+    answer = {"error": "ClientError", "message": "The agent client is running"}
+    with pytest.raises(PrefabError, match="is running"):
+        tools["poi_mesh"](["a_01"])
+    monkeypatch.undo()
+    p = subprocess.run([sys.executable, *ran[0][1:-2], "no_such_prefab_x"], capture_output=True, text=True)
+    assert p.returncode and "message" in json.loads(p.stdout)                    # the real command takes these arguments

@@ -301,32 +301,33 @@ def _kill_tree(p: psutil.Process):
 def stop(cfg: Config, timeout: float = 40) -> dict:
     p = _proc(cfg)
     how = "not running"
-    if p:
-        how = "quit"
-        try:
+    try:
+        if p:
+            how = "quit"
             try:
                 bridge.call(cfg, "agent", "quit", timeout=5)
             except Exception:
                 how = "terminate"
             p.wait(timeout)
-        except psutil.TimeoutExpired:
-            how += ", then terminated after timeout"
-            _kill_tree(p)
-        except BaseException:           # the kit itself is being stopped: no time to wait, but don't leave the game behind
-            _kill_tree(p)
-            raise
-    # Under Proton a wineserver for our prefix can outlive the game and block the next launch.
-    prefix = str(home(cfg) / "prefix")
-    for q in psutil.process_iter(["name"]):
-        if q.info["name"] == "wineserver":
-            try:
-                if q.environ().get("STEAM_COMPAT_DATA_PATH") == prefix:
-                    q.kill()
-            except psutil.Error:
-                pass
-    st = _state(cfg)
-    st["pid"] = None
-    _save_state(cfg, st)
+    except psutil.TimeoutExpired:
+        how += ", then terminated after timeout"
+        _kill_tree(p)
+    except BaseException:               # the kit itself is being stopped: no time to wait, but don't leave the game behind
+        _kill_tree(p)
+        raise
+    finally:
+        # Under Proton a wineserver for our prefix can outlive the game and block the next launch.
+        prefix = str(home(cfg) / "prefix")
+        for q in psutil.process_iter(["name"]):
+            if q.info["name"] == "wineserver":
+                try:
+                    if q.environ().get("STEAM_COMPAT_DATA_PATH") == prefix:
+                        q.kill()
+                except psutil.Error:
+                    pass
+        st = _state(cfg)
+        st["pid"] = None
+        _save_state(cfg, st)
     return {"stopped": True, "how": how}
 
 
