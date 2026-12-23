@@ -1649,6 +1649,93 @@ def test_lights_workstations_floating_and_device_facing(kit, tmp_path):
         assert chk not in found, f"unexpected {chk}: {found[chk]}"
 
 
+def test_trader_stations_are_lootable(kit, tmp_path):
+    """A trader's stations are the busted ones players can search, as in all 5 vanilla traders."""
+    cfg, Builder, paint, _, _ = kit
+    design = importlib.import_module("sdtdkit.poi.design")
+
+    def found(name, blocks, trader="True"):
+        b = _room(Builder, paint)
+        if trader:
+            b.props.append(("TraderArea", trader))
+        for i, block in enumerate(blocks):
+            b.put(3 + 3 * (i % 4), 1, 4 + 4 * (i // 4), block, 0)
+        g = _grid(cfg, b, tmp_path, name)
+        stats, findings = design._workstations(g)
+        return g, stats, {f["check"]: f for f in findings}
+
+    live = ["workbench", "forge", "cementMixer", "chemistryStation", "cntDewCollector", "campfire"]
+    g, stats, bad = found("trader_live", live)
+    assert set(bad) == {"trader-working-station"}              # not live-workstation as well
+    item = bad["trader-working-station"]
+    assert item["severity"] == "error" and stats["live_workstations"] == len(live)
+    assert set(item["blocks"]) == set(live) and len(item["cells"]) == len(live)
+    assert "workbench -> cntWorkbenchBustedRandomLootHelper" in item["message"]
+    assert "No lootable version is known for campfire" in item["message"]
+
+    # what it says to use instead takes the same room, can be searched and passes
+    good = list(design.LOOTABLE_STATIONS.values())
+    for station, swap in {**design.LOOTABLE_STATIONS, **design.EMPTY_STATIONS}.items():
+        assert g.gd.multidim(station) == g.gd.multidim(swap), station
+        assert g.gd.blocks[swap].findall(".//property[@name='LootList']"), swap
+    assert not found("trader_good", good + ["tableSaw"])[2]
+
+    # a wreck with nothing in it, only where players expect to search it
+    assert set(found("trader_empty", ["cntCollapsedWorkbenchEmpty"])[2]) == {"trader-empty-station"}
+    assert not found("house_empty", ["cntCollapsedWorkbenchEmpty"], trader=None)[2]
+
+    # other POIs keep the general check, and TraderArea reads as the game's bool does
+    assert set(found("house_live", ["workbench"], trader=None)[2]) == {"live-workstation"}
+    assert set(found("not_trader", ["workbench"], trader="False")[2]) == {"live-workstation"}
+    assert set(found("trader_lower", ["workbench"], trader="true")[2]) == {"trader-working-station"}
+
+
+def test_trader_station_without_heat(kit, tmp_path, monkeypatch):
+    """A mod's working station that makes no heat still can't be looted."""
+    cfg, Builder, paint, _, _ = kit
+    design = importlib.import_module("sdtdkit.poi.design")
+    for trader, expected in ((True, {"trader-working-station"}), (False, set())):
+        b = _room(Builder, paint)
+        b.props.append(("TraderArea", str(trader)))
+        b.put(4, 1, 4, "workbench", 0)
+        g = _grid(cfg, b, tmp_path, f"no_heat_{trader}")
+        real = g.gd.props
+        with monkeypatch.context() as m:
+            m.setattr(g.gd, "props", lambda n: {k: v for k, v in real(n).items() if k != "HeatMapStrength"})
+            assert {f["check"] for f in design._workstations(g)[1]} == expected
+
+
+@pytest.mark.parametrize("block, cls", [("workbench", "BlockWorkstation"), ("workbench", "Workstation, Assembly-CSharp"),
+                                        ("cntCollapsedWorkbench", "Workstation")])
+def test_trader_station_by_its_class(kit, tmp_path, monkeypatch, block, cls):
+    """A mod's working station is found by the class the game gives it, however it is spelled or the block named."""
+    cfg, Builder, paint, _, _ = kit
+    design = importlib.import_module("sdtdkit.poi.design")
+    b = _room(Builder, paint)
+    b.props.append(("TraderArea", "True"))
+    b.put(4, 1, 4, block, 0)
+    g = _grid(cfg, b, tmp_path, "by_class")
+    real = g.gd.props
+    monkeypatch.setattr(g.gd, "props", lambda n: {**real(n), "Class": cls} if n == block else real(n))
+    assert [f["check"] for f in design._workstations(g)[1]] == ["trader-working-station"]
+
+
+def test_vanilla_wrecks_are_not_stations(kit):
+    design = importlib.import_module("sdtdkit.poi.design")
+    gd = design._gamedata(kit[0])
+    wrecks = [n for n in gd.blocks if n.startswith("cntCollapsed")] + ["tableSaw", "cntForgeWorkstationBroken"]
+    assert len(wrecks) > 5 and not [n for n in wrecks if design._is_station(gd.props(n))]
+    assert all(design._is_station(gd.props(n)) for n in (*design.LOOTABLE_STATIONS, "campfire", "cntApiary"))
+
+
+@pytest.mark.parametrize("name", ["trader_bob", "trader_hugh", "trader_jen", "trader_joel", "trader_rekt"])
+def test_vanilla_traders_have_no_working_stations(kit, name):
+    design = importlib.import_module("sdtdkit.poi.design")
+    g = design._Grid(kit[0], design.find(kit[0], name))
+    assert design._workstations(g) == ({"live_workstations": 0}, [])
+    assert set(g.nim.values()) >= {v for v in design.LOOTABLE_STATIONS.values() if "Busted" in v}
+
+
 def test_pr66_review_round_one_regressions(kit, tmp_path):
     cfg, Builder, paint, f, _ = kit
     layout = importlib.import_module("sdtdkit.poi.layout")
