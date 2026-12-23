@@ -56,11 +56,11 @@ and a stale one shows the old building. Only the game can build it:
 - Do it last, after the final change to the blocks and any edit pass (those copy the old `.mesh` along). `poi lint`
   warns when the `.mesh` is older than the `.tts`.
 - It starts the agent's hidden client in the Prefab Editor (about a minute, then seconds per prefab) and stops it
-  again. Ask the player to close their own game first. Pass every POI of a pack in one call.
+  again. Ask the player to close their own game first, and stop the agent client if it's running. Pass every POI of a
+  mod in one call, and those of another mod in the next.
 - It works on a copy, so the prefab stays as it is. The mod the prefab lives in and those in `SDTDKIT_MODS` are loaded
-  for the run when they add or change blocks. The game's own prefabs need `--out`.
-- It leaves the agent client alone when that is in a world, has unsaved work in the editor, or has its own copy of a
-  mod it needs, and says what to do.
+  for the run when they add or change blocks, as are those installed in the game's own `Mods` folder. The game's own
+  prefabs need `--out`.
 - `signs` counts the signs it draws, `sign_blocks` those placed. Fewer is normal: a sign shows from far away only with
   "show on imposter" switched on in the sign's settings in the editor.
 - Don't use the editor's `prefab convert` by hand: it loses the signs, and saving afterwards writes the simplified

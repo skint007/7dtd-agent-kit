@@ -246,7 +246,7 @@ def _register():
         """Build the distant mesh of prefabs (<name>.mesh, what the game shows of a POI from far away) and put it beside
         each one, replacing an old one, or in out_dir. Do this last, after the final change to the blocks. Starts the
         agent's hidden game client in the Prefab Editor (about a minute, then seconds per prefab) and stops it again, so
-        the player's own game must be closed. prefabs: names, paths or folders. The prefab itself is not touched."""
+        the player's own game must be closed. Pass the POIs of one mod together. prefabs: names, paths or folders. The prefab itself is not touched."""
         from . import mesh
         return mesh.make(_cfg(), prefabs, out_dir)
 

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ..config import Config
-from .analyze import PrefabError, _gamedata, active_mods, use_mod_of, vanilla_only
+from .analyze import PrefabError, _gamedata, active_mods, use_mod_of
 
 MAGIC = 1835365224                  # SimpleMeshFile.cHeader
 STAGE = "7dtd-kit-mesh-"            # a run's own folder in LocalPrefabs, which the game searches before Mods and Data
@@ -77,7 +77,11 @@ def read(path: Path) -> Mesh:
             signs = struct.unpack_from("<H", d, take(2))[0]
         for _ in range(signs):                                  # ImposterCanvas.Write
             take(40 + (struct.unpack_from("<H", d, take(2))[0] >= 2))           # place, size, and from version 2 a flag
-            take(1, 1 + d[at])                                  # its library's name, short enough for one length byte
+            size = shift = 0                                    # its library's name, after its length in 7-bit groups
+            while (byte := d[take(1)]) & 0x80:
+                size |= (byte & 0x7F) << shift
+                shift += 7
+            take(1, size | byte << shift)
             take(16 + 3)                                        # which sign, and how it's drawn
         if at != len(d):
             raise ValueError(f"{len(d) - at} bytes too many")
@@ -121,89 +125,83 @@ def _targets(cfg: Config, bases: list[Path], out: str | None) -> dict[Path, Path
     return targets
 
 
-def _mod_blocks(cfg: Config, bases: list[Path]) -> dict[str, set[str]]:
-    """The blocks the prefabs place that the game itself doesn't have -> the prefabs that place them."""
+def _blocks(bases: list[Path]) -> dict[str, set[str]]:
+    """The blocks the prefabs place -> the prefabs that place them."""
     from .scripts.tts import Prefab, read_nim
     import numpy as np
     out: dict[str, set[str]] = {}
-    with vanilla_only():
-        gd = _gamedata(cfg)
     for base in bases:
         nim = base.with_name(base.name + ".blocks.nim")
         if not nim.is_file():
             raise PrefabError(f"{base.name} has no {nim.name}, so the game can't load it.")
         _, names = read_nim(str(nim))
         for i in np.unique(Prefab(f"{base}.tts").blocks & 0xFFFF).tolist():
-            name = names.get(i)
-            if i and name and not gd.exists(name):
-                out.setdefault(name, set()).add(base.name)
+            if i and names.get(i):
+                out.setdefault(names[i], set()).add(base.name)
     return out
 
 
 def _mods_of(bases: list[Path]) -> list[Path]:
-    """The mods in use for any of the prefabs (SDTDKIT_MODS and the mod each one lives in) that can change how a block
-    looks, one of the game's own too."""
-    out: list[Path] = []
+    """The mods in use for the prefabs (SDTDKIT_MODS and the mod each one lives in) that can change how a block looks,
+    one of the game's own too. They're loaded for the whole run, so prefabs that need different ones can't share it."""
+    need: dict[tuple[Path, ...], str] = {}
     for base in bases:
         use_mod_of(base)
-        out += [Path(m).resolve() for m in active_mods().split(os.pathsep) if m and os.path.isdir(m)]
-    return [m for m in dict.fromkeys(out) if any((m / "Config" / f).is_file() for f in DRAWS) or any(m.glob("*.dll"))]
+        mods = [Path(m).resolve() for m in active_mods().split(os.pathsep) if m and os.path.isdir(m)]
+        need.setdefault(tuple(m for m in dict.fromkeys(mods) if any((m / "Config" / f).is_file() for f in DRAWS)
+                              or any(m.glob("*.dll"))), base.name)
+    if len(need) > 1:
+        raise PrefabError("These prefabs need different mods, which would show in each other's meshes: "
+                          + "; ".join(f"{name} {', '.join(m.name for m in mods) or 'none'}" for mods, name in need.items())
+                          + ". Do the prefabs of one mod at a time.")
+    return list(next(iter(need), ()))
 
 
 def make(cfg: Config, prefabs: list[str], out: str | None = None, timeout: float = 120) -> dict:
     """Build the .mesh of each prefab (a name, a path, or a folder of them) and put it beside the prefab, or in `out`.
-    Starts the agent's client and stops it again; one that is already at its main menu or in the Prefab Editor with
-    nothing unsaved is used, and left in the editor. `timeout` is per prefab."""
-    from .. import agentclient, bridge, mods
+    Starts the agent's client for it and stops it again. It never uses one that is running: that may be someone's test,
+    and what they did in the editor could show in the mesh. `timeout` is per prefab."""
+    from .. import agentclient, mods
     bases = _prefabs(cfg, prefabs)
     targets = _targets(cfg, bases, out)
-    custom = _mod_blocks(cfg, bases)
-    was_running = agentclient.running(cfg)
-    if not was_running and mods.client_running():
+    blocks = _blocks(bases)
+    wanted = _mods_of(bases)
+    if agentclient.running(cfg):
+        raise agentclient.ClientError("The agent client is running, maybe for someone's test. Stop it (`7dtd-kit client stop`) when "
+                                      "nobody needs it, and run this again: a distant mesh needs a fresh one.")
+    if mods.client_running():
         raise agentclient.ClientError("The player's own game is running, and Steam runs one copy at a time. Ask them to close it "
                                       "first: building a distant mesh needs the agent's own client.")
-    wanted = _mods_of(bases)
-    if was_running and wanted:
-        raise agentclient.ClientError(f"These prefabs need {', '.join(m.name for m in wanted)}, and the agent client is already running "
-                                      "without the kit's copy. Stop it (`7dtd-kit client stop`) when nobody needs it, and run this again.")
     done: list[dict] = []
-    added: list[Path] = []
-    stage = None
-    stuck = False
+    ours: list[Path] = []                                        # every folder this run makes
     try:
-        added += _add_mods(cfg, wanted)
-        t0 = time.monotonic()
-        agentclient.prefab_editor(cfg)
-        ready = round(time.monotonic() - t0, 1)
-        _check_blocks(cfg, custom)
-        local = agentclient.data_dir(cfg) / "LocalPrefabs"
-        local.mkdir(exist_ok=True)
-        stage = Path(tempfile.mkdtemp(prefix=STAGE, dir=local))
+        _add_mods(cfg, wanted, ours)
         try:
+            t0 = time.monotonic()
+            agentclient.prefab_editor(cfg)
+            ready = round(time.monotonic() - t0, 1)
+            _check_blocks(cfg, blocks)
+            local = agentclient.data_dir(cfg) / "LocalPrefabs"
+            local.mkdir(exist_ok=True)
+            stage = Path(tempfile.mkdtemp(prefix=STAGE, dir=local))
+            ours.append(stage)
             for base in bases:
                 done.append(_convert(cfg, base, stage, targets[base], timeout))
-        except BaseException:
-            stuck = True
-            raise
-    finally:
-        try:
-            if not was_running or stuck:          # a mesh the game is still building would go to whatever is loaded next
-                agentclient.stop(cfg)
-            elif stage:                           # not the simplified copy, which is gone after this
-                bridge.call(cfg, "agent", "call", {"path": "PrefabEditModeManager.Instance.NewVoxelPrefab"}, timeout=60)
         finally:
-            for folder in [*added, *([stage] if stage else [])]:                 # only what this run made
-                shutil.rmtree(folder, ignore_errors=True)
-    res: dict = {"ok": all(d["ok"] for d in done), "meshes": done, "editor_ready_seconds": ready}
-    if was_running:
-        res["client"] = "The agent client is still in the Prefab Editor (`7dtd-kit client stop` ends it)."
-    return res
+            agentclient.stop(cfg)
+    finally:
+        for folder in ours:
+            shutil.rmtree(folder, ignore_errors=True)
+    return {"ok": all(d["ok"] for d in done), "meshes": done, "editor_ready_seconds": ready}
 
 
-def _add_mods(cfg: Config, wanted: list[Path]) -> list[Path]:
-    """Copy these mods into the agent client's own Mods, which load ahead of the game's, and return the copies. A copy
-    that is there already may be another version, under test: it's not ours to replace, or to draw a prefab with."""
+def _add_mods(cfg: Config, wanted: list[Path], ours: list[Path]):
+    """Copy these mods into the agent client's own Mods, which load ahead of the game's, adding each folder made to
+    `ours`. A copy that is there already may be another version, under test: it's not ours to replace, or to draw a
+    prefab with."""
     from .. import agentclient, mods
+    if not wanted:
+        return
     folder = agentclient.data_dir(cfg) / "Mods"
     there = {}
     for m in folder.iterdir():
@@ -216,28 +214,31 @@ def _add_mods(cfg: Config, wanted: list[Path]) -> list[Path]:
         if old:
             raise agentclient.ClientError(f"The agent client has its own copy of {mod.name} ({old}), maybe left by a test. "
                                           "Take it out when nobody needs it, and run this again.")
-    added = []
-    try:
-        for mod in wanted:
-            added.append(folder / mod.name)
-            mods.deploy(cfg, mod, folder)
-    except BaseException:
-        for copy in added:
-            shutil.rmtree(copy, ignore_errors=True)
-        raise
-    return added
+    copies = Path(tempfile.mkdtemp(prefix=STAGE, dir=agentclient.home(cfg)))
+    ours.append(copies)
+    for mod in wanted:                                           # moved in whole, so no start ever finds half a mod
+        made = Path(mods.deploy(cfg, mod, copies)["to"])
+        ours.append(folder / mod.name)
+        made.rename(folder / mod.name)
 
 
-def _check_blocks(cfg: Config, custom: dict[str, set[str]]):
-    """The editor quietly swaps a block it doesn't know for a placeholder, which would end up in the mesh."""
+def _check_blocks(cfg: Config, blocks: dict[str, set[str]]):
+    """The editor quietly swaps a block it doesn't know for a placeholder, which would end up in the mesh. A mod can take
+    out a block of the game's, so this asks about them all."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from .. import agentclient, bridge
-    missing = [n for n in sorted(custom)
-               if bridge.call(cfg, "agent", "call", {"path": "Block.GetBlockByName", "args": [n]}).get("result") is None]
+
+    def known(name):
+        return bridge.call(cfg, "agent", "call", {"path": "Block.GetBlockByName", "args": [name]}, timeout=60).get("result") is not None
+    names = sorted(blocks)
+    with ThreadPoolExecutor(8) as ex:                            # the game answers several in one frame
+        missing = [n for n, ok in zip(names, ex.map(known, names)) if not ok]
     if missing:
-        users = sorted(set().union(*(custom[n] for n in missing)))
+        users = sorted(set().union(*(blocks[n] for n in missing)))
         raise agentclient.ClientError(f"The game doesn't know {len(missing)} blocks of {', '.join(users)}: "
-                                      f"{', '.join(missing[:10])}. Name the mod that adds them in SDTDKIT_MODS, "
-                                      "or check that it loads (`7dtd-kit mod load-check`).")
+                                      f"{', '.join(missing[:10])}. Name the mod that adds them in SDTDKIT_MODS, check that it "
+                                      "loads (`7dtd-kit mod load-check`), or see if an installed mod takes them out.")
 
 
 def _sign_blocks(cfg: Config, base: Path) -> int:

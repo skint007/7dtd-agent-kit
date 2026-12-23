@@ -354,7 +354,8 @@ def _main_menu(cfg: Config, timeout: float = 180) -> dict:
         if (menu or "windowEula" in (s.get("open_windows") or [])) and not bridge.call(
                 cfg, "agent", "call", {"path": "GameManager.HasAcceptedLatestEula"}, timeout=10).get("result"):
             raise ClientError("The game is showing its EULA in the agent client's fresh profile. Ask the user to accept it "
-                              "(they agreed to it for their own game), then: bridge call agent ui_set "
+                              "(they agreed to it for their own game). Then, with the client running (`7dtd-kit client launch` "
+                              "starts it): bridge call agent ui_set "
                               "{window: windowEula, path: textScroll/scrollbar, value: 1} and ui_press {window: windowEula, path: btnAccept}. "
                               "If the window is gone, `7dtd-kit client stop` and start again to see it.")
         return menu
@@ -362,29 +363,17 @@ def _main_menu(cfg: Config, timeout: float = 180) -> dict:
 
 
 def prefab_editor(cfg: Config, timeout: float = 150) -> dict:
-    """Get the agent's client into the game's Prefab Editor, starting it if needed. One that is in a world, or has
-    unsaved work in the editor, is left alone, and one that is still starting is waited for."""
-    if not running(cfg):
-        launch(cfg)
-
-    def editing() -> bool:
-        return bool(bridge.call(cfg, "agent", "call", {"path": "PrefabEditModeManager.Instance.IsActive"}, timeout=10).get("result"))
-    st = _main_menu(cfg)
-    if st.get("in_world") and not editing():
-        raise ClientError("The agent client is in a world, which may be someone's test. Stop it (`7dtd-kit client stop`) "
-                          "when nobody needs it, and run this again.")
-    if st.get("in_world"):
-        if bridge.call(cfg, "agent", "inspect", {"path": "PrefabEditModeManager.Instance.NeedsSaving"}, timeout=10).get("value"):
-            raise ClientError("The agent client's Prefab Editor has unsaved changes. Save them there, or stop the client "
-                              "(`7dtd-kit client stop`) to drop them, and run this again.")
-    else:
-        bridge.call(cfg, "agent", "console", {"command": "prefabeditor"})
+    """Start the agent's client in the game's Prefab Editor."""
+    launch(cfg)
+    _main_menu(cfg)
+    bridge.call(cfg, "agent", "console", {"command": "prefabeditor"})
 
     def ready(s: dict) -> bool:
-        if not s.get("in_world") or "loadingScreen" in (s.get("open_windows") or []) or not editing():
+        if not s.get("in_world") or "loadingScreen" in (s.get("open_windows") or []):
             return False
         # The editor opens the last prefab a second after it starts, or a new one. Before that it could replace ours.
-        return bool(bridge.call(cfg, "agent", "inspect", {"path": "PrefabEditModeManager.Instance.VoxelPrefab"}, timeout=10).get("value"))
+        return bool(bridge.call(cfg, "agent", "call", {"path": "PrefabEditModeManager.Instance.IsActive"}, timeout=10).get("result")
+                    and bridge.call(cfg, "agent", "inspect", {"path": "PrefabEditModeManager.Instance.VoxelPrefab"}, timeout=10).get("value"))
     return _wait(cfg, ready, timeout, "the Prefab Editor", interval=1)
 
 
