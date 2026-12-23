@@ -36,13 +36,36 @@ FLOAT_GAP = 0.3       # a block standing on one whose top is this far under its 
 SLEEPER_TRIGGER = {"active": 0, "passive": 1, "attack": 2, "trigger": 3, "wander": 4}   # the low bits of a volume's flags
 
 
-# V3.5 clear POIs by tier: median sum of volume maxima, then the target for the stash
-# (median largest encounter, raised to three at tier 1 so it stands out from pairs).
-SLEEPER_TARGETS = {1: (8, 3), 2: (15, 3), 3: (23, 4), 4: (42, 5), 5: (110, 7)}
+# V3.5 clear POIs by tier, scripted (SVS) spawns counted: the median total, then the loot-room fight to aim for. That fight
+# is every volume in the loot room and those linked to them (SleeperVolume.TouchGroup): median 3, 3, 5, 7, 15, mean 2.9,
+# 3.8, 5.7, 8.5, 16.8.
+SLEEPER_TARGETS = {1: (8, 3), 2: (15, 4), 3: (23, 6), 4: (43, 8), 5: (176, 15)}
+LOOT_LEAST = {1: 3, 2: 3, 3: 4, 4: 5, 5: 7}         # a loot room with fewer spots than this is too small for its tier
 
 
-# Lower quartile of the number of groups of three or more, with at least the stash itself.
-LARGE_GROUPS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 14}
+# The biggest POIs of each tier: the median floor of the largest fifth, and the total of the fullest tenth. Within a tier
+# vanilla's total hardly grows with the floor, but its POIs don't get much larger than this either.
+SLEEPER_FULL = {1: (427, 10), 2: (797, 18), 3: (1229, 27), 4: (2365, 52), 5: (7385, 226)}
+SLEEPER_SMALL = {5: ((1710, 136), 3443)}            # tier 5 alone has fewer in small ones: its smallest fifth, and the median floor
+
+
+# The most for a fight outside the loot room: about vanilla's second biggest (median 2, 3, 3, 5, 11).
+ROOM_PEAK = {1: 2, 2: 3, 3: 4, 4: 6, 5: 11}
+
+
+# Lower quartile of the number of fights of three or more, with at least the stash itself.
+LARGE_GROUPS = {1: 1, 2: 1, 3: 2, 4: 6, 5: 24}
+
+
+def sleeper_total(tier, floor=None):
+    """How many sleepers (volume maxima) a tier's POI has: vanilla's median, and for one with more indoor floor cells than
+    vanilla's biggest up to vanilla's fullest, reached at twice that floor. A small tier 5 has fewer."""
+    median, (big, full) = SLEEPER_TARGETS[tier][0], SLEEPER_FULL[tier]
+    if floor and tier in SLEEPER_SMALL:
+        (small, fewest), usual = SLEEPER_SMALL[tier]
+        median -= (median - fewest) * min(1, max(0, (usual - floor) / (usual - small)))
+    over = min(1, max(0, (floor or 0) / big - 1))
+    return round(median + (full - median) * over)
 
 
 # V3.5 clear POIs by tier: percent of sleeper volumes by how they wake, passive ones left out. "active" rooms
@@ -89,13 +112,16 @@ def sleeper_wakes(tier, counts, rng, *, loot_room=-1, triggerable=None):
 def sleeper_plan(tier, capacities, rng, *, loot_room=-1, total=None):
     """Plan maximum spawns for rooms in route order. Capacities are usable normal spawn sites,
     excluding infested extras. Zero means quiet: omit that volume and its markers. Pass a seeded
-    random.Random. The loot room defaults to the last room. No blocks or volumes are changed."""
+    random.Random. The loot room defaults to the last room and takes what it has spots for, up to the
+    tier's target (link a second volume to it for the rest: Builder.sleeper_volume link=). total: see
+    sleeper_total. No blocks or volumes are changed."""
     if tier not in SLEEPER_TARGETS or not capacities or not -len(capacities) <= loot_room < len(capacities):
         raise ValueError("Use tier 1-5 and choose a loot room in the route")
     budget, peak = SLEEPER_TARGETS[tier]
     if total is not None:
         budget = total
     loot_room %= len(capacities)
+    peak = max(LOOT_LEAST[tier], min(peak, capacities[loot_room])) if isinstance(capacities[loot_room], int) else peak
     if any(not isinstance(c, int) or c < 0 for c in capacities) or not isinstance(budget, int) or budget < peak:
         raise ValueError(f"Use nonnegative integer capacities and a total of at least {peak}")
     if capacities[loot_room] < peak:
@@ -106,11 +132,12 @@ def sleeper_plan(tier, capacities, rng, *, loot_room=-1, total=None):
     # Reserve roughly a quarter of the route for quiet rooms, preferring small spaces.
     order = [i for i, c in enumerate(capacities) if c and i != loot_room]
     rng.shuffle(order)
-    order.sort(key=lambda i: min(capacities[i], peak - 1), reverse=True)
+    most = min(peak - 1, ROOM_PEAK[tier])
+    order.sort(key=lambda i: min(capacities[i], most), reverse=True)
     # With a long route, don't spend the entire budget on one sleeper per room.
     bursts = min(LARGE_GROUPS[tier] - 1, sum(capacities[i] >= 3 for i in order), left // 3)
     active = order[:min(left - 2 * bursts, len(capacities) - 1 - len(capacities) // 4)]
-    if sum(min(capacities[i], peak - 1) for i in active) < left:
+    if sum(min(capacities[i], most) for i in active) < left:
         raise ValueError("Add more spawn sites or reduce total to keep quiet rooms and a stronger loot room")
     for j, i in enumerate(active):
         counts[i] = 3 if j < bursts else 1
@@ -118,12 +145,12 @@ def sleeper_plan(tier, capacities, rng, *, loot_room=-1, total=None):
     # Mix singles, pairs and bursts. Backfill only when the first pass undershoots the budget.
     rng.shuffle(active)
     for i in active:
-        limit = min(capacities[i], peak - 1)
+        limit = min(capacities[i], most)
         extra = min(left, rng.randrange(limit - counts[i] + 1))
         counts[i] += extra
         left -= extra
     for i in active:
-        extra = min(left, min(capacities[i], peak - 1) - counts[i])
+        extra = min(left, min(capacities[i], most) - counts[i])
         counts[i] += extra
         left -= extra
     return counts
@@ -489,7 +516,7 @@ class Builder:
 
     # ---- volumes ----
     def sleeper_volume(self, x0, y0, z0, x1, y1, z1, group, smin, smax, flags=0, priority=True, boss=False, label="",
-                       trigger=None, triggered_by=()):
+                       trigger=None, triggered_by=(), link=0):
         """A box of sleepers. The box is also what wakes them, so fit it to the room: a player stepping into it,
         or a noise made inside it (a gunshot, a broken block), wakes the volume, wherever its sleepers lie. A box
         that takes in the corridor outside a loot room wakes the loot room from the corridor.
@@ -498,13 +525,17 @@ class Builder:
         default); "attack" they wake and go for the player the moment one steps into the box (vanilla's usual
         loot room: 45% of them, 37% active); "passive" noise never wakes them; "wander" they wake and roam;
         "trigger" with triggered_by=(channel,): they only appear when that channel fires - a trigger_volume the
-        player walks into, or a key rack / switch (13% of vanilla loot rooms)."""
+        player walks into, or a key rack / switch (13% of vanilla loot rooms).
+
+        link: volumes with the same number (1 and up) wake together, whichever of them the player steps into. Vanilla
+        makes its big fights this way, a room and the closet or balcony off it. Link a loot room to a space reached
+        from it, not to the room before it, or it wakes before the player gets there. "trigger" volumes don't link."""
         lo = (min(x0, x1), min(y0, y1), min(z0, z1))
         hi = (max(x0, x1), max(y0, y1), max(z0, z1))
         if trigger is not None:
             flags = (flags & ~7) | SLEEPER_TRIGGER[trigger]
         self.volumes.append(dict(start=lo, size=tuple(h - l + 1 for l, h in zip(lo, hi)), group=group, smin=smin, smax=smax,
-                                 flags=flags, priority=priority, boss=boss, label=label, triggered_by=tuple(triggered_by)))
+                                 flags=flags, priority=priority, boss=boss, label=label, triggered_by=tuple(triggered_by), link=link))
 
     def trigger_volume(self, x0, y0, z0, x1, y1, z1, fires):
         """A box that fires trigger channels (1-255) when a player walks into it: wakes sleeper volumes made with
@@ -563,7 +594,7 @@ class Builder:
         if vs:
             L.append(f'  <property name="SleeperVolumeSize" value="{"#".join("%d, %d, %d" % v["size"] for v in vs)}" />')
             L.append(f'  <property name="SleeperVolumeStart" value="{"#".join("%d, %d, %d" % v["start"] for v in vs)}" />')
-            L.append(f'  <property name="SleeperVolumeGroupId" value="{",".join("0" for _ in vs)}" />')
+            L.append(f'  <property name="SleeperVolumeGroupId" value="{",".join(str(v.get("link", 0)) for v in vs)}" />')
             L.append(f'  <property name="SleeperVolumeGroup" value="{",".join("%s,%d,%d" % (v["group"], v["smin"], v["smax"]) for v in vs)}" />')
             L.append(f'  <property name="SleeperIsLootVolume" value="{",".join(str(v["priority"]) for v in vs)}" />')
             L.append(f'  <property name="SleeperIsQuestExclude" value="{",".join("False" for _ in vs)}" />')

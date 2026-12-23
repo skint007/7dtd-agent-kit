@@ -82,19 +82,28 @@ Place normal sleeper blocks only in occupied areas. Check `len(b.sleepers_in(v))
 adding infested markers. Give each group alternate sites, keep its box in one room and walk the route.
 The planner returns maxima. A smaller minimum permits variation between runs.
 
-| Tier | Total maximum | Stash group |
-| --- | ---: | ---: |
-| 1 | 8 | 3 |
-| 2 | 15 | 3 |
-| 3 | 23 | 4 |
-| 4 | 42 | 5 |
-| 5 | 110 | 7 |
+| Tier | Total | Loot-room fight | Biggest other fight |
+| --- | ---: | ---: | ---: |
+| 1 | 8 | 3 | 2 |
+| 2 | 15 | 4 | 3 |
+| 3 | 23 | 6 | 4 |
+| 4 | 43 | 8 | 6 |
+| 5 | 176 | 15 | 11 |
 
-Totals are medians for V3.5 clear POIs. The stash target uses the median largest group, raised from two
-to three in tier 1. Pass `total=` to adjust for a small or large route. The planner reserves about a
-quarter of areas as quiet and refuses budgets that exceed the remaining capacity. `poi design` checks
-group maxima and counts indoor floor areas of at least 16 cells without normal sleeper sites. These are
-planning estimates. A marker can be one of several possible spawn points.
+Totals are medians for V3.5 clear POIs, scripted waves counted. Vanilla's total hardly grows with the floor in tiers 1
+to 4, so a much bigger building than vanilla's feels empty: keep it near vanilla's size, or pass
+`total=sleeper_total(tier, floor_cells)`, which goes up to vanilla's fullest POIs. The planner reserves about a quarter
+of areas as quiet and refuses budgets that exceed the remaining capacity.
+
+**The loot-room fight is everything that wakes together**: every volume in the room and those linked to them. Two
+in five vanilla tier 3 to 5 loot rooms are linked to a volume outside. Link a small loot room to a closet, balcony or back
+room reached from it with `b.sleeper_volume(..., link=1)` on both, never to the room before it, or the stash wakes
+early. From tier 4 most vanilla loot rooms use a tougher group: `GroupZomBadass`, or one that fits the place
+(`GroupZomSoldier`, `ZomUtilityWorker`, `GroupSpecialInfected`).
+
+For a finished POI run `7dtd-kit poi edit rebalance-sleepers <src> <out>`: it raises the loot-room fight and the total
+within the spawn spots, adds spots on free floor and changes nothing else. `poi design` reports `few-sleepers` under
+nine in ten vanilla POIs and `light-loot-encounter` under the target.
 
 ## Loot room
 

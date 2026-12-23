@@ -10,6 +10,21 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.18.0 (2026-12-23)
+
+- Scripted POIs get as many zombies as vanilla's. The loot-room fight was counted as its biggest single sleeper volume,
+  and zombies that vanilla spawns from scripts weren't counted at all. `sleeper_plan` now aims for a loot-room fight of
+  3, 4, 6, 8 and 15 for tiers 1 to 5 (was 3, 3, 4, 5, 7) and a tier 5 total of 176 (was 110).
+- New: `7dtd-kit poi edit rebalance-sleepers <src> <out>` does the same for a finished POI. It raises the loot-room fight
+  and the total within the spawn spots, adds spots on free floor, gives generic tier 4 and 5 loot rooms vanilla's tough
+  mix, and changes nothing else.
+- New: `Builder.sleeper_volume(link=)` makes volumes wake together, as vanilla does for its big fights.
+  `sleeper_total(tier, floor)` gives the total for a building's size.
+- `poi design` counts linked volumes and scripted waves in the loot-room fight, and warns with `few-sleepers` when a POI
+  has fewer than nine in ten vanilla ones of its tier.
+- A script whose rooms can't hold the new tier 5 total now stops in `sleeper_plan`: add spawn sites, or pass `total=`.
+- Run `7dtd-kit install-skill <agent>` after updating: the flow reference covers it.
+
 ## 0.17.0 (2026-12-23)
 
 - New: `7dtd-kit poi mesh <prefab>...` (MCP `poi_mesh`) builds a POI's distant mesh, the `.mesh` file the game shows

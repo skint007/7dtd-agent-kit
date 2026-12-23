@@ -48,6 +48,7 @@ The checks combine measurements of vanilla POIs with problems players spotted du
 from __future__ import annotations
 
 import json
+import math
 import re
 import struct
 from collections import Counter, deque
@@ -2421,23 +2422,68 @@ def _wake_check(tier, props, maxima):
     return (stats if wakes else {}), findings
 
 
-def _pacing(tier, props, rooms, loot, volume):
+def _spawn_maxima(props: dict) -> list[int]:
+    """The most each sleeper volume spawns: its group maximum and what its SVS<index> script adds (MinScript)."""
+    maxima = [int(s) if s.strip().isdigit() else 0 for s in props.get("SleeperVolumeGroup", "").split(",")[2::3]]
+    for i in range(len(maxima)):
+        for cmd in props.get(f"SVS{i}", "").split("^"):
+            words = cmd.split()
+            if words[:1] == ["spawn"] and len(words) > 1:
+                try:
+                    maxima[i] += math.ceil(float(words[-1])) if len(words) > 2 else 1
+                except ValueError:
+                    continue
+    return maxima
+
+
+def _loot_fight(props: dict, loot: dict, index: int | None, maxima: list[int]) -> set[int]:
+    """The volumes that wake when a player walks into the loot room: `index` (its own), others in the room, and those
+    linked to any of them by SleeperVolumeGroupId."""
+    if index is None:
+        return set()
+    starts, sizes = ([tuple(int(v) for v in s.split(",")) for s in props.get(k, "").split("#") if s.strip()]
+                     for k in ("SleeperVolumeStart", "SleeperVolumeSize"))
+    ids = [x.strip() for x in props.get("SleeperVolumeGroupId", "").split(",")]
+    n = min(len(starts), len(sizes), len(maxima))
+    ids += ["0"] * (n - len(ids))
+    cells = loot.get("_cells") or set()
+    floor = {(x, z) for x, _, z in cells}
+    here = {index}
+    for i in range(n):
+        shared = {(x, z) for x, y, z in cells if all(starts[i][k] <= c < starts[i][k] + sizes[i][k] for k, c in enumerate((x, y, z)))}
+        if shared and (2 * len(shared) >= len(floor) or 2 * len(shared) >= sizes[i][0] * sizes[i][2]):
+            here.add(i)
+    linked = {ids[i] for i in here if i < n and ids[i].isdigit() and int(ids[i])}
+    return here | {i for i in range(n) if ids[i] in linked}
+
+
+# The total (volume maxima and scripts) nine in ten V3.5 clear POIs of the tier have at least.
+FEWEST_SLEEPERS = {1: 6, 2: 13, 3: 19, 4: 32, 5: 131}
+
+
+def _pacing(tier, props, rooms, loot, volume, floor=None):
     """Volume limits describe possible encounters. Markers are alternate sites, not extra zombies."""
-    from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS
-    groups = props.get("SleeperVolumeGroup", "").split(",")
-    maxima = [int(s) if s.strip().isdigit() else 0 for s in groups[2::3]]
+    from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS, sleeper_total
+    maxima = _spawn_maxima(props)
     active = [n for n in maxima if n > 0]
     wake_stats, wake_findings = _wake_check(tier, props, maxima)
     if tier not in SLEEPER_TARGETS or not active:
         return wake_stats, wake_findings
-    target, peak = SLEEPER_TARGETS[tier]
+    target, peak = sleeper_total(tier, floor), SLEEPER_TARGETS[tier][1]
     quiet = sum(r["sleeper_sites"] == 0 for r in rooms)
     small = sum(n <= 2 for n in active)
     index = volume.get("volume") if volume else None
-    stash = maxima[index] if index is not None and index < len(maxima) else None
+    fight = _loot_fight(props, loot, index, maxima) if loot else set()
+    stash = sum(maxima[i] for i in fight if i < len(maxima)) if fight else None
     stats = dict(quiet_rooms=quiet, encounter_sizes=dict(Counter(active)), sleeper_spawn_max=sum(active),
                  tier_spawn_target=target, loot_spawn_max=stash, loot_spawn_target=peak)
     findings = []
+    if sum(active) < FEWEST_SLEEPERS[tier]:
+        findings.append(dict(check="few-sleepers", severity="warn",
+                             message=f"{sum(active)} sleepers at most in the whole POI. Nine in ten vanilla tier {tier} POIs have "
+                                     f"{FEWEST_SLEEPERS[tier]} or more, and the median is {SLEEPER_TARGETS[tier][0]}. "
+                                     "`7dtd-kit poi edit rebalance-sleepers <src> <out>` raises the counts within the spawn "
+                                     "spots there are."))
     # A short route can fall below the tier quota while still having plenty of variety.
     mostly_small = 4 * small >= 3 * len(active)
     flat = len(active) >= 3 and (len(set(active)) == 1 or
@@ -2450,13 +2496,15 @@ def _pacing(tier, props, rooms, loot, volume):
                                      f"with about {target} spawns across the route."))
     stats.update(wake_stats)
     findings += wake_findings
-    ordinary = sorted(n for i, n in enumerate(maxima) if i != index and n > 0)
+    ordinary = sorted(n for i, n in enumerate(maxima) if i not in fight and n > 0)
     typical = ordinary[len(ordinary) // 2] if ordinary else 0
     if loot and (not loot["open"] or volume) and (stash is None or stash < peak or stash <= typical):
         findings.append(dict(check="light-loot-encounter", severity="info", cells=[loot["at"]],
-                             message=f"The stash has {'no matching volume' if stash is None else f'a maximum of {stash} spawns'}. "
-                                     f"Plan a stronger fight than a typical room, around {peak} at tier {tier}. "
-                                     "Fit the volume to the room and check its normal spawn sites."))
+                             message=f"The stash has {'no matching volume' if stash is None else f'a fight of {stash} at most'}. "
+                                     f"Plan a stronger fight than a typical room, around {peak} at tier {tier}: every volume in the "
+                                     "loot room and those linked to them (Builder.sleeper_volume link=) wake together. "
+                                     "Fit the volume to the room and check its normal spawn sites, or run "
+                                     "`7dtd-kit poi edit rebalance-sleepers <src> <out>`."))
     return stats, findings
 
 
@@ -2512,7 +2560,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
         s.update(o_stats)
         findings += o_find
     volume = _loot_volume(props, loot, g) if loot else None
-    pacing, advice = _pacing(t, props, m["rooms"], loot, volume)
+    pacing, advice = _pacing(t, props, m["rooms"], loot, volume, s.get("floor_cells"))
     s.update(pacing)
     findings += advice
     if loot:
