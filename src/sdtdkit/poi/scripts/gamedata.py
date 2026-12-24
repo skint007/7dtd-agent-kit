@@ -440,6 +440,10 @@ class GameData:
                         cls = p.get("value")
         return cls, features
 
+    def composite_features(self, name):
+        """The tile entity features of a block (TEFeatureStorage, TEFeatureCanvas...), or None without any."""
+        return self._composite(self._lookup(name))[1]
+
     def _composite_fault(self, d):
         """The Stop reason for a block of class CompositeTileEntity with no features, or None."""
         cls, features = self._composite(d)

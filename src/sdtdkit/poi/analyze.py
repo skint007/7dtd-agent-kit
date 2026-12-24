@@ -440,6 +440,7 @@ def lot_size_problem(tags: str, sx: int, sz: int) -> tuple[str, str] | None:
 
 def lint(cfg: Config, path: str) -> dict:
     """Problems that keep a POI out of the game or out of world generation. `path` is a mod folder or a prefab."""
+    from .mesh import stale
     p = Path(path).expanduser().resolve()
     errors, warnings, prefabs = [], [], []
     if (p / "ModInfo.xml").is_file() or p.is_dir() and not list(p.glob("*.tts")):
@@ -462,9 +463,12 @@ def lint(cfg: Config, path: str) -> dict:
         for ext, why in ((".xml", "properties (size, tags, tier, sleepers)"), (".blocks.nim", "block id map")):
             if not b.with_name(name + ext).is_file():
                 errors.append(f"{name}: {name}{ext} missing ({why}).")
-        for ext, why in ((".ins", "decoration/instance data"), (".mesh", "distant view mesh; stale or missing ones show a wrong far-away silhouette"), (".jpg", "preview image")):
+        for ext, why in ((".ins", "decoration/instance data"), (".mesh", "distant mesh: without one nothing stands there from far away; `7dtd-kit poi mesh` builds it"), (".jpg", "preview image")):
             if not b.with_name(name + ext).is_file():
                 warnings.append(f"{name}: no {name}{ext} ({why}).")
+        if stale(b):
+            warnings.append(f"{name}: {name}.mesh is older than {name}.tts, so from far away the game may show the building "
+                            "as it was. If its outside changed, rebuild it with `7dtd-kit poi mesh`.")
         props = xml_props(b)
         if not props:
             continue

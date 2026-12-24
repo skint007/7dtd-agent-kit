@@ -301,29 +301,33 @@ def _kill_tree(p: psutil.Process):
 def stop(cfg: Config, timeout: float = 40) -> dict:
     p = _proc(cfg)
     how = "not running"
-    if p:
-        how = "quit"
-        try:
-            bridge.call(cfg, "agent", "quit", timeout=5)
-        except Exception:
-            how = "terminate"
-        try:
-            p.wait(timeout)
-        except psutil.TimeoutExpired:
-            how += ", then terminated after timeout"
-            _kill_tree(p)
-    # Under Proton a wineserver for our prefix can outlive the game and block the next launch.
-    prefix = str(home(cfg) / "prefix")
-    for q in psutil.process_iter(["name"]):
-        if q.info["name"] == "wineserver":
+    try:
+        if p:
+            how = "quit"
             try:
-                if q.environ().get("STEAM_COMPAT_DATA_PATH") == prefix:
-                    q.kill()
-            except psutil.Error:
-                pass
-    st = _state(cfg)
-    st["pid"] = None
-    _save_state(cfg, st)
+                bridge.call(cfg, "agent", "quit", timeout=5)
+            except Exception:
+                how = "terminate"
+            p.wait(timeout)
+    except psutil.TimeoutExpired:
+        how += ", then terminated after timeout"
+        _kill_tree(p)
+    except BaseException:               # the kit itself is being stopped: no time to wait, but don't leave the game behind
+        _kill_tree(p)
+        raise
+    finally:
+        # Under Proton a wineserver for our prefix can outlive the game and block the next launch.
+        prefix = str(home(cfg) / "prefix")
+        for q in psutil.process_iter(["name"]):
+            if q.info["name"] == "wineserver":
+                try:
+                    if q.environ().get("STEAM_COMPAT_DATA_PATH") == prefix:
+                        q.kill()
+                except psutil.Error:
+                    pass
+        st = _state(cfg)
+        st["pid"] = None
+        _save_state(cfg, st)
     return {"stopped": True, "how": how}
 
 
@@ -343,17 +347,64 @@ def _wait(cfg: Config, pred, timeout: float, what: str, interval: float = 2) -> 
     raise ClientError(f"Timed out after {timeout:.0f} s waiting for {what}. Last state: {json.dumps(last)[:600]}")
 
 
+def _main_menu(cfg: Config, timeout: float = 180) -> dict:
+    """Wait for the main menu, or a world the client is already in. The game opens its EULA window on every start and
+    shuts it again by itself when the player has accepted the latest version, so only one they haven't stops us. Declining
+    shuts it too, and leads to the main menu all the same."""
+    def there(s: dict) -> bool:
+        if s.get("in_world"):
+            return True
+        menu = bool(s.get("main_menu_ready"))
+        if (menu or "windowEula" in (s.get("open_windows") or [])) and not bridge.call(
+                cfg, "agent", "call", {"path": "GameManager.HasAcceptedLatestEula"}, timeout=10).get("result"):
+            raise ClientError("The game is showing its EULA in the agent client's fresh profile. Ask the user to accept it "
+                              "(they agreed to it for their own game). Then, with the client running (`7dtd-kit client launch` "
+                              "starts it): 7dtd-kit bridge call agent ui_set "
+                              "'{\"window\": \"windowEula\", \"path\": \"textScroll/scrollbar\", \"value\": 1}' and 7dtd-kit bridge call "
+                              "agent ui_press '{\"window\": \"windowEula\", \"path\": \"btnAccept\"}'. "
+                              "If the window is gone, `7dtd-kit client stop` and start again to see it.")
+        return menu
+    return _wait(cfg, there, timeout, "the main menu (the game stops before it when Steam isn't signed in on this machine, "
+                                      "such as when the player signed in on another one: ask them, don't sign in for them)")
+
+
+# What GameUtils.StartSinglePrefabEditing sets before it starts the game: (GamePrefs getter, name, value).
+EDITOR_PREFS = (("GetString", "SandboxPreset", ""), ("GetString", "SandboxCode", ""), ("GetString", "GameWorld", "Empty"),
+                ("GetInt", "GameWorldLocationType", 4), ("GetString", "GameMode", "GameModeEditWorld"),
+                ("GetString", "GameName", "PrefabEditor"), ("GetInt", "GameSaveStorageType", 0), ("GetInt", "GameDifficulty", 1),
+                ("GetInt", "ServerVisibility", 0))
+
+
+def prefab_editor(cfg: Config, timeout: float = 150) -> dict:
+    """Start the agent's client in the game's Prefab Editor, offline. The game's own `prefabeditor` command hosts it
+    online: a lobby the player's Steam friends can see and join."""
+    launch(cfg)
+    _main_menu(cfg)
+
+    def call(path, *args):
+        return bridge.call(cfg, "agent", "call", {"path": path, "args": list(args)}, timeout=30).get("result")
+    for get, name, value in EDITOR_PREFS:
+        call("GamePrefs.Set", name, value)
+        now = call(f"GamePrefs.{get}", name)
+        if (now or "") != value and now != value:
+            raise ClientError(f"Could not set up the Prefab Editor: {name} is {now!r} instead of {value!r}.")
+    call("ConnectionManager.Instance.StartServers", "", True)
+
+    def ready(s: dict) -> bool:
+        if not s.get("in_world") or "loadingScreen" in (s.get("open_windows") or []):
+            return False
+        # The editor opens the last prefab a second after it starts, or a new one. Before that it could replace ours.
+        return bool(bridge.call(cfg, "agent", "call", {"path": "PrefabEditModeManager.Instance.IsActive"}, timeout=10).get("result")
+                    and bridge.call(cfg, "agent", "inspect", {"path": "PrefabEditModeManager.Instance.VoxelPrefab"}, timeout=10).get("value"))
+    return _wait(cfg, ready, timeout, "the Prefab Editor", interval=1)
+
+
 def play(cfg: Config, world: str = "Navezgane", name: str = "AgentTest", fresh: bool = False,
          connect: str | None = None, hidden: bool = True, timeout: float = 300) -> dict:
     """Launch if needed, get into a world (local game or a server), spawn, and return once input works."""
     if not running(cfg) or not _bridge_ready(cfg):
         launch(cfg, hidden=hidden)
-    st = _wait(cfg, lambda s: s.get("main_menu_ready") or s.get("in_world") or "windowEula" in (s.get("open_windows") or []),
-               180, "the main menu")
-    if "windowEula" in (st.get("open_windows") or []):
-        raise ClientError("The game is showing its EULA in the agent client's fresh profile. Ask the user to accept it "
-                          "(they agreed to it for their own game), then: bridge call agent ui_set "
-                          "{window: windowEula, path: textScroll/scrollbar, value: 1} and ui_press {window: windowEula, path: btnAccept}.")
+    st = _main_menu(cfg)
     if st.get("in_world"):
         bridge.call(cfg, "agent", "game_exit")
         _wait(cfg, lambda s: s.get("main_menu_ready"), 90, "the main menu after leaving the world")

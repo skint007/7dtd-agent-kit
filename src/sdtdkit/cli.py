@@ -198,6 +198,16 @@ def cmd_poi(a):
         _out(poi.edit(cfg, a.operation, a.src, a.out, a.extra))
     if a.poi_cmd == "render":
         _out(poi.render(cfg, a.prefab, a.out, a.options))
+    if a.poi_cmd == "mesh":
+        from .poi import mesh
+        import signal
+
+        def stopped(*_):                # a job runner's timeout: leave through mesh.make's clean-up, once
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            sys.exit(143)
+        signal.signal(signal.SIGTERM, stopped)
+        res = mesh.make(cfg, a.prefabs, a.out, timeout=a.timeout)
+        _out(res, 0 if res["ok"] else 1)
     if a.poi_cmd == "design":
         res = poi.design(cfg, a.prefab, a.tier, refresh=a.refresh)
         _out(res, 1 if any(f["severity"] == "error" for f in res["findings"]) else 0)
@@ -527,6 +537,12 @@ def build_parser() -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("config", help="The folder holding blocks.xml, shapes.xml and painting.xml as the game builds "
                                      "them with the mods in SDTDKIT_MODS (what the POI scripts read)")
+    c.set_defaults(fn=cmd_poi)
+    c = po.add_parser("mesh", help="Build the distant mesh (<name>.mesh, what the game shows from far away) with the "
+                                   "agent's hidden game client, and put it beside the prefab")
+    c.add_argument("prefabs", nargs="+", help="Prefab names, paths, or folders (every *.tts under them)")
+    c.add_argument("--out", metavar="DIR", help="Put the .mesh files here instead (needed for the game's own prefabs)")
+    c.add_argument("--timeout", type=float, default=120, help="Seconds to wait for each prefab")
     c.set_defaults(fn=cmd_poi)
     c = po.add_parser("render", help="Textured PNG render with the game's models (needs uv + blender)")
     c.add_argument("prefab")
