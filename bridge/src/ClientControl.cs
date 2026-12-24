@@ -272,7 +272,13 @@ namespace AgentBridge
             GamePrefs.Set(EnumGamePrefs.GameSaveStorageType, (int)PlatformManager.MultiPlatform.UserDataRoaming.DefaultSaveStorage);
             GamePrefs.Instance.Load(GameIO.GetSaveGameDir() + "/gameOptions.sdf");
             GameManager.Instance.showOpenerMovieOnLoad = false;
-            NetworkConnectionError err = SingletonMonoBehaviour<ConnectionManager>.Instance.StartServers(GamePrefs.GetString(EnumGamePrefs.ServerPassword), _offline: false);
+            // Online, the game opens a lobby on the player's Steam account that their friends can see and join.
+            bool online = (bool?)p["online"] ?? false;
+            if (online && GamePrefs.GetInt(EnumGamePrefs.ServerMaxPlayerCount) < 2)
+            {
+                GamePrefs.Set(EnumGamePrefs.ServerMaxPlayerCount, 8);       // an offline game leaves it at 1
+            }
+            NetworkConnectionError err = SingletonMonoBehaviour<ConnectionManager>.Instance.StartServers(GamePrefs.GetString(EnumGamePrefs.ServerPassword), _offline: !online);
             if (err != NetworkConnectionError.NoError)
             {
                 throw new InvalidOperationException("StartServers failed: " + err);

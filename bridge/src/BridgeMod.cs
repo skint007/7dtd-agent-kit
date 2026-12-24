@@ -12,7 +12,7 @@ namespace AgentBridge
     /// </summary>
     public class BridgeMod : IModApi
     {
-        public const string Version = "0.1.2";
+        public const string Version = "0.1.3";
         internal static HttpServer Server;
         internal static string InfoFile;
 

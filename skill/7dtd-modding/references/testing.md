@@ -61,7 +61,8 @@ rendering. Use the agent client for those (below), or say so in your report.
 world and returns once the player has spawned with input working (~60 s cold, ~30 s to join a running instance).
 On Linux it runs hidden in a headless gamescope, with its own Proton prefix and user data folder: its saves,
 settings and the AgentBridge never touch the player's own game. On Windows the window shows. It loads the mods in
-the game's own `Mods` folder, so deploy the mod under test there (or into an instance it joins).
+the game's own `Mods` folder, so deploy the mod under test there (or into an instance it joins). A local game runs
+offline, so no lobby shows on the player's Steam account; to test with several players, join an instance.
 
 Drive it with `7dtd-kit bridge call agent <method>`:
 
