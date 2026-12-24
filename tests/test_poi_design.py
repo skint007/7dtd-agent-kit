@@ -2,6 +2,7 @@
 install (block definitions); skipped without one."""
 
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -810,3 +811,237 @@ def test_rungs_over_a_flight_are_flagged(kit, tmp_path):
         return b
     assert "ladder-over-stairs" in _findings(cfg, flight(5), tmp_path, "over")
     assert "ladder-over-stairs" not in _findings(cfg, flight(8), tmp_path, "beside")
+
+
+def test_sleeper_targets_and_plan(kit):
+    from prefab_builder import ROOM_PEAK, SLEEPER_TARGETS, sleeper_plan, sleeper_total
+    for tier, (total, peak) in SLEEPER_TARGETS.items():
+        caps = [peak] * 60 + [0, 0, 20]
+        counts = sleeper_plan(tier, caps, random.Random(tier))
+        assert sum(counts) == total and counts[-1] == peak and max(counts[:-1]) <= ROOM_PEAK[tier]
+    small = sleeper_plan(4, [4] * 30 + [6], random.Random(1))                    # a loot room with six spots takes six
+    assert small[-1] == 6 and sum(small) == SLEEPER_TARGETS[4][0]
+    with pytest.raises(ValueError, match="at least 5"):
+        sleeper_plan(4, [4] * 30 + [4], random.Random(1))
+    # total= is met exactly, with a loot room to match; without it, rooms that can't hold the usual total get what they can
+    assert sleeper_plan(4, [2, 2, 12], random.Random(1), total=5) == [0, 0, 5]
+    tight = sleeper_plan(4, [2] * 20 + [7], random.Random(1))
+    assert tight[-1] == 7 and sum(tight) == 7 + 2 * 15 < SLEEPER_TARGETS[4][0]
+    with pytest.raises(ValueError, match="more spawn sites"):
+        sleeper_plan(4, [2] * 10 + [7], random.Random(1))
+    # vanilla's total hardly grows with the floor, up to buildings bigger than its biggest
+    assert [sleeper_total(3, f) for f in (None, 300, 1229, 1850, 2458, 9000)] == [23, 23, 23, 25, 27, 27]
+    assert [sleeper_total(5, f) for f in (1000, 1710, 3443, 7385, 20000)] == [136, 136, 176, 176, 226]
+
+
+def test_loot_fight_counts_linked_rooms_and_waves(kit, tmp_path):
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi.analyze import xml_props
+    from sdtdkit.poi.design import _loot_fight, _pacing, _spawn_maxima
+    b = _room(Builder, paint)
+    b.sleeper_volume(1, 1, 1, 6, 4, 6, "GroupGenericZombie", 3, 3, link=2, boss=True)                # the loot room
+    b.sleeper_volume(1, 1, 5, 6, 4, 6, "GroupGenericZombie", 1, 1)                                   # in it too
+    b.sleeper_volume(9, 1, 9, 12, 4, 12, "GroupGenericZombie", 2, 2, link=2)                         # its closet
+    b.sleeper_volume(9, 1, 1, 12, 4, 4, "GroupGenericZombie", 1, 2)
+    b.sleeper_volume(1, 1, 9, 4, 4, 12, "GroupGenericZombie", 1, 1, link=1)
+    base = tmp_path / "linked"
+    b.save(str(base))
+    props = xml_props(base)
+    assert props["SleeperVolumeGroupId"] == "2,0,2,0,1"
+    loot = dict(open=False, at=(3, 1, 3), _cells={(x, 1, z) for x in range(1, 7) for z in range(1, 7)})
+    assert _loot_fight(props, loot, 0, _spawn_maxima(props)) == {0, 1, 2}
+    stats, findings = _pacing(3, props, [], loot, dict(volume=0))
+    assert stats["loot_spawn_max"] == 6 and "light-loot-encounter" not in {x["check"] for x in findings}
+    assert "few-sleepers" in {x["check"] for x in findings}                      # nine in a tier 3
+    props["SVS0"] = "sound x^spawn GroupAllFeral 1 2^waitalive 0^spawn GroupAllFeral 3^spawn GroupAllFeral"
+    props["SVS3"] = "label a^spawn GroupPrison 1^waitalive 0^loop a 3^/spawn GroupPrison 9^spawn GroupPrison 2"
+    assert _spawn_maxima(props) == [3 + 2 + 3 + 1, 1, 2, 2 + 3 + 2, 1]
+    legacy = {"SleeperVolumeStart": "1,1,1#2,2,2", "SleeperVolumeGroup": "GroupPrison,GroupPrison", "SVS1": "spawn GroupPrison 3"}
+    assert _spawn_maxima(legacy) == [5, 8]
+    fired = dict(props, SleeperVolumeFlags="2,0,3,0,0")                          # the closet waits for its channel
+    assert _loot_fight(fired, loot, 0, _spawn_maxima(fired)) == {0, 1}
+    assert _pacing(4, props, [], loot, None)[0]["loot_spawn_max"] is None
+
+
+def test_rebalance_sleepers(kit, tmp_path):
+    """Raises the loot room to the tier's fight, within its spots or with new ones on free floor, and leaves the rest."""
+    import numpy as np
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi import edit
+    from sdtdkit.poi.analyze import xml_props
+    from sdtdkit.poi.scripts.tts import Prefab, read_nim
+
+    def build(name, tier, spots, **kw):
+        b = _room(Builder, paint)
+        b.props = [("PrefabSize", "16, 10, 16"), ("YOffset", "0"), ("DifficultyTier", str(tier))]
+        b.fill(8, 1, 1, 8, 4, 14, "concreteShapes:cube", 0, paint(2))            # two rooms
+        b.put(12, 1, 13, next(n for n in sorted(b.game.blocks) if n.startswith("cntLootChestHero")), 2)
+        for x, z in spots:
+            b.put(x, 1, z, "sleeperSit", 0)
+        b.put(3, 1, 3, "sleeperBack", 0)
+        b.sleeper_volume(9, 1, 1, 14, 4, 14, kw.get("group", "GroupGenericZombie"), 1, 2, boss=True, trigger="attack")
+        b.sleeper_volume(1, 1, 1, 7, 4, 14, "GroupGenericZombie", 1, 1)
+        b.save(str(tmp_path / name))
+        return tmp_path / name
+
+    base = build("bal", 4, [(10, 3), (12, 5)])
+    old = {f.name: f.read_bytes() for f in tmp_path.iterdir()}
+    res = edit(cfg, "rebalance-sleepers", str(base), str(tmp_path / "out/bal"))
+    assert res["ok"], res["output"]
+    assert {f.name: f.read_bytes() for f in tmp_path.iterdir() if f.is_file()} == old
+    before, after = xml_props(base), xml_props(tmp_path / "out/bal")
+    groups = after.pop("SleeperVolumeGroup").split(",")
+    assert groups[:3] == ["GroupZomBadass", "7", "8"] and int(groups[5]) <= 6     # the spread between runs stays one
+    before.pop("SleeperVolumeGroup")
+    assert before == after
+    a, b_ = Prefab(f"{base}.tts"), Prefab(str(tmp_path / "out/bal.tts"))
+    names = read_nim(str(tmp_path / "out/bal.blocks.nim"))[1]
+    changed = [(int(x), int(y), int(z)) for z, y, x in np.argwhere(a.blocks != b_.blocks)]
+    new = [names[int(b_.blocks[z, y, x]) & 0xFFFF] for x, y, z in changed]
+    assert all(int(a.blocks[z, y, x]) == 0 for x, y, z in changed) and all("leeper" in n for n in new)
+    loot = [n for (x, _, _), n in zip(changed, new) if x > 8]
+    assert len(loot) + 2 == 11 and sum(not n.startswith("infested") for n in loot) + 2 == 8       # and one each, also infested
+    assert all(y == 1 for _, y, _ in changed)
+    # a themed room keeps its group, and running it again changes nothing
+    themed = build("themed", 4, [(10, 3), (12, 5)], group="GroupZomSoldier")
+    assert edit(cfg, "rebalance-sleepers", str(themed), str(tmp_path / "out/themed"))["ok"]
+    assert xml_props(tmp_path / "out/themed")["SleeperVolumeGroup"].startswith("GroupZomSoldier,7,8")
+    assert edit(cfg, "rebalance-sleepers", str(tmp_path / "out/themed"), str(tmp_path / "twice/themed"))["ok"]
+    assert (tmp_path / "out/themed.tts").read_bytes() == (tmp_path / "twice/themed.tts").read_bytes()
+    assert xml_props(tmp_path / "out/themed") == xml_props(tmp_path / "twice/themed")
+    res = edit(cfg, "rebalance-sleepers", str(build("trader", 0, [])), str(tmp_path / "out/trader"))
+    assert not res["ok"] and "tier 0" in " ".join(res["output"])
+
+
+def test_rebalance_counts_what_the_game_does(kit, tmp_path):
+    """Spots another volume keeps, waves and links count as in game, and new spots go where a player can walk, dry."""
+    import numpy as np
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi import edit
+    from sdtdkit.poi.analyze import xml_props
+    from sdtdkit.poi.scripts.tts import Prefab
+
+    def build(name, tier, loot=(1, 2), spots=((10, 3), (12, 5)), change=lambda b: None):
+        b = _room(Builder, paint)
+        b.props = [("PrefabSize", "16, 10, 16"), ("YOffset", "0"), ("DifficultyTier", str(tier))]
+        b.fill(8, 1, 1, 8, 4, 14, "concreteShapes:cube", 0, paint(2))
+        b.put(12, 1, 13, next(n for n in sorted(b.game.blocks) if n.startswith("cntLootChestHero")), 2)
+        for x, z in (*spots, (3, 3)):
+            b.put(x, 1, z, "sleeperSit", 0)
+        b.sleeper_volume(9, 1, 1, 14, 4, 14, "GroupZomSoldier", *loot, boss=True, trigger="attack", link=1)
+        b.sleeper_volume(1, 1, 1, 7, 4, 14, "GroupGenericZombie", 1, 1, priority=False)
+        change(b)
+        b.save(str(tmp_path / name))
+        return tmp_path / name
+
+    def run(base, edit_xml=lambda t: t):
+        x = base.with_name(base.name + ".xml")
+        x.write_text(edit_xml(x.read_text()))
+        res = edit(cfg, "rebalance-sleepers", str(base), str(tmp_path / "out" / base.name))
+        assert res["ok"], res["output"]
+        groups = xml_props(tmp_path / "out" / base.name)["SleeperVolumeGroup"].split(",")
+        a, b = Prefab(f"{base}.tts"), Prefab(str(tmp_path / "out" / f"{base.name}.tts"))
+        return [int(n) for n in groups[2::3]], {(int(x), int(y), int(z)) for z, y, x in np.argwhere(a.blocks != b.blocks)}, a, b
+
+    # a script's waves and a linked closet are part of the fight already: six is six
+    def closet(b):
+        b.sleeper_volume(1, 1, 10, 7, 4, 14, "GroupGenericZombie", 2, 2, link=1)
+    many = tuple((x, z) for x in (10, 12, 14) for z in (2, 4, 6))
+    counts, new, _, _ = run(build("waves", 3, (2, 2), many, closet),
+                            lambda t: t.replace("</prefab>", '  <property name="SVS0" value="spawn GroupAllFeral 1^spawn GroupAllFeral 1" />\n</prefab>'))
+    assert counts[0] == 2 and counts[2] == 2 and all(x < 8 for x, _, _ in new)
+
+    # waves need spots as well: four spots hold two and a wave of two, not four and the wave
+    counts, new, _, _ = run(build("wave", 3, (2, 2), ((10, 3), (12, 5), (14, 3), (10, 7))),
+                            lambda t: t.replace("</prefab>", '  <property name="SVS0" value="spawn GroupAllFeral 2" />\n</prefab>'))
+    assert counts[0] == 4 and 4 + sum(x > 8 for x, _, _ in new) >= 8             # six zombies, 8.1 on an infested quest
+
+    # two linked rooms are one fight, which stays smaller than the loot room's
+    def hall(b):
+        for z in (1, 8):
+            b.sleeper_volume(1, 1, z, 7, 4, z + 6, "GroupGenericZombie", 1, 2, priority=False, link=2)
+        for x in (2, 4, 6):
+            for z in (1, 3, 5, 9, 11, 13):
+                b.put(x, 1, z, "sleeperSit", 0)
+        del b.volumes[1]
+    counts, _, _, _ = run(build("hall", 4, (1, 2), many, hall))
+    assert counts[0] == 8 and 4 < counts[1] + counts[2] <= 6
+
+    # a volume whose spots spawn a kind of their own gets no ordinary ones
+    def vultures(b):
+        special = next(n for n in sorted(b.game.blocks) if b.game.props(n).get("Class") == "Sleeper" and b.game.props(n).get("SpawnGroup"))
+        for x, z in ((10, 3), (12, 5)):
+            b.put(x, 1, z, "air")
+            b.put(x, 1, z, special, 0)
+    counts, new, _, _ = run(build("vultures", 4, (1, 2), change=vultures))
+    assert counts[0] == 2 and all(x < 8 for x, _, _ in new)
+
+    # the spots in a priority volume's box are that volume's
+    def nook(b):
+        b.sleeper_volume(9, 1, 1, 14, 4, 6, "GroupGenericZombie", 1, 1, trigger="attack")
+    counts, new, _, _ = run(build("nook", 2, (1, 1), ((10, 3), (12, 5), (10, 10)), nook))
+    assert counts[0] == 3 and counts[2] == 1                                     # the nook's one is in the fight of four
+    assert sum(x > 8 and z > 6 for x, _, z in new) == 5                          # six on an infested quest, one was there
+
+    # a flooded half, and one behind a gap too low to walk through
+    def flood(b):
+        b.fill(9, 1, 8, 14, 1, 8, "concreteShapes:cube", 0, paint(2))
+        b.fill(9, 2, 8, 14, 4, 8, "concreteShapes:cube", 0, paint(2))
+        b.put(11, 1, 8, "air")
+    base = build("low", 5, (1, 2), change=flood)
+    counts, new, _, _ = run(base)
+    assert new and all(z < 8 for x, _, z in new if x > 8)
+    wet = build("wet", 5, (1, 2))
+    p = Prefab(f"{wet}.tts")
+    p.water[1:3, 6:14, 9:14] = 0                                                 # (z, y, x) below
+    for z in range(6, 13):
+        p.water[z, 1, 9:14] = 19500
+    p.save(f"{wet}.tts")
+    counts, new, a, b = run(wet)
+    assert new and all(z < 6 or z > 12 or x > 13 for x, _, z in new if x > 8) and (a.water == b.water).all()
+
+    old = build("old", 4)
+    x = old.with_name("old.xml")
+    x.write_text(re.sub(r'(SleeperVolumeGroup" value=")[^"]*', r"\1GroupLabWorker", x.read_text()))
+    res = edit(cfg, "rebalance-sleepers", str(old), str(tmp_path / "out/old"))
+    assert not res["ok"] and "nothing was changed" in " ".join(res["output"])
+
+
+def test_rebalance_near_halves_and_diagonals(kit, tmp_path):
+    """A floor made of another block's half is a floor, and nothing goes near a multi-block turned 45 degrees."""
+    import numpy as np
+    cfg, Builder, paint, f = kit
+    from sdtdkit.poi import edit
+    from sdtdkit.poi.scripts.tts import Prefab
+    b = _room(Builder, paint)
+    b.props = [("PrefabSize", "16, 10, 16"), ("YOffset", "0"), ("DifficultyTier", "4")]
+    b.put(12, 1, 13, next(n for n in sorted(b.game.blocks) if n.startswith("cntLootChestHero")), 2)
+    b.put(4, 1, 4, "sleeperSit", 0)
+    b.sleeper_volume(1, 1, 1, 14, 4, 14, "GroupZomSoldier", 1, 1, boss=True, trigger="attack")
+    b.save(str(tmp_path / "turned"))
+    p = Prefab(str(tmp_path / "turned.tts"))
+    from sdtdkit.poi.scripts.tts import read_nim, write_nim
+    version, names = read_nim(str(tmp_path / "turned.blocks.nim"))
+    bid = max(names) + 1
+    names[bid] = "cntGunSafe"                                                    # 1 x 2 x 1, at rotation 24
+    write_nim(str(tmp_path / "turned.blocks.nim"), version, names)
+    p.blocks[8, 1, 8] = bid | (24 << 16)
+    p.save(str(tmp_path / "turned.tts"))
+    res = edit(cfg, "rebalance-sleepers", str(tmp_path / "turned"), str(tmp_path / "out/turned"))
+    assert res["ok"], res["output"]
+    q = Prefab(str(tmp_path / "out/turned.tts"))
+    new = [(int(x), int(y), int(z)) for z, y, x in np.argwhere(p.blocks != q.blocks)]
+    assert new and all(max(abs(x - 8), abs(z - 8)) > 1 for x, _, z in new)
+
+
+def test_old_prefabs_are_not_written_back(kit):
+    """Version 17 packs blocks another way: writing it back would turn every block."""
+    import struct
+    from sdtdkit.poi.analyze import _game
+    from sdtdkit.poi.scripts.tts import Prefab
+    pois = _game(kit[0]) / "Data/Prefabs/POIs"
+    old = next((f for f in sorted(pois.glob("*.tts")) if struct.unpack_from("<I", f.read_bytes(), 4)[0] == 17), None)
+    if old is None:
+        pytest.skip("this game version has no version 17 prefabs left")
+    with pytest.raises(AssertionError, match="read-only"):
+        Prefab(str(old)).tobytes()

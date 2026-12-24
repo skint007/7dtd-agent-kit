@@ -20,6 +20,7 @@ EDIT_PASSES = {
     "unlock-doors": ("unlock_doors.py", "Clear the locked flag on every door (legacy meta bit and composite door records)."),
     "remove-traps": ("remove_traps.py", "Remove or defuse every block the game files under SC_traps (reports barbed wire/sensors)."),
     "remove-loot": ("remove_loot.py", "Remove treasure-room blocks and valuable loot containers (swaps for trader display twins)."),
+    "rebalance-sleepers": ("rebalance_sleepers.py", "Raise the loot-room fight and the total to vanilla's for the tier, within the spawn spots."),
     "blend-terrain": ("terrain.py", "Blend exposed paving into level terrain at the prefab ground layer."),
     "weather": ("weather.py", "Wear walls down: worn paint patches, chipped trim, rubble, cracks (deterministic per prefab)."),
 }
@@ -238,7 +239,7 @@ def _register():
     @tool
     def poi_edit(operation: str, src: str, out: str, extra_args: list[str] | None = None) -> dict:
         """Run an edit pass from prefab <src> to a fresh <out> base path: strip-sleepers, unlock-doors, remove-traps,
-        remove-loot, blend-terrain, weather (extra_args e.g. ['--amount', '1.5'])."""
+        remove-loot, rebalance-sleepers, blend-terrain, weather (extra_args e.g. ['--amount', '1.5'])."""
         return edit(_cfg(), operation, src, out, extra_args)
 
     @tool

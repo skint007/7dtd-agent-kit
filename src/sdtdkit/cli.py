@@ -473,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = po.add_parser("lint", help="Check a POI mod folder or prefab")
     c.add_argument("path")
     c.set_defaults(fn=cmd_poi)
-    c = po.add_parser("edit", help="Run an edit pass: strip-sleepers, unlock-doors, remove-traps, remove-loot, blend-terrain, weather")
+    c = po.add_parser("edit", help="Run an edit pass: strip-sleepers, unlock-doors, remove-traps, remove-loot, rebalance-sleepers, blend-terrain, weather")
     c.add_argument("operation")
     c.add_argument("src")
     c.add_argument("out", help="Fresh output base path (no extension)")

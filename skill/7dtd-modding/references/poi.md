@@ -76,6 +76,7 @@ exists, the kit stops before writing. It copies unchanged files, including sign 
 - `remove-traps`: everything filed under SC_traps (mines, spikes removed; fake doors and plates swapped for the
   plain block; pit covers filled). Reports barbed wire and sensors.
 - `remove-loot`: treasure-room blocks and valuable containers (swaps for trader display versions).
+- `rebalance-sleepers`: raises the loot-room fight and the POI's total to vanilla's for the tier (`poi-flow.md`).
 - `unlock-doors`: clears the locked flag (legacy meta bit and composite door records).
 - `blend-terrain`: set the density of exposed cube and curb edges beside flat terrain to -100. Needs a negative
   `YOffset`. Use a new output base and check with `poi design`. Blocks, paint and custom densities stay intact.

@@ -70,7 +70,7 @@ class Prefab:
         data = open(path, "rb").read()
         assert data[:4] == b"tts\0"
         (self.version,) = struct.unpack_from("<I", data, 4)
-        assert 12 <= self.version <= 19, self.version      # 12-16: no water section, read-only here
+        assert 12 <= self.version <= 19, self.version      # 12-16: no water section; 12-17: read-only here
         self.sx, self.sy, self.sz = struct.unpack_from("<hhh", data, 8)
         n = self.n = self.sx * self.sy * self.sz
         pos = 14
@@ -174,7 +174,8 @@ class Prefab:
         return self.raw[:len(self.raw) - len(self.tail)] + tail
 
     def tobytes(self):
-        assert self.version >= 17, f"a version {self.version} prefab is read-only here (the game re-saves it as 19)"
+        # under 18 the blocks were unpacked from another layout (see __init__), which this would write back wrong
+        assert self.version >= 18, f"a version {self.version} prefab is read-only here (the game re-saves it as 19)"
         out = bytearray(b"tts\0")
         out += struct.pack("<I", self.version)
         out += struct.pack("<hhh", self.sx, self.sy, self.sz)

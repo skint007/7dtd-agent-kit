@@ -48,6 +48,7 @@ The checks combine measurements of vanilla POIs with problems players spotted du
 from __future__ import annotations
 
 import json
+import math
 import re
 import struct
 from collections import Counter, deque
@@ -2421,23 +2422,91 @@ def _wake_check(tier, props, maxima):
     return (stats if wakes else {}), findings
 
 
-def _pacing(tier, props, rooms, loot, volume):
+def _script_spawns(script: str) -> int:
+    """The most an SVS script spawns, run as MinScript does, loops included. '^' separates commands."""
+    lines = [w for w in (cmd.split() for cmd in script.split("^")) if w and not w[0].startswith("/")]
+    labels = {w[1]: k for k, w in enumerate(lines) if w[0] == "label" and len(w) > 1}
+    total, at, left = 0.0, 0, 0
+    for _ in range(10_000):                                # a loop without an end
+        if at >= len(lines):
+            break
+        w = lines[at]
+        try:
+            if w[0] == "spawn" and len(w) > 1:
+                total += float(w[3] if len(w) > 3 else w[2] if len(w) > 2 else 1)
+            elif w[0] == "loop" and len(w) == 3 and w[1] in labels:
+                left = (int(w[2]) if left <= 0 else left) - 1
+                if left > 0:
+                    at = labels[w[1]]
+        except ValueError:
+            pass
+        at += 1
+    return math.ceil(total)
+
+
+def _spawn_maxima(props: dict) -> list[int]:
+    """The most each sleeper volume spawns: its group maximum and what its SVS<index> script adds. An old prefab lists only
+    a group name for each volume, which the game gives 5 (PrefabSleeperVolumeList)."""
+    fields = [s.strip() for s in props.get("SleeperVolumeGroup", "").split(",")]
+    volumes = len([s for s in props.get("SleeperVolumeStart", "").split("#") if s.strip()])
+    maxima = [int(s) if s.isdigit() else 0 for s in fields[2::3]]
+    if len(fields) == volumes and not any(s.isdigit() for s in fields):
+        maxima = [5] * volumes
+    return [n + _script_spawns(props.get(f"SVS{i}", "")) for i, n in enumerate(maxima)]
+
+
+def _woken_together(props: dict, n: int) -> list[set[int]]:
+    """For each of the first n sleeper volumes, those the game wakes with it: itself, and the ones that share its
+    SleeperVolumeGroupId. "trigger" volumes neither wake nor get woken by a link: only their channel spawns them
+    (SleeperVolume.IsTriggerAndNoRespawn)."""
+    ids = [x.strip() for x in props.get("SleeperVolumeGroupId", "").split(",")] + ["0"] * n
+    flags = [int(x, 16) & 7 for x in props.get("SleeperVolumeFlags", "").split(",") if x.strip()] + [0] * n
+    links = [i for i in range(n) if ids[i].isdigit() and int(ids[i]) and SLEEPER_TRIGGER[min(flags[i], 4)] != "trigger"]
+    return [{i, *(j for j in links if i in links and ids[j] == ids[i])} for i in range(n)]
+
+
+def _loot_fight(props: dict, loot: dict, index: int | None, maxima: list[int]) -> set[int]:
+    """The volumes that wake when a player walks into the loot room: `index` (its own), others in the room, and those
+    linked to any of them (_woken_together)."""
+    if index is None:
+        return set()
+    starts, sizes = ([tuple(int(v) for v in s.split(",")) for s in props.get(k, "").split("#") if s.strip()]
+                     for k in ("SleeperVolumeStart", "SleeperVolumeSize"))
+    n = min(len(starts), len(sizes), len(maxima))
+    cells = loot.get("_cells") or set()
+    floor = {(x, z) for x, _, z in cells}
+    here = {index}
+    for i in range(n):
+        shared = {(x, z) for x, y, z in cells if all(starts[i][k] <= c < starts[i][k] + sizes[i][k] for k, c in enumerate((x, y, z)))}
+        if shared and (2 * len(shared) >= len(floor) or 2 * len(shared) >= sizes[i][0] * sizes[i][2]):
+            here.add(i)
+    together = _woken_together(props, n)
+    return here.union(*(together[i] for i in here if i < n))
+
+
+def _pacing(tier, props, rooms, loot, volume, floor=None):
     """Volume limits describe possible encounters. Markers are alternate sites, not extra zombies."""
-    from prefab_builder import LARGE_GROUPS, SLEEPER_TARGETS
-    groups = props.get("SleeperVolumeGroup", "").split(",")
-    maxima = [int(s) if s.strip().isdigit() else 0 for s in groups[2::3]]
+    from prefab_builder import FEWEST_SLEEPERS, LARGE_GROUPS, SLEEPER_TARGETS, sleeper_total
+    maxima = _spawn_maxima(props)
     active = [n for n in maxima if n > 0]
     wake_stats, wake_findings = _wake_check(tier, props, maxima)
     if tier not in SLEEPER_TARGETS or not active:
         return wake_stats, wake_findings
-    target, peak = SLEEPER_TARGETS[tier]
+    target, peak = sleeper_total(tier, floor), SLEEPER_TARGETS[tier][1]
     quiet = sum(r["sleeper_sites"] == 0 for r in rooms)
     small = sum(n <= 2 for n in active)
     index = volume.get("volume") if volume else None
-    stash = maxima[index] if index is not None and index < len(maxima) else None
+    fight = _loot_fight(props, loot, index, maxima) if loot else set()
+    stash = sum(maxima[i] for i in fight if i < len(maxima)) if fight else None
     stats = dict(quiet_rooms=quiet, encounter_sizes=dict(Counter(active)), sleeper_spawn_max=sum(active),
                  tier_spawn_target=target, loot_spawn_max=stash, loot_spawn_target=peak)
     findings = []
+    if sum(active) < FEWEST_SLEEPERS[tier]:
+        findings.append(dict(check="few-sleepers", severity="warn",
+                             message=f"{sum(active)} sleepers at most in the whole POI. Nine in ten vanilla tier {tier} POIs have "
+                                     f"{FEWEST_SLEEPERS[tier]} or more, and the median is {SLEEPER_TARGETS[tier][0]}. "
+                                     "`7dtd-kit poi edit rebalance-sleepers <src> <out>` raises the counts within the spawn "
+                                     "spots there are."))
     # A short route can fall below the tier quota while still having plenty of variety.
     mostly_small = 4 * small >= 3 * len(active)
     flat = len(active) >= 3 and (len(set(active)) == 1 or
@@ -2450,13 +2519,15 @@ def _pacing(tier, props, rooms, loot, volume):
                                      f"with about {target} spawns across the route."))
     stats.update(wake_stats)
     findings += wake_findings
-    ordinary = sorted(n for i, n in enumerate(maxima) if i != index and n > 0)
+    ordinary = sorted(n for i, n in enumerate(maxima) if i not in fight and n > 0)
     typical = ordinary[len(ordinary) // 2] if ordinary else 0
     if loot and (not loot["open"] or volume) and (stash is None or stash < peak or stash <= typical):
         findings.append(dict(check="light-loot-encounter", severity="info", cells=[loot["at"]],
-                             message=f"The stash has {'no matching volume' if stash is None else f'a maximum of {stash} spawns'}. "
-                                     f"Plan a stronger fight than a typical room, around {peak} at tier {tier}. "
-                                     "Fit the volume to the room and check its normal spawn sites."))
+                             message=f"The stash has {'no matching volume' if stash is None else f'a fight of {stash} at most'}. "
+                                     f"Plan a stronger fight than a typical room, around {peak} at tier {tier}: every volume in the "
+                                     "loot room and those linked to them (Builder.sleeper_volume link=) wake together. "
+                                     "Fit the volume to the room and check its normal spawn sites, or run "
+                                     "`7dtd-kit poi edit rebalance-sleepers <src> <out>`."))
     return stats, findings
 
 
@@ -2512,7 +2583,7 @@ def design(cfg: Config, name_or_path: str, tier: int | None = None, refresh: boo
         s.update(o_stats)
         findings += o_find
     volume = _loot_volume(props, loot, g) if loot else None
-    pacing, advice = _pacing(t, props, m["rooms"], loot, volume)
+    pacing, advice = _pacing(t, props, m["rooms"], loot, volume, s.get("floor_cells"))
     s.update(pacing)
     findings += advice
     if loot:
