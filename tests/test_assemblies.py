@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from sdtdkit import assemblies
-from sdtdkit.assemblies import game_class, read_assembly
+from sdtdkit.assemblies import Assembly, game_class, read_assembly
 
 DATA = Path(__file__).parent / "data/station_mods"
 BRIDGE = Path(__file__).parents[1] / "bridge/AgentBridge/AgentBridge.dll"
@@ -37,11 +37,18 @@ def test_read_assembly():
         "StationMod.BeeHouse": (game, "BlockCollector"),
         "StationMod.Statue": (game, "Block"),
         "StationMod.Shelf`1": (game, "Block"),
-        "StationMod.BookShelf": None,                    # a generic parent
+        "StationMod.BookShelf": ("StationMod", "StationMod.Shelf`1"),       # a generic parent
+        "StationMod.Bench`1": (game, "BlockWorkstation"),
+        "StationMod.BlockPairBench`2": ("StationMod", "StationMod.Bench`1"),
+        "StationMod.NestedBench": ("StationMod", "StationMod.Crate`1+Bench`1"),
+        "StationMod.Crate`1": ("mscorlib", "System.Object"),
+        "StationMod.Crate`1+Bench`1": ("StationMod", "StationMod.BlockPairBench`2"),
         "StationMod.Outer": ("mscorlib", "System.Object"),
         "StationMod.Outer+Statue": (game, "BlockWorkstation"),
-    })
-    add_on = read_assembly(DATA / "AddOnMod.dll").parents
+    }, {})
+    add_on, moved = read_assembly(DATA / "AddOnMod.dll")[1:]
+    assert moved == dict.fromkeys(("StationMod.AdvancedWorkbench", "StationMod.Outer", "StationMod.Outer+Statue"), "StationMod")
+    assert add_on["AddOnMod.IntBench"] == ("StationMod", "StationMod.Bench`1")
     assert add_on["AddOnMod.GiantBench"] == ("StationMod", "StationMod.AdvancedWorkbench")
     assert add_on["AddOnMod.InnerBench"] == ("StationMod", "StationMod.Outer+Statue")
     assert add_on["AddOnMod.Holder+Deep+Bench"] == ("AddOnMod", "AddOnMod.GiantBench")
@@ -70,7 +77,19 @@ def test_read_assembly():
     ("StationMod.Outer, StationMod", None),                             # not from the game
     ("StationMod.Statue, StationMod", "Block"),
     ("AddOnMod.BigStatue, AddOnMod", "Block"),
-    ("StationMod.BookShelf, StationMod", None),
+    ("StationMod.BookShelf, StationMod", "Block"),       # through a generic class
+    ("StationMod.NestedBench, StationMod", "BlockWorkstation"),
+    ("AddOnMod.IntBench, AddOnMod", "BlockWorkstation"),
+    ("StationMod.Bench`1[System.Int32], StationMod", "BlockWorkstation"),                  # with type arguments
+    ("StationMod.Bench`1[[System.Int32, mscorlib]], StationMod, Version=1.0.0.0", "BlockWorkstation"),
+    ("StationMod.PairBench`2[[System.Int32, mscorlib],[System.String, mscorlib]], StationMod", "BlockWorkstation"),
+    ("StationMod.Crate`1+Bench`1[System.Int32,System.String], StationMod", "BlockWorkstation"),
+    ("StationMod.Shelf`1[System.Int32], StationMod", "Block"),
+    ("StationMod.Bench`1[System.Int32]", "StationMod.BlockBench`1"),    # no assembly: looked up among the game's
+    ("StationMod.AdvancedWorkbench[], StationMod", None),               # an array of them
+    ("StationMod.AdvancedWorkbench, AddOnMod", "BlockWorkstation"),     # moved to the other mod
+    ("StationMod.Outer+Statue, AddOnMod", "BlockWorkstation"),
+    ("StationMod.SmokeHouse, AddOnMod", None),                          # not moved
     ("StationMod.Missing, StationMod", None),
     ("Workstation, StationMod", None),                   # that mod has no class by the name
     ("", None),
@@ -114,6 +133,31 @@ def test_a_dll_rebuilt_meanwhile(mods, monkeypatch):
     monkeypatch.setattr(assemblies, "read_assembly", lambda f: reads.append(f) or read_assembly(f))
     assert game_class("AddOnMod.GiantBench, AddOnMod", "Block", mods) == "BlockWorkstation"
     assert len(reads) == len(set(reads)) == 2
+
+
+def test_classes_that_moved(monkeypatch):
+    """A parent is looked up where it moved to, however often, and one that is nowhere gives no answer."""
+    dlls = {"Mod": Assembly("Mod", {"M.Bench": ("Old", "O.Base"), "M.Lost": ("Old", "O.Lost"), "M.Loop": ("Old", "O.Loop")}, {}),
+            "Old": Assembly("Old", {}, {"O.Base": "Newer", "O.Lost": "Gone", "O.Loop": "Newer", "O.Game": "Assembly-CSharp",
+                                        "M.BlockTwice": "Gone"}),
+            "Newer": Assembly("Newer", {"O.Plain": ("Assembly-CSharp", "Block")}, {"O.Base": "newest", "O.Loop": "Old"}),
+            "Newest": Assembly("Newest", {"O.Base": ("Assembly-CSharp", "BlockForge")}, {})}
+    dlls["Old"].parents["M.Twice"] = ("Newer", "O.Plain")
+    monkeypatch.setattr(assemblies, "_dlls", lambda mods: list(dlls))
+    monkeypatch.setattr(assemblies, "read_assembly", dlls.get)
+    for value, expected in (("M.Bench, Mod", "BlockForge"), ("M.Lost, Mod", None), ("M.Loop, Mod", None),
+                            ("O.Game, Old", "O.Game"), ("M.Twice, Old", "Block")):         # its prefixed name leads nowhere
+        assert game_class(value, "Block") == expected
+
+
+def test_a_rebuilt_dll_is_read_again(tmp_path):
+    """Also when it has the same size and time, as from an archive that gives every file one time."""
+    f = tmp_path / "x.dll"
+    good = (DATA / "StationMod.dll").read_bytes()
+    for name in (b"SmokeHouse", b"SteamHouse"):
+        f.write_bytes(good.replace(b"SmokeHouse", name))
+        os.utime(f, (1000, 1000))
+        assert f"StationMod.{name.decode()}" in read_assembly(f).parents
 
 
 def test_files_that_are_not_net_dlls(tmp_path):

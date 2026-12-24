@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 GAME_ASSEMBLY = "Assembly-CSharp"
-_MODULE, _TYPEREF, _TYPEDEF, _ASSEMBLY, _ASSEMBLYREF, _NESTEDCLASS = 0, 1, 2, 0x20, 0x23, 0x29
+_MODULE, _TYPEREF, _TYPEDEF, _TYPESPEC = 0, 1, 2, 0x1B
+_ASSEMBLY, _ASSEMBLYREF, _EXPORTEDTYPE, _NESTEDCLASS = 0x20, 0x23, 0x27, 0x29
 
 # The columns of each table up to NestedClass, the last one read: a number of bytes, "s" "g" "b" an index into the
 # strings, GUIDs or blobs, "t<table>" an index into a table, or the name of a coded index (one into several tables).
@@ -30,10 +31,11 @@ _CODED = {name: (bits, [int(t, 16) for t in tables.split()]) for name, bits, tab
 
 
 class Assembly(NamedTuple):
-    """A .NET DLL: its own name, and each class's full name ("Space.Outer+Nested") -> its parent as (assembly, full
-    name), None for a class with no parent or a generic one."""
+    """A .NET DLL: its own name, each class's full name ("Space.Outer+Nested", "Space.Generic`1") -> its parent as
+    (assembly, full name) or None, and the classes that moved to another DLL -> that DLL's name."""
     name: str
     parents: dict[str, tuple[str, str] | None]
+    moved: dict[str, str]
 
 
 def game_class(value: str, prefix: str, mods=()) -> str | None:
@@ -41,25 +43,51 @@ def game_class(value: str, prefix: str, mods=()) -> str | None:
     "BlockWorkstation" for "Workstation", or None when it can't be told (no such class in the DLLs of `mods`, the mod
     folders in use, in load order). Names are looked up as ReflectionHelpers.GetTypeWithPrefix does: with `prefix`
     before the class name, then as written; without an assembly after the comma, only among the game's."""
-    name, _, assembly = value.partition(",")
-    name, assembly = name.strip(), assembly.split(",")[0].strip()
-    space, dot, short = name.rpartition(".")
+    name, assembly = _split(value)
+    generic = name.find("`")
+    space, dot, short = name[:generic if generic >= 0 else None].rpartition(".")
+    short += name[len(space + dot + short):]
     if _is_game(assembly or GAME_ASSEMBLY):
         return f"{space}{dot}{prefix}{short.removeprefix(prefix)}" if short else None
     loaded: dict[str, Assembly] = {}              # read once, so a rebuild half way changes nothing
     for a in map(read_assembly, _dlls(mods)):
         if a:
             loaded.setdefault(a.name.casefold(), a)              # .NET ignores case, and keeps the first of a name
-    own = loaded.get(assembly.casefold())
-    at = next(((assembly, n) for n in (f"{space}{dot}{prefix}{short}", name) if own and n in own.parents), None)
+
+    def find(home, name):                         # where the class really is: a DLL can say that it moved to another
+        for _ in range(len(loaded) + 1):          # two can point at each other
+            a = loaded.get(home.casefold())
+            if _is_game(home) or a and name in a.parents:
+                return home, name
+            if not a or name not in a.moved:
+                return None
+            home = a.moved[name]
+        return None
+
+    at = find(assembly, f"{space}{dot}{prefix}{short}") or find(assembly, name)
     seen = set()
     while at and at not in seen:
         if _is_game(at[0]):
             return at[1]
         seen.add(at)
-        home = loaded.get(at[0].casefold())
-        at = home.parents.get(at[1]) if home else None
+        parent = loaded[at[0].casefold()].parents[at[1]]
+        at = parent and find(*parent)
     return None
+
+
+def _split(value: str) -> tuple[str, str]:
+    """The class and the assembly in a type name, without type arguments: "Bench`1[[System.Int32, mscorlib]], MyMod"
+    is ("Bench`1", "MyMod"), as a DLL has one class for them all."""
+    generic, depth, end = value.find("`"), 0, len(value)
+    for i, c in enumerate(value):
+        depth += (c == "[") - (c == "]")
+        if c == "," and depth == 0:
+            end = i
+            break
+    name, assembly = value[:end], value[end + 1:].split(",")[0]
+    if 0 <= generic < end:
+        name = name.partition("[")[0]
+    return name.strip(), assembly.strip()
 
 
 def _is_game(assembly: str) -> bool:
@@ -80,16 +108,7 @@ def _dlls(mods) -> list[Path]:
 def read_assembly(dll: Path) -> Assembly | None:
     """What a DLL defines, or None for a file that isn't a .NET DLL or is damaged."""
     try:
-        s = dll.stat()
-    except OSError:
-        return None
-    return _read_cached(str(dll), s.st_mtime_ns, s.st_size)
-
-
-@lru_cache(maxsize=256)
-def _read_cached(path: str, _mtime: int, _size: int) -> Assembly | None:
-    try:
-        return _read(Path(path).read_bytes())
+        return _read(dll.read_bytes())
     except (OSError, struct.error, LookupError, ValueError, RecursionError):
         return None
 
@@ -188,10 +207,36 @@ def _read(d: bytes) -> Assembly | None:
             return home, f"{outside}+{name}"
         return (text(_ASSEMBLYREF, number, 6) if tag == 2 else me), name
 
-    parents = {}
-    for row in range(1, rows.get(_TYPEDEF, 0) + 1):
-        parent = cell(_TYPEDEF, row, 3)
-        tag, number = parent & 3, parent >> 2       # 0 a class defined here, 1 a referenced one, 2 a generic's
-        parents[defined(row)] = (None if not number or tag > 1 else
-                                 referenced(number) if tag else (me, defined(number)))
-    return Assembly(me, parents)
+    def class_at(index):                            # a "type" coded index
+        tag, number = index & 3, index >> 2         # 0 a class defined here, 1 a referenced one, 2 a generic's
+        if not number:
+            return None
+        if tag == 2:
+            return generic(streams[b"#Blob"] + cell(_TYPESPEC, number, 0))
+        return referenced(number) if tag else (me, defined(number))
+
+    def generic(at):                                # the class in the signature of "Bench<int>" (II.23.2.14)
+        _, at = _compressed(d, at)                  # past its length
+        if d[at] != 0x15 or d[at + 1] != 0x12:      # GENERICINST CLASS
+            return None
+        index, _ = _compressed(d, at + 2)
+        return class_at(index) if index & 3 < 2 else None
+
+    @lru_cache(maxsize=None)
+    def exported(row):                              # a class that moved: where to, and its name
+        name, space, into = text(_EXPORTEDTYPE, row, 2), text(_EXPORTEDTYPE, row, 3), cell(_EXPORTEDTYPE, row, 4)
+        tag, number = into & 3, into >> 2
+        if tag == 2:                                # nested in another one
+            home, outside = exported(number)
+            return home, f"{outside}+{name}"
+        return text(_ASSEMBLYREF, number, 6) if tag == 1 else None, f"{space}.{name}" if space else name
+
+    parents = {defined(row): class_at(cell(_TYPEDEF, row, 3)) for row in range(1, rows.get(_TYPEDEF, 0) + 1)}
+    moved = {name: home for home, name in map(exported, range(1, rows.get(_EXPORTEDTYPE, 0) + 1)) if home}
+    return Assembly(me, parents, moved)
+
+
+def _compressed(d: bytes, at: int) -> tuple[int, int]:
+    """A number as signatures hold it, in 1, 2 or 4 bytes (II.23.2), and where it ends."""
+    size = 1 if d[at] < 0x80 else 2 if d[at] < 0xC0 else 4
+    return int.from_bytes(d[at:at + size], "big") & (0x7F, 0x3FFF, 0, 0x1FFFFFFF)[size - 1], at + size
