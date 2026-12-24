@@ -172,9 +172,8 @@ def test_damaged_parents_and_forwarders(tmp_path):
         f.write_bytes(good[:i] + b"\x01" + good[i + 1:])
         assert read_assembly(f) is None
     head, sign, tables = (DATA / "AddOnMod.dll").read_bytes().partition(b"BSJB")
-    flag = (0x200000).to_bytes(8, "little")              # and the empty column after it, also on Outer+Statue
-    assert tables.count(flag) == 3
-    f.write_bytes(head + sign + tables.replace(flag, bytes(8)))
+    flag = (0x200000).to_bytes(8, "little")              # and the empty column after it
+    f.write_bytes(head + sign + tables.replace(flag, bytes(8), 2))               # the two forwarders' rows come first
     assert read_assembly(f).moved == {}                  # not marked as forwarders
 
 
