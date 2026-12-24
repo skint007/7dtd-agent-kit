@@ -47,7 +47,7 @@ def test_read_assembly():
         "StationMod.Outer+Statue": (game, "BlockWorkstation"),
     }, {})
     add_on, moved = read_assembly(DATA / "AddOnMod.dll")[1:]
-    assert moved == dict.fromkeys(("StationMod.AdvancedWorkbench", "StationMod.Outer", "StationMod.Outer+Statue"), "StationMod")
+    assert moved == dict.fromkeys(("StationMod.AdvancedWorkbench", "StationMod.Outer"), "StationMod")
     assert add_on["AddOnMod.IntBench"] == ("StationMod", "StationMod.Bench`1")
     assert add_on["AddOnMod.GiantBench"] == ("StationMod", "StationMod.AdvancedWorkbench")
     assert add_on["AddOnMod.InnerBench"] == ("StationMod", "StationMod.Outer+Statue")
@@ -87,6 +87,8 @@ def test_read_assembly():
     ("StationMod.Shelf`1[System.Int32], StationMod", "Block"),
     ("StationMod.Bench`1[System.Int32]", "StationMod.BlockBench`1"),    # no assembly: looked up among the game's
     ("StationMod.AdvancedWorkbench[], StationMod", None),               # an array of them
+    ("StationMod.Bench`1[System.Int32][], StationMod", None),
+    ("StationMod.Bench`1[[System.Int32[], mscorlib]], StationMod", "BlockWorkstation"),    # of arrays
     ("StationMod.AdvancedWorkbench, AddOnMod", "BlockWorkstation"),     # moved to the other mod
     ("StationMod.Outer+Statue, AddOnMod", "BlockWorkstation"),
     ("StationMod.SmokeHouse, AddOnMod", None),                          # not moved
@@ -158,6 +160,22 @@ def test_a_rebuilt_dll_is_read_again(tmp_path):
         f.write_bytes(good.replace(b"SmokeHouse", name))
         os.utime(f, (1000, 1000))
         assert f"StationMod.{name.decode()}" in read_assembly(f).parents
+
+
+def test_damaged_parents_and_forwarders(tmp_path):
+    f = tmp_path / "x.dll"
+
+    good = (DATA / "StationMod.dll").read_bytes()
+    at = [i for i in range(len(good)) if good[i + 1:i + 3] == b"\x15\x12" and good[i] < 16]        # Shelf<int> and such
+    assert at
+    for i in at:                                         # a length that ends before the class does
+        f.write_bytes(good[:i] + b"\x01" + good[i + 1:])
+        assert read_assembly(f) is None
+    head, sign, tables = (DATA / "AddOnMod.dll").read_bytes().partition(b"BSJB")
+    flag = (0x200000).to_bytes(8, "little")              # and the empty column after it, also on Outer+Statue
+    assert tables.count(flag) == 3
+    f.write_bytes(head + sign + tables.replace(flag, bytes(8)))
+    assert read_assembly(f).moved == {}                  # not marked as forwarders
 
 
 def test_files_that_are_not_net_dlls(tmp_path):

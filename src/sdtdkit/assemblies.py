@@ -32,7 +32,8 @@ _CODED = {name: (bits, [int(t, 16) for t in tables.split()]) for name, bits, tab
 
 class Assembly(NamedTuple):
     """A .NET DLL: its own name, each class's full name ("Space.Outer+Nested", "Space.Generic`1") -> its parent as
-    (assembly, full name) or None, and the classes that moved to another DLL -> that DLL's name."""
+    (assembly, full name) or None, and the classes that moved to another DLL, with those nested in them -> that DLL's
+    name."""
     name: str
     parents: dict[str, tuple[str, str] | None]
     moved: dict[str, str]
@@ -59,9 +60,9 @@ def game_class(value: str, prefix: str, mods=()) -> str | None:
             a = loaded.get(home.casefold())
             if _is_game(home) or a and name in a.parents:
                 return home, name
-            if not a or name not in a.moved:
+            home = a.moved.get(name.partition("+")[0]) if a else None
+            if not home:
                 return None
-            home = a.moved[name]
         return None
 
     at = find(assembly, f"{space}{dot}{prefix}{short}") or find(assembly, name)
@@ -78,15 +79,17 @@ def game_class(value: str, prefix: str, mods=()) -> str | None:
 def _split(value: str) -> tuple[str, str]:
     """The class and the assembly in a type name, without type arguments: "Bench`1[[System.Int32, mscorlib]], MyMod"
     is ("Bench`1", "MyMod"), as a DLL has one class for them all."""
-    generic, depth, end = value.find("`"), 0, len(value)
+    generic, depth, end, closed = value.find("`"), 0, len(value), 0
     for i, c in enumerate(value):
         depth += (c == "[") - (c == "]")
         if c == "," and depth == 0:
             end = i
             break
+        if c == "]" and depth == 0 and not closed:
+            closed = i + 1
     name, assembly = value[:end], value[end + 1:].split(",")[0]
-    if 0 <= generic < end:
-        name = name.partition("[")[0]
+    if 0 <= generic < end and closed:             # what follows the arguments stays: "Bench`1[...][]" is an array
+        name = name.partition("[")[0] + name[closed:]
     return name.strip(), assembly.strip()
 
 
@@ -189,8 +192,8 @@ def _read(d: bytes) -> Assembly | None:
     me = text(_ASSEMBLY, 1, 7)
     outer = {cell(_NESTEDCLASS, r, 0): cell(_NESTEDCLASS, r, 1) for r in range(1, rows.get(_NESTEDCLASS, 0) + 1)}
 
-    def full_name(table, row):                      # both tables hold the name, then the namespace, from column 1
-        name, space = text(table, row, 1), text(table, row, 2)
+    def full_name(table, row, column=1):            # tables hold the name, then the namespace
+        name, space = text(table, row, column), text(table, row, column + 1)
         return f"{space}.{name}" if space else name
 
     @lru_cache(maxsize=None)
@@ -211,28 +214,26 @@ def _read(d: bytes) -> Assembly | None:
         tag, number = index & 3, index >> 2         # 0 a class defined here, 1 a referenced one, 2 a generic's
         if not number:
             return None
+        if tag == 3:
+            raise ValueError("no such kind of class")
         if tag == 2:
             return generic(streams[b"#Blob"] + cell(_TYPESPEC, number, 0))
         return referenced(number) if tag else (me, defined(number))
 
     def generic(at):                                # the class in the signature of "Bench<int>" (II.23.2.14)
-        _, at = _compressed(d, at)                  # past its length
-        if d[at] != 0x15 or d[at + 1] != 0x12:      # GENERICINST CLASS
+        size, at = _compressed(d, at)
+        signature = d[at:at + size]
+        if signature[0] != 0x15 or signature[1] != 0x12:         # GENERICINST CLASS
             return None
-        index, _ = _compressed(d, at + 2)
+        index, _ = _compressed(signature, 2)
         return class_at(index) if index & 3 < 2 else None
 
-    @lru_cache(maxsize=None)
-    def exported(row):                              # a class that moved: where to, and its name
-        name, space, into = text(_EXPORTEDTYPE, row, 2), text(_EXPORTEDTYPE, row, 3), cell(_EXPORTEDTYPE, row, 4)
-        tag, number = into & 3, into >> 2
-        if tag == 2:                                # nested in another one
-            home, outside = exported(number)
-            return home, f"{outside}+{name}"
-        return text(_ASSEMBLYREF, number, 6) if tag == 1 else None, f"{space}.{name}" if space else name
-
     parents = {defined(row): class_at(cell(_TYPEDEF, row, 3)) for row in range(1, rows.get(_TYPEDEF, 0) + 1)}
-    moved = {name: home for home, name in map(exported, range(1, rows.get(_EXPORTEDTYPE, 0) + 1)) if home}
+    moved = {}
+    for row in range(1, rows.get(_EXPORTEDTYPE, 0) + 1):         # nested classes have rows too, but go by the outer one
+        into = cell(_EXPORTEDTYPE, row, 4)
+        if into & 3 == 1 and cell(_EXPORTEDTYPE, row, 0) & 0x200000:            # IsTypeForwarder, to another assembly
+            moved[full_name(_EXPORTEDTYPE, row, 2)] = text(_ASSEMBLYREF, into >> 2, 6)
     return Assembly(me, parents, moved)
 
 
