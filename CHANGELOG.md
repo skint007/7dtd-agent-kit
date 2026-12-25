@@ -10,6 +10,13 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.18.2 (2026-12-24)
+
+- Fixed: `poi design` missed a mod's working station when its C# class inherits from a generic class
+  (`MegaBench : Bench<int>`), is a generic class itself (``Class="MyMod.Bench`1[System.Int32], MyMod"``), or moved to
+  another DLL that the first one points to. A long-running MCP server could also keep reading an old DLL after a
+  rebuild with the same size and time.
+
 ## 0.18.1 (2026-12-24)
 
 - Fixed: `7dtd-kit client play` hosted its local game online, with a lobby your Steam friends could see and join. It now
