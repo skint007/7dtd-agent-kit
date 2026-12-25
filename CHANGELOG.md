@@ -24,6 +24,8 @@ the files that measure them, so a change to the scan needs no counter bump. The 
 - Fixed: on native Windows the agent's client shared the game's saved settings with yours, so it could mute your game and
   change which save Continue opens. It now keeps its own in its user data folder. It asks you to accept the game's EULA
   once more there, as its settings start fresh. Clients on Linux already had their own.
+- Fixed: after a `poi mesh`, `client play` with a new save loaded it as an editor world, with nothing moving, and timed
+  out with the main menu open.
 - The AgentBridge is now 0.1.3. The agent's client gets it by itself; `7dtd-kit status` says where else to update it.
 
 ## 0.18.0 (2026-12-23)

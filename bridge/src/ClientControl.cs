@@ -266,6 +266,8 @@ namespace AgentBridge
                 }
             }
             CloseMenu();
+            // `poi mesh` leaves the Prefab Editor's mode in the settings, and a world in it stands still.
+            GamePrefs.Set(EnumGamePrefs.GameMode, GameModeSurvival.TypeName);
             // Same steps as the game's own AutomationRunner LoadGame step.
             GamePrefs.Set(EnumGamePrefs.GameWorld, world);
             GamePrefs.Set(EnumGamePrefs.GameName, name);
