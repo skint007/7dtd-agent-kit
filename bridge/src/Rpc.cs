@@ -41,7 +41,7 @@ namespace AgentBridge
             ["call"] = (Inspect.Call, "{path, args?: []}: call a static or instance method by path, e.g. 'GameManager.Instance.World.GetEntity' [171]."),
             ["log_marker"] = (LogMarker, "{text}: write a marker line into the game log (to slice logs per test step)."),
             ["client_state"] = (ClientControl.State, "Client: in world?, loading, open windows, local player (pos, health, held item, what the crosshair is on)."),
-            ["game_load"] = (ClientControl.GameLoad, "Client: {world: 'Navezgane', name: 'AgentTest', fresh: false} start a local game from the main menu."),
+            ["game_load"] = (ClientControl.GameLoad, "Client: {world: 'Navezgane', name: 'AgentTest', fresh: false, online: false} start a local game from the main menu. online: true hosts it on the player's Steam account, for a second client to join."),
             ["game_connect"] = (ClientControl.GameConnect, "Client: {host, port, password?} join a server (e.g. a 7dtd-kit instance)."),
             ["spawn_player"] = (ClientControl.Spawn, "Client: {method?: random|bedroll|near_bedroll|backpack|death} answer the 'ready to spawn' screen."),
             ["audio"] = (ClientControl.Audio, "Client: {volume: 0-1} master volume for this profile (saved)."),

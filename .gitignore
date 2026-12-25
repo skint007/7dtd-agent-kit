@@ -8,3 +8,5 @@ bridge/src/bin/
 bridge/src/obj/
 bridge/AgentBridge/*.pdb
 .pytest_cache/
+# Game textures the POI renderer extracts
+src/sdtdkit/poi/scripts/render/cache/

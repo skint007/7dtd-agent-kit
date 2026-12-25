@@ -149,8 +149,9 @@ def command(cfg: Config, hidden: bool = True, width: int = 1280, height: int = 7
     env = dict(os.environ)
     env.update({"SteamAppId": pp.CLIENT_APPID, "SteamGameId": pp.CLIENT_APPID})
     if kind == "windows":
-        # No hidden mode on Windows: the game needs a desktop session and its window shows.
-        return [str(client / "7DaysToDie.exe"), *args], env
+        # No hidden mode on Windows: the game needs a desktop session and its window shows. It keeps its settings in the
+        # registry, shared with the player's own game, unless told to use a file in the user data folder.
+        return [str(client / "7DaysToDie.exe"), *args, "-PlayerPrefsFile=true"], env
     if kind == "linux":
         cmd = [str(client / "7DaysToDie.x86_64"), *args]
     elif kind == "proton":
@@ -262,7 +263,7 @@ def launch(cfg: Config, hidden: bool = True, width: int = 1280, height: int = 72
         if info.is_file() and _bridge_ready(cfg):
             if not sound:
                 try:
-                    bridge.call(cfg, "agent", "audio", {"volume": 0}, timeout=10)  # saved in the agent profile only
+                    bridge.call(cfg, "agent", "audio", {"volume": 0}, timeout=10)  # saved in the agent's own settings
                 except bridge.BridgeError:
                     pass
             out = {"launched": True, "hidden": hidden and not pp.IS_WINDOWS, "seconds": round(time.monotonic() - t0, 1), **status(cfg)}
