@@ -10,6 +10,9 @@ are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "we
     import furnish as f
     b = Builder(42, 24, 42); rng = random.Random("my_poi")
     f.desk(b, rng, 10, 4, 12, "north", monitor=True)
+    f.door(b, 9, 4, 0, "interiorHouseDoorWhite", "south")  # in a wall of any thickness, its frame meeting the wall
+    f.window(b, (4, 5, 0), (5, 6, 0), "south")            # a pane at the wall's depth
+    f.sink(b, 2, 4, 9, "west")                            # a counter with the right hole and the sink in it
     f.back_to(b, 3, 4, 20, "cntToilet03", "west")         # each prop's own front, from fronts.json
     f.face(b, 8, 4, 14, "oldChair1Brown", "north")
     f.stair_flight(b, 5, 4, 9, "north", steps=6, width=2, rail="right")
@@ -18,12 +21,14 @@ are prefab-local: x east, y up, z north. Sides are "north", "east", "south", "we
     f.tidy(b)                                             # junk off the stairs, hangings off the doors, wreckage turned
     seen = f.walk(b, start, gates={(9, 15, 25): (13, 16, 11)})
 """
+import functools
 from collections import deque
 
 import numpy as np
 
 import fronts
 import shapes
+import surfaces
 from fronts import UnknownFront  # noqa: F401  (re-exported for scripts)
 from prefab_builder import BACK_TO, FACING, paint  # noqa: F401  (BACK_TO / FACING only hold for north-facing props)
 
@@ -62,6 +67,28 @@ LOOSE_LOOT = ([f"cntTrashPile0{i}" for i in (1, 1, 2, 3, 7)] * 2 + [f"cntTrashPi
 HOUSE_LOOT = LOOSE_LOOT + ["cntbasketLaundryWhiteRandomLootHelper"] * 3 + ["cntShoesPileRandomLootHelper", "cntLuggagePileBRandomLootHelper"]
 
 
+def _whole(place):
+    """A placer of several steps that puts everything back when one of them raises, so a script that catches the error
+    goes on from the prefab it had."""
+    @functools.wraps(place)
+    def run(b, *args, **kwargs):
+        grids = {k: getattr(b, k).copy() for k in ("blocks", "density", "damage", "textures", "water")}
+        maps = {k: dict(getattr(b, k)) for k in ("canvases", "reserved", "children_of", "triggers")}
+        shared = {c: set(owners) for c, owners in b._shared.items()}
+        try:
+            return place(b, *args, **kwargs)
+        except Exception:
+            for k, v in grids.items():
+                getattr(b, k)[...] = v
+            for k, v in maps.items():
+                getattr(b, k).clear()
+                getattr(b, k).update(v)
+            b._shared.clear()
+            b._shared.update(shared)
+            raise
+    return run
+
+
 # ---- small queries -------------------------------------------------------------------------------
 
 def solid(b, x, y, z):
@@ -78,8 +105,10 @@ def is_step(name):
 
 
 def free_floor(b, x, y, z):
-    """Two empty cells with something solid under them."""
-    return b.is_air(x, y, z) and b.is_air(x, y + 1, z) and solid(b, x, y - 1, z)
+    """Two empty cells with something solid under them that reaches the floor of the lower one: over a bottom half block
+    or a plate laid flat, what is put down hovers."""
+    return (b.is_air(x, y, z) and b.is_air(x, y + 1, z) and solid(b, x, y - 1, z)
+            and surfaces.surface(b, x, y - 1, z, "top").near <= surfaces.SHORT)
 
 
 def clear_of_steps(b, x, y, z):
@@ -330,9 +359,11 @@ def double_of(b, single):
     return None
 
 
+@_whole
 def double_door(b, a, c, y, single, locked=False):
     """One double door across the two side-by-side cells a and c ((x, z) pairs) of a doorway at foot height y,
-    the double of `single`'s make (double_of). Clears the 2x2 opening first (refusing a block that reaches outside
+    the double of `single`'s make (double_of), turned the way its frame meets the walls beside it (raises when neither
+    way does: see door). Clears the 2x2 opening first (refusing a block that reaches outside
     it) and moves a key rack's or switch's wiring from a door it replaces to the double. Returns the parent cell."""
     name = double_of(b, single) or single
     if (b.game.multidim(name) or (1, 1, 1))[:2] != (2, 2) or b.game.props(name).get("BlockTag") != "Door":
@@ -341,10 +372,14 @@ def double_door(b, a, c, y, single, locked=False):
     if abs(ax - cx) + abs(az - cz) != 1:
         raise ValueError(f"{a} and {c} are not side by side")
     want = {(ax, az), (cx, cz)}
-    fit = next(((px, pz, rot) for rot in ((0, 2) if az == cz else (1, 3)) for px, pz in sorted(want)
-                if {(o[0], o[2]) for o in b.other_cells(px, y, pz, name, rot) if o[1] == y} | {(px, pz)} == want), None)
-    if fit is None:
+    fits = [(px, pz, rot) for rot in ((0, 2) if az == cz else (1, 3)) for px, pz in sorted(want)
+            if {(o[0], o[2]) for o in b.other_cells(px, y, pz, name, rot) if o[1] == y} | {(px, pz)} == want]
+    if not fits:
         raise ValueError(f"no turn of {name} fits {sorted(want)}")
+    gaps = [surfaces.door_gaps(b, px, y, pz, name, rot) for px, pz, rot in fits]
+    fit = next((f for f, g in zip(fits, gaps) if not g), fits[0] if surfaces.is_loose(name) else None)
+    if fit is None:
+        raise ValueError(_door_open(b, name, (fits[0][0], y, fits[0][1]), gaps[0]))
     cells = [(x, h, z) for x, z in sorted(want) for h in (y, y + 1)]
     if not all(b.inb(*c) for c in cells):
         raise ValueError(f"{name} at {sorted(want)}, y {y} reaches outside the prefab")
@@ -367,6 +402,197 @@ def double_door(b, a, c, y, single, locked=False):
     if wiring:
         b.triggers[(px, y, pz)] = wiring[0]               # the wiring moves to the double's parent
     return (px, y, pz)
+
+
+def _door_open(b, name, cell, gaps):
+    return (f"{name} at {cell} can be looked past ({', '.join(f'{v:.2f} at the {k}' for k, v in gaps.items())}) whichever "
+            "way it is turned: the blocks beside and over it stop short of its frame. Make them full blocks (door(..., "
+            "seal=True) does), use half blocks on the door's side of the cell, or leave a wall block between it and a window")
+
+
+@_whole
+def door(b, x, y, z, name, facing, locked=False, seal=False):
+    """Put a door into a wall with its frame meeting the wall: (x, y, z) is the wall cell at its foot (a wide door's
+    parent cell), `facing` the side of the wall its front goes to when both sides seal. Most doors stand at one face of their
+    cell and glass doors in its middle, so in a half-thick wall only one turn closes the opening: this takes that one
+    (surfaces.door_gaps measures it). Clears the wall blocks in the opening. When no turn seals, raises ValueError, or
+    with seal=True makes the half blocks, plates and logs beside and over the door full blocks of their own material and
+    paint (never a window: it raises there). A refusal changes nothing. A trailer door has no frame and is narrower than its
+    cell, so it keeps a slit of 5 cm in any wall, in vanilla too: take a framed door where that would show. Returns (parent cell, cells it made full)."""
+    if not surfaces.is_door(b.game, name):
+        raise ValueError(f"{name} is not a door the kit has measured: set it with Builder.put and look at it")
+    first = fronts.SIDES.index(OPPOSITE[facing])           # a door's front is north at rotation 0: rotation r turns it
+    lo, hi = surfaces.prop_box(b.game, name, 0)
+    out = -int(np.floor((lo[2] + hi[2]) / 2))              # a trailer door's leaf is in the cell behind its own
+    fits = []
+    for rot in ((first + k) % 4 for k in (0, 2)):
+        d = shapes.ROT[rot] @ np.array((0, 0, out))
+        at = (x + int(d[0]), y, z + int(d[2]))
+        cells = [at] + b.other_cells(*at, name, rot)
+        hole = cells + [(c[0] - int(d[0]), c[1], c[2] - int(d[2])) for c in cells if out]
+        if all(b.inb(*c) and (b.is_air(*c) or c not in b.reserved and c not in b.children_of and solid(b, *c)
+                              and (not out or c not in cells)) for c in hole):
+            was = {c: b.blocks[c[2], c[1], c[0]] for c in hole}      # measured with the opening cut
+            for c in hole:
+                b.blocks[c[2], c[1], c[0]] = 0
+            gaps = surfaces.door_gaps(b, *at, name, rot)
+            for c, v in was.items():
+                b.blocks[c[2], c[1], c[0]] = v
+            fits.append((rot, at, hole, gaps))
+    if not fits:
+        raise ValueError(f"{name} at {(x, y, z)}: the opening is taken by something other than wall, or leaves the prefab")
+    rot, at, hole, gaps = next((f for f in fits if not f[3]), fits[0])
+    full = []
+    if surfaces.is_loose(name):                            # bars, a chain-link gate: its edges show in any wall
+        gaps = {}
+    if gaps and seal:
+        foot = {c for c in hole if not out or c not in [at, *b.other_cells(*at, name, rot)]}      # the opening in the wall
+        across = STEP[fronts.SIDES[(rot + 1) % 4]]         # one step along the wall
+        for cx, cy, cz in sorted(foot):
+            for c in ((cx + across[0], cy, cz + across[1]), (cx - across[0], cy, cz - across[1]), (cx, cy + 1, cz)):
+                if c in foot or c in full or not b.inb(*c) or not solid(b, *c) or not surfaces.known(b.name(*c)):
+                    continue
+                if is_window(b.name(*c)) or ":" not in b.name(*c):
+                    raise ValueError(f"{name} at {(x, y, z)} stands right beside {b.name(*c)} at {c}, whose pane its frame "
+                                     "doesn't meet: leave a wall block between a door and a window")
+                full.append(c)
+        full = [c for c in full if min(surfaces.surface(b, *c, s).flush for s in surfaces.OPPOSITE) < 0.98]
+        cubes = {c: b.name(*c).split(":", 1)[0] + ":cube" for c in full}
+        if missing := sorted({n for n in cubes.values() if not b.game.exists(n)}):
+            raise ValueError(f"{name} at {at}: there is no {', '.join(missing)} to seal it with")
+        was = {c: b.blocks[c[2], c[1], c[0]] for c in {*full, *hole}}      # measured first, so a refusal changes nothing
+        for c in was:
+            b.blocks[c[2], c[1], c[0]] = b._id(cubes[c]) if c in cubes else 0
+        gaps = surfaces.door_gaps(b, *at, name, rot)
+        for c, v in was.items():
+            b.blocks[c[2], c[1], c[0]] = v
+        if gaps:
+            raise ValueError(_door_open(b, name, at, gaps))
+        for c in full:
+            b.put(*c, cubes[c], 0, turn_paint(int(b.textures[c[2], c[1], c[0]]), b.rot(*c), 0))
+    if gaps:
+        raise ValueError(_door_open(b, name, at, gaps))
+    for c in hole:
+        if not b.is_air(*c):
+            b.put(*c, "air")
+    b.put(*at, name, rot)
+    if locked:
+        b.lock(*at)
+    return at, full
+
+
+# window panes of one style by where they stand in their cell: at its middle, at its face
+PANES = (("window01", "windowStoreFourSidedFull"), ("windowIndustrial01Full", "windowIndustrial02Full"),
+         ("windowCentered", "windowPlateRoundedSquare4SidedFull"),
+         ("windowIndustrial01BulletproofFull", "windowIndustrial02BulletproofFull"))
+
+
+@_whole
+def window(b, lo, hi, outward, name="woodShapes:window01", tex=0):
+    """Glaze the opening lo..hi (opposite corners, one cell thick) in a wall whose outside is on `outward`, with a pane that
+    meets the wall round it: `name` when it does, else the same style at the cell's face (PANES), its frame to the outside
+    or the inside. A centred pane suits full, round-log and centred walls; one at the face suits a half wall's or a plate's
+    solid side. Clears wall blocks in the opening. Raises ValueError when no pane meets the wall (surfaces.window_gaps), and
+    right beside a door.
+    Returns (block, rotation)."""
+    (x0, y0, z0), (x1, y1, z1) = [tuple(f(a, c) for a, c in zip(lo, hi)) for f in (min, max)]
+    if (z0 != z1) if outward in ("north", "south") else (x0 != x1):
+        raise ValueError(f"window: the opening {lo}..{hi} is not flat in a wall facing {outward}")
+    cells = [(x, y, z) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1) for z in range(z0, z1 + 1)]
+    if not all(b.inb(*c) for c in cells):
+        raise ValueError(f"window: the opening {lo}..{hi} reaches outside the prefab")
+    if held := next((c for c in cells if not b.is_air(*c) and (c in b.reserved or not solid(b, *c))), None):
+        raise ValueError(f"window: {held} holds {b.name(*b.reserved.get(held, held))}, not wall")
+    material, shape = name.split(":", 1) if ":" in name else (None, name)
+    kin = next((k for k in PANES if shape in k), (shape,))
+    first = fronts.SIDES.index(outward)
+    axis = 2 if outward in ("north", "south") else 0
+    worst = {}
+    beside = {(x + i, y + j, z + k) for x, y, z in cells for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)}
+    doors = {p for p in (b.reserved.get(c, c) for c in beside) if surfaces.is_door(b.game, b.name(*p))
+             and not surfaces.is_loose(b.name(*p))}
+    ax, az = (1, 0) if axis == 2 else (0, 1)               # one step along the wall
+    for x, y, z in cells:
+        for c in ((x + ax, y, z + az), (x - ax, y, z - az)):
+            if (d := b.reserved.get(c, c)) in doors:
+                raise ValueError(f"window: {(x, y, z)} is right beside the door at {d}, whose frame a pane doesn't meet: "
+                                 "leave a wall block between them")
+    sealed = {d: surfaces.door_gaps(b, *d) for d in doors}
+
+    def opened(block, rot):
+        """The doors nearby that can be looked past with this pane beside them."""
+        was = {c: b.blocks[c[2], c[1], c[0]] for c in cells}
+        for x, y, z in cells:
+            b.blocks[z, y, x] = b._id(block) | rot << 16
+        out = [d for d in doors if set(surfaces.door_gaps(b, *d)) - set(sealed[d])]
+        for (x, y, z), v in was.items():
+            b.blocks[z, y, x] = v
+        return out
+    for s in dict.fromkeys((shape, *kin)):
+        full = f"{material or 'woodShapes'}:{s}"
+        if not surfaces.known(full):
+            raise ValueError(f"{full} is not a shape the kit has measured")
+        if not b.game.exists(full):
+            continue
+        # the turns whose pane lies along the wall, the one nearest the outside first
+        turns = [(r, p) for r in range(4) if (p := surfaces.pane(full, r)) and p[0] == axis]
+        out = 1 if outward in ("north", "east") else -1
+        turns.sort(key=lambda t: (-out * round(t[1][1] + t[1][2], 2), t[0] != first, t[0]))
+        for rot, _ in turns:
+            gaps = {}
+            for c in cells:
+                for side, w in surfaces.window_gaps(b, *c, full, rot, strict=True).items():
+                    v = shapes.VEC[side]
+                    if (c[0] + v[0], c[1] + v[1], c[2] + v[2]) not in cells:       # the next pane, not the wall
+                        gaps[side] = max(w, gaps.get(side, 0))
+            if not gaps and (past := opened(full, rot)):
+                gaps = f"opens a slit at the door at {past[0]}: leave a wall block between them"
+            if not gaps:
+                for c in cells:
+                    b.put(*c, full, rot, tex)
+                return full, rot
+            worst[full] = gaps
+    raise ValueError(f"no pane in the style of {name} meets the wall round {lo}..{hi} ({worst}): make the wall blocks beside "
+                     "it full, or pick a window at their depth (surfaces.pane tells where one stands)")
+
+
+SINK_COUNTERS = {"sinkKitchen": "cntCounterHollowCabinetRandomLootHelper", "counterMountedSinkCommercial": "cntCabinetGraniteSinkHoleRound"}
+
+
+@_whole
+def sink(b, x, y, z, back, name="sinkKitchen", counter=None, tex=0):
+    """Put a sink into a counter the way vanilla pairs them: the counter block with its hole at (x, y, z), its back to
+    `back`, and the sink in the cell above, turned the same way. sinkKitchen fits a square hole (counter defaults to
+    cntCounterHollowCabinetRandomLootHelper; ...Taupe..., ...Old..., "woodShapes:plateCounterSquareHole"), and
+    counterMountedSinkCommercial a round one (cntCabinetGraniteSinkHoleRound; ":plateCounterHole",
+    ":counterWallMountRound"). Replaces the plain counter in that cell. Raises ValueError for a pair that leaves black
+    gaps round the basin (surfaces.sink_fit). Returns the sink's cell."""
+    if name not in SINK_COUNTERS:
+        raise ValueError(f"{name} is not a sink that sits in a counter ({', '.join(SINK_COUNTERS)}): stand it on the floor "
+                         "with back_to")
+    counter = counter or SINK_COUNTERS[name]
+    rot = fronts.rot_back_to(name, back)
+    hole = surfaces.counter_hole(counter, rot)
+    if not hole:
+        raise ValueError(f"{counter} has no hole in its top for a sink: use one like {SINK_COUNTERS[name]}")
+    dx, dz = STEP[back]
+    if not b.inb(x, y, z) or not b.game.exists(counter):
+        raise ValueError(f"{counter} can't go at {(x, y, z)}: outside the prefab, or no such block")
+    if b.is_air(x + dx, y, z + dz):
+        raise ValueError(f"{counter} at {(x, y, z)} would have open air behind it ({back})")
+    if not b.inb(x, y + 1, z) or not b.is_air(x, y + 1, z) and not b.name(x, y + 1, z).startswith(name):
+        raise ValueError(f"the cell over the counter at {(x, y, z)} is taken by {b.name(x, y + 1, z)}")
+    was = b.name(x, y, z), b.rot(x, y, z), int(b.textures[z, y, x])
+    if was[0] == "child":
+        raise ValueError(f"{(x, y, z)} is part of {b.name(*b.reserved[(x, y, z)])}")
+    b.put(x, y, z, counter, rot, tex)
+    fit = surfaces.sink_fit(b, x, y + 1, z, name, rot)
+    if fit and fit[2]:
+        b.put(x, y, z, *was) if was[0] != "air" else b.put(x, y, z, "air")
+        raise ValueError(f"{name} leaves {fit[2]:.0%} of the top of {counter} open round it: use {SINK_COUNTERS[name]} or "
+                         f"another counter with a {surfaces.SINKS[name]} hole")
+    b.put(x, y + 1, z, name, rot)
+    return (x, y + 1, z)
 
 
 def _roomy(b, x, y, z, limit=12):
@@ -618,6 +844,30 @@ def _not_floating(b, x, y, z, name, cells):
                              "table or shelf (for hanging lanterns use lanternOld_04, for wall lanterns lanternOld_02/03)")
 
 
+def meet_wall(b, x, y, z, name, rot):
+    """The block to put at a cell so its back meets the wall there: `name`, or its Offset / Centered / HalfBlock variant
+    when the wall's surface is back in its own cell and that one reaches it. Raises ValueError when none does, and for a
+    prop that would hover over what is under it."""
+    g = surfaces.off_wall(b, x, y, z, name, rot)
+    if g:
+        side = fronts.back_at(name, rot)
+        dx, dz = STEP[side]
+        w = (x + dx, y, z + dz)
+        if other := surfaces.reaching(b, x, y, z, name, rot, side):
+            return other
+        wall = b.name(*b.reserved.get(w, w))
+        raise ValueError(f"{name} at {(x, y, z)} would hang {g.recess:.2f} blocks off the wall ({side}): {wall} at {w} doesn't "
+                         f"reach this cell. Put it on the wall's flush side, turn {wall} so its solid side faces "
+                         f"{OPPOSITE[side]}, or make the wall full there (surfaces.surface shows where a face is)")
+    g = surfaces.hovers(b, x, y, z, name, rot)
+    if g:
+        under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
+        raise ValueError(f"{name} at {(x, y, z)} would hover {g.recess:.2f} blocks over {under}, which doesn't reach the top of "
+                         "its cell. Stand it on a full block, or turn the half block or plate to the top of its cell "
+                         "(shapes.rot_toward(shape, \"top\"))")
+    return name
+
+
 def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
     cells = covered_cells(b, x, y, z, name, rot)
     if name.startswith(BEDS) and not bed_backed(b, cells, fronts.facing_at(name, rot)):
@@ -627,6 +877,7 @@ def _place_prop(b, x, y, z, name, rot, tex, allow_pair):
     _not_floating(b, x, y, z, name, cells)
     _not_on_floor(b, x, y, z, name, cells)
     _in_a_closet(b, x, y, z, name)
+    name = meet_wall(b, x, y, z, name, rot)
     under = b.name(*b.reserved.get((x, y - 1, z), (x, y - 1, z)))
     on_desk = (under.startswith("cnt") or b.game.props(under).get("Shape") == "ModelEntity") and not name.startswith("tv")
     if not name.startswith(VIEW_OK) and not on_desk and (w := at_window(b, cells)):
@@ -655,8 +906,9 @@ def face(b, x, y, z, name, toward, tex=0, *, allow_pair=False):
 
 def back_to(b, x, y, z, name, side, tex=0, *, allow_pair=False):
     """Put a prop with its back to `side` (toilets, sinks, cabinets, shelves, TVs, hangings), refusing open air
-    there, a blocked fridge, the floor under a prop vanilla keeps off it and a modular closet
-    piece outside a recess. Use allow_pair=True for matching appliances. `side` may be a pair of adjacent sides for corner pieces (couchModernCorner)."""
+    there, a wall that stops short of its cell (a half-thick wall's hollow side: it takes the prop's Offset variant when
+    that reaches), a half block or a plate under it that it would hover over, a blocked fridge, the floor under a prop
+    vanilla keeps off it and a modular closet piece outside a recess. Use allow_pair=True for matching appliances. `side` may be a pair of adjacent sides for corner pieces (couchModernCorner)."""
     for s in (side if isinstance(side, (tuple, list)) else (side,)):
         dx, dz = STEP[s]
         if b.is_air(x + dx, y, z + dz):
@@ -664,6 +916,7 @@ def back_to(b, x, y, z, name, side, tex=0, *, allow_pair=False):
     _place_prop(b, x, y, z, name, fronts.rot_back_to(name, side), tex, allow_pair)
 
 
+@_whole
 def stall_row(b, x, y, z, back, count):
     """Build complete bathroom stalls against an existing wall. Start at the first toilet, facing
     the back wall, then work right. Allow 2*count+1 wide, 3 deep and 3 high, plus an aisle in front."""
@@ -698,6 +951,7 @@ def stall_row(b, x, y, z, back, count):
         b.put(*placement)
 
 
+@_whole
 def desk(b, rng, x, y, z, open_side, chair="officeChair01Black", monitor=False, name="cntDeskMetalGreyRandomLootHelper"):
     """A 2-wide desk (parent at x, z; the other half is x - 1 at rotation 0, turned with it). The chair goes on the
     open side facing the desk, as vanilla seats ~80% of desk chairs; one in five is pushed back a step and some are
@@ -731,6 +985,7 @@ SWITCHES = ("powerSwitch01", "powerSwitch02")            # industrial, military,
 GATE_REACH = 2                                           # key rack ActivationDistance; switches are about the same
 
 
+@_whole
 def gated_door(b, door, source, back, index, source_name="keyRackWood01"):
     """A locked door that a key rack or power switch elsewhere unlocks and swings open, the way vanilla gates ~46%
     of tier 3 POIs (median 10 blocks between the two). `door` is the parent cell of a door already placed;
@@ -747,8 +1002,10 @@ def gated_door(b, door, source, back, index, source_name="keyRackWood01"):
     dx, dz = STEP[back]
     if b.is_air(source[0] + dx, source[1], source[2] + dz):
         raise ValueError(f"{source_name} at {source} would have open air behind it ({back})")
+    rot = fronts.rot_back_to(source_name, back)
+    source_name = meet_wall(b, *source, source_name, rot)  # raises off a wall that stops short of it
     b.lock(*door)
-    b.put(*source, source_name, fronts.rot_back_to(source_name, back))
+    b.put(*source, source_name, rot)
     b.trigger(*source, fires=(index,), unlock=True)
     b.trigger(*door, fired_by=(index,))
 
@@ -775,6 +1032,7 @@ def blocked_approach(b, x, y, z, climb):
     return False
 
 
+@_whole
 def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill="concreteShapes:cube", tex=0, headroom=3,
                  guard=True):
     """Solid stairs: the first step at (x, y, z), `width` columns to the right of the climbing direction, filled under
@@ -813,6 +1071,7 @@ def stair_flight(b, x, y, z, climb, steps, width=1, rail=None, name=STAIR, fill=
     return (x + dx * steps, y + steps - 1, z + dz * steps)
 
 
+@_whole
 def thin_flight(b, x, y, z, climb, steps, broken=()):
     """Fire-escape stairs (a rail on both sides). Indices in `broken` are left out: a snapped-off foot makes a
     flight you can drop down but not climb. Returns the landing cell: a catwalk one above the top step's
@@ -835,6 +1094,7 @@ def walk_piece(edges):
     return None
 
 
+@_whole
 def platform(b, x0, x1, z0, z1, y, open_edges=()):
     """Catwalk (plate at the bottom of its cell: you walk in the cell itself), railed on every outer edge except
     those listed in open_edges as (x, z, side) - where stairs arrive or leave, or the wall is. Each cell gets the

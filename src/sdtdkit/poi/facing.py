@@ -13,6 +13,10 @@ written to scripts/fronts.json, which the builder scripts (fronts.py, furnish.py
 The same survey records what each prop stands on. Some never stand on the floor: a modular closet hangs one cell
 up (its garment bag sinks through the floor otherwise), cupboards, pictures and ceiling lights hang higher. Those
 go in the table's "off_floor" list.
+
+It also measures the air behind and under each prop, against the real surface of the block there (scripts/surfaces.py):
+"flush" lists the props vanilla backs onto a wall that reaches their cell, "rests" those it stands on something that
+does, so a half-thick wall or a bottom half block there leaves them hanging in the air.
 """
 from __future__ import annotations
 
@@ -95,6 +99,40 @@ def _init(cfg):
     MODS.set("")                    # measure vanilla with the game's own config
 
 
+RECORDS = ("wall", "table", "walls", "under", "over", "back", "foot")
+MEETS_N, MEETS_SHARE = 20, 0.97
+STANDS_SHARE = 0.9              # bags and piles hover over a plate now and then in vanilla
+FEW_N = 10                      # a prop placed this often with never a gap counts too
+# the wall controls furnish.gated_door places: always on a wall, however rarely vanilla uses one
+GATE_CONTROL = re.compile(r"^(keyRack|powerSwitch|pushButtonSwitch)")
+# built or strung pieces that touch what is under them without standing on it
+NOT_STANDING = re.compile(r"^(chain[lL]ink|barbedWire|curtain|miniblind|verticalBlinds|awning|banditWall|banditSupport|tarp|tent|"
+                          r"conduit|duct|pipe|modularRope|decoHoist|factoryConveyor|sleeper|infestedSleeper|cntQuest|"
+                          r"cntFetchQuest|cntModularCloset|bathroomStall|elevator|bleachers|ironWrought|plantHanging)")
+# vanilla backs these onto walls by habit, but they stand (or lie) as well with a gap behind them
+STANDS_FREE = re.compile(r"^(couch|sectional|controlPanel|cntModularCloset|chain[lL]ink|barbed|decoServerRack|cntWorkbenchBusted|"
+                         r"cntCollapsed|decoWildWest|decoWineBottle|rubble|gore|cntShoesPile|wineBarrel|decoCar|semi|bleachers|"
+                         r"cntSemi|cntFrontCrumpled|cntMinivan|forklift|fireHydrant|bunkBed|tarp|tentBio|shippingContainer|"
+                         r"planted|theaterSeat|schoolSeat|restaurantBooth|cntBarrel|shootingRange|cntMailBox|signYardSign|"
+                         r"cntFootlocker|cntbasket|chairFolding|bathroomStall|decoComputer|pictureDesk|counterMounted|sinkKitchen)")
+
+
+def meets(c: Counter, share: float = MEETS_SHARE) -> bool:
+    """True when vanilla (almost) always has a surface right at the edge of this prop's cell there: behind it, under it."""
+    n = c["meets"] + c["short"]
+    return n >= MEETS_N and c["meets"] / n >= share or n >= FEW_N and not c["short"]
+
+
+def stands(foot: Counter, share: float, hung: bool = False) -> bool:
+    """True when this prop stands: vanilla sets it down on something in nine of ten upright placements, and in `share` of
+    them what is there reaches it. A wall lamp or a cupboard over a counter hangs, whatever is below it: hung, one that
+    backs onto the wall and is seldom on a floor or a shelf."""
+    n, bare = sum(foot.values()), foot["meets"] + foot["short"]
+    if n < MEETS_N or foot["air"] / n > 0.1 or bare / n < 0.5 and (hung or foot["air"] / n > SUPPORT_AIR_SHARE):
+        return False
+    return meets(foot, share) or not foot["short"] and bool(foot["meets"])
+
+
 def _over(g, x, y, z) -> str:
     """What is directly over a prop: air, a prop (model), a shape whose underside meets the top of the prop's cell
     (touch) or one that leaves a gap (a plate laid at the top of its cell)."""
@@ -115,8 +153,12 @@ def _one(base: str) -> dict:
     except Exception:
         return {}
     np = g.np
-    out = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter(),
-                               "over": Counter()})
+    import fronts
+    import surfaces
+    from .design import _WalkView
+    view = _WalkView(g)
+    faced = fronts.table() if FRONTS.is_file() else ()     # a prop's back is known from the last build
+    out = defaultdict(lambda: {k: Counter() for k in RECORDS})
     children_of = defaultdict(list)
     for c, par in g.parent.items():
         children_of[par].append(c)
@@ -153,6 +195,13 @@ def _one(base: str) -> dict:
         if (x, y, z) not in g.parent:
             rec["over"][f"{'air' if gap else 'rest'}/{_over(g, x, y, z)}"] += 1
         r = int(g.rot[z, y, x])
+        if (x, y, z) not in g.parent:
+            for k, gap in (("back", surfaces.back_gap(view, x, y, z, n, r) if n in faced and r < 4 else None),
+                           ("foot", surfaces.under_gap(view, x, y, z, n, r) if r < 4 or 24 <= r < 28 else None)):
+                if gap and gap.recess < 1:                 # a surface there, at its cell's edge or short of it
+                    rec[k]["short" if gap.short else "meets"] += 1
+                elif gap and k == "foot":
+                    rec[k]["prop" if g.traits(g.name(x, y - 1, z))["kind"] == "model" else "air"] += 1
         if r > 3:
             continue
         walls = [i for i, s in enumerate(SIDES) if g.solid(x + STEP[s][0], y, z + STEP[s][1])]
@@ -174,8 +223,7 @@ def survey(cfg: Config, workers: int | None = None) -> dict:
     if not bases:
         raise PrefabError(f"No vanilla prefabs under {poi}")
     _gamedata(cfg)
-    tot = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "walls": Counter(), "under": Counter(),
-                               "over": Counter()})
+    tot = defaultdict(lambda: {k: Counter() for k in RECORDS})
     with Pool(workers, initializer=_init, initargs=(cfg,)) as pool:
         for d in pool.imap_unordered(_one, bases, chunksize=4):
             for n, rec in d.items():
@@ -298,9 +346,20 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     # blocks drawn with the same model face the same way: pool their counts
     model_of = {n: gd.props(n).get("Model") or n for n in raw}
     pooled = defaultdict(lambda: {"wall": Counter(), "table": Counter(), "under": Counter(), "over": Counter()})
+    placed_as = {n: (p.get("Model"), p.get("ModelOffset")) for n in gd.blocks      # an Offset variant is its own
+                 for p in [gd.props(n)] if p.get("Shape") == "ModelEntity"}
+    gaps = defaultdict(lambda: {"back": Counter(), "foot": Counter()})
     for n, rec in raw.items():
         for k in pooled[model_of[n]]:
             pooled[model_of[n]][k].update(rec[k])
+        for k in ("back", "foot") if n in placed_as else ():
+            gaps[placed_as[n]][k].update(rec[k])
+    flush = [n for n in sorted(gd.blocks) if GATE_CONTROL.match(n) and n in placed_as
+             or placed_as.get(n) in gaps and meets(gaps[placed_as[n]]["back"]) and not STANDS_FREE.match(n)]
+    backed = set(flush)
+    rests, rests_loosely = ([n for n in sorted(gd.blocks) if placed_as.get(n) in gaps and not NOT_STANDING.match(n)
+                             and stands(gaps[placed_as[n]]["foot"], share, n in backed)] for share in (MEETS_SHARE, STANDS_SHARE))
+    rests_loosely = sorted(set(rests_loosely) - set(rests))
     from .scripts.fronts import FLOAT_EXEMPT
     lifted, supported, hung = {}, [], []
     for n in sorted(gd.blocks):     # a block placed too rarely to say, or never (a colour of a closet), goes by the
@@ -378,13 +437,18 @@ def build(cfg: Config, out: Path = FRONTS) -> dict:
     lines = lambda d: ",\n".join(f"{json.dumps(k)}:{json.dumps(v, separators=(',', ':'), sort_keys=True)}" for k, v in sorted(d.items()))
     head = json.dumps(data, separators=(",", ":"))[:-1]
     # one block per line: diffs stay readable. off_floor: props vanilla (almost) never stands on the floor;
-    # needs_support: props vanilla almost always rests on something directly below (never hung in air)
+    # needs_support: props vanilla almost always rests on something directly below (never hung in air); flush / rests:
+    # props whose wall / floor reaches their cell in vanilla (rests_loosely: in nine of ten placements)
     sup_lines = ",\n".join(json.dumps(k) for k in supported)
     out.write_text(head + ',"off_floor":{\n' + lines(lifted) + '\n},"needs_support":[\n' + sup_lines
                    + '\n],"hangs":[\n' + ",\n".join(json.dumps(k) for k in hung)
+                   + '\n],"flush":[\n' + ",\n".join(json.dumps(k) for k in flush)
+                   + '\n],"rests":[\n' + ",\n".join(json.dumps(k) for k in rests)
+                   + '\n],"rests_loosely":[\n' + ",\n".join(json.dumps(k) for k in rests_loosely)
                    + '\n],"blocks":{\n' + lines(blocks) + "\n}}\n")
     return {"ok": True, "written": str(out), "prefabs": s["prefabs"], "blocks": len(blocks), "off_floor": len(lifted),
-            "needs_support": len(supported), "hangs": len(hung), "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
+            "needs_support": len(supported), "hangs": len(hung),
+            "flush": len(flush), "rests": len(rests), "rests_loosely": len(rests_loosely), "by_basis": dict(Counter(v["basis"] for v in blocks.values()))}
 
 
 # --- lookups ----------------------------------------------------------------------------------------

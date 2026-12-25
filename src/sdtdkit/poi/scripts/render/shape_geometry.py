@@ -7,6 +7,9 @@ Usage (needs UnityPy, so run it through uv; `7dtd-kit poi shapes --rebuild` does
 The second form measures the models a call's mods draw (catalog.Names): models.json is a list of
 [Model, [ModelOffset x, y, z], [bundle file, prefab] or null for a vanilla model], out.json gets one geometry per model
 (null: no mesh to read).
+  ... python -I shape_geometry.py --surfaces <surfaces.npz> <file with extra block names>
+The third writes the grids scripts/surfaces.py reads: every shape as a 32 x 32 x 32 grid of its cell (True: solid, what
+is closed in on all sides counts as solid), every prop model's bounding box, and the doors and sinks as grids of their own.
 
 Covers every shape in shapes.xml plus the named blocks that carry their own shape model (window01, the
 destroyed concrete pieces). Per shape, in the unit cell (x east, y up, z north):
@@ -207,20 +210,123 @@ def models(jobs, out):
     json.dump(result, open(out, "w"))
 
 
+N = 32                                                         # steps to a cell in surfaces.npz
+
+
+def samples(tri):
+    """Points all over the triangles, no farther than half a step apart, moved a hair in from the face so a wall on the
+    boundary of two steps falls in the one it belongs to."""
+    size = np.linalg.norm(tri - np.roll(tri, 1, 1), axis=2).max(1)
+    cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    twice = np.linalg.norm(cross, axis=1)
+    ok = twice > 1e-10
+    tri, size, normal = tri[ok], size[ok], cross[ok] / twice[ok, None]
+    cuts, out = np.maximum(1, np.ceil(size * 2 * N)).astype(int), [np.zeros((0, 3))]
+    for m in np.unique(cuts):
+        i, j = (a.ravel() for a in np.meshgrid(np.arange(m + 1), np.arange(m + 1), indexing="ij"))
+        i, j = i[i + j <= m] / m, j[i + j <= m] / m
+        w = np.stack([1 - i - j, i, j], 1) * 0.98 + 0.02 / 3
+        p = np.einsum("pk,tkc->tpc", w, tri[cuts == m])
+        q = p - normal[cuts == m][:, None] * 0.004
+        out.append(np.where((p >= 0) & (p < 1) & ((q < 0) | (q >= 1)), p, q).reshape(-1, 3))
+    return np.concatenate(out)
+
+
+def grid(tri, lo, size):
+    """The triangles as a grid of `size` steps from step `lo`."""
+    v = np.zeros(size, bool)
+    q = np.floor(samples(tri) * N).astype(int) - lo
+    q = q[((q >= 0) & (q < size)).all(1)]
+    v[tuple(q.T)] = True
+    return v
+
+
+def filled(v):
+    """The grid with everything that can't be reached from outside it filled in."""
+    free = ~np.pad(v, 1)
+    out = free.copy()
+    out[1:-1, 1:-1, 1:-1] = False
+    while True:
+        g = out.copy()
+        for a in range(3):
+            s = np.moveaxis(out, a, 0)
+            t = np.moveaxis(g, a, 0)
+            t[1:] |= s[:-1]
+            t[:-1] |= s[1:]
+        g &= free
+        if (g == out).all():
+            return ~out[1:-1, 1:-1, 1:-1]
+        out = g
+
+
+def surfaces(out, extra):
+    """Write surfaces.npz (scripts/surfaces.py)."""
+    game = GameData()
+    names, index, grids, seen = [], [], {}, {}
+    for name, pr in shape_blocks(game, extra):
+        key = (pr["Model"], bs.model_offset(pr))
+        if key not in seen:
+            seen[key] = None
+            try:
+                faces = bs.shape_model(*key)[1]
+                if faces:
+                    v = filled(grid(np.concatenate([v[t] for _f, _o, v, _uv, t in faces]), np.zeros(3, int), np.full(3, N)))
+                    seen[key] = grids.setdefault(np.packbits(v).tobytes(), len(grids))
+            except Exception as ex:                 # one unreadable mesh must not lose the rest
+                print("  unreadable:", name, ex)
+        if seen[key] is not None:
+            names.append(name)
+            index.append(seen[key])
+    data = {"shapes": np.array(names), "index": np.array(index, "<u2"),
+            "voxels": np.frombuffer(b"".join(grids), np.uint8).reshape(len(grids), -1)}
+    drawn = {}
+    for name in game.blocks:
+        pr = game.props(name)
+        if pr.get("Shape") == "ModelEntity" and pr.get("Model"):
+            whole = pr.get("BlockTag") == "Door" and not name.startswith("cnt") or "sink" in name.lower()
+            drawn[pr["Model"]] = drawn.get(pr["Model"], False) or whole
+    models_, boxes, whole = [], [], []
+    for model in sorted(drawn):
+        try:
+            tris = [v[t] for _m, v, _uv, t in bs.entity_model(model) if len(t)]
+        except Exception as ex:
+            print("  unreadable:", model, ex)
+            continue
+        if not tris:
+            continue
+        tri = np.concatenate(tris)
+        lo, hi = tri.reshape(-1, 3).min(0), tri.reshape(-1, 3).max(0)
+        models_.append(model)
+        boxes.append([*lo, *hi])
+        if drawn[model]:
+            first = np.floor(lo * N).astype(int)
+            size = np.ceil(hi * N).astype(int) + 1 - first
+            data[f"d{len(whole)}"] = np.packbits(grid(tri, first, size))
+            data[f"d{len(whole)}_"] = np.array([*first, *size], "<i4")
+            whole.append(model)
+    data.update(models=np.array(models_), boxes=np.array(boxes, "<f4").round(3), solid_models=np.array(whole))
+    np.savez_compressed(out, **data)
+    print(f"{len(names)} shapes, {len(models_)} models -> {out}")
+
+
+def shape_blocks(game, extra):
+    """(name, properties) of every shape and the named blocks that carry their own shape model."""
+    todo = [(name, game._props(game.shapes, name)) for name in game.shapes]
+    todo += [(name, game.props(name)) for name in extra if name and ":" not in name and name not in game.shapes]
+    return [(name, pr) for name, pr in todo if pr.get("Model") and pr.get("Shape", "New") == "New"]
+
+
 def main():
+    if sys.argv[1] == "--surfaces":
+        return surfaces(sys.argv[2], [n.strip() for n in open(sys.argv[3], encoding="utf-8")])
     if sys.argv[1] == "--models":
         return models(sys.argv[2], sys.argv[3])
     out = sys.argv[1]
     extra = [n.strip() for n in open(sys.argv[2], encoding="utf-8")] if len(sys.argv) > 2 else []
     game = GameData()
     result, seen = {}, {}
-    todo = [(name, game._props(game.shapes, name)) for name in game.shapes]
-    todo += [(name, game.props(name)) for name in extra if name and ":" not in name and name not in game.shapes]
-    for name, pr in todo:
-        model = pr.get("Model")
-        if not model or pr.get("Shape", "New") != "New":
-            continue
-        key = (model, bs.model_offset(pr))
+    for name, pr in shape_blocks(game, extra):
+        key = (pr["Model"], bs.model_offset(pr))
         if key not in seen:
             try:
                 seen[key] = measure(*key)

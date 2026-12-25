@@ -93,6 +93,32 @@ def hangs(name):
     return name in h
 
 
+def _listed(key, name):
+    d = _data()
+    s = d.get("_" + key)
+    if s is None:
+        s = d["_" + key] = frozenset(d.get(key, ()))
+    return name in s
+
+
+def flush(name):
+    """True when vanilla (almost) always backs this prop onto a wall whose surface reaches the edge of its cell (pictures,
+    key racks, wall lamps, lockers, shelves): against the hollow side of a half-thick wall it floats."""
+    return _listed("flush", name)
+
+
+def rests(name):
+    """True when vanilla (almost) always stands this prop on a surface that reaches the bottom of its cell: over a bottom
+    half block or a plate laid flat it hovers."""
+    return _listed("rests", name)
+
+
+def rests_loosely(name):
+    """True for the bags, piles and small things vanilla stands on such a surface in nine of ten placements and leaves
+    hovering over a plate or a half block in the rest."""
+    return _listed("rests_loosely", name)
+
+
 # blocks.xml Place -> front at rotation 0, for props vanilla never places (so the table has no entry for them)
 PLACE_FRONT = {"TowardsPlacer": "south", "TowardsPlacerInverted": "north", "TowardsPlacer90": "east"}
 
