@@ -269,6 +269,13 @@ class _Grid:
         b = self.shape_box(x, y, z)
         return b is not None and all(b[0][i] <= 0.02 and b[1][i] >= 0.98 for i in range(3)) and (b[2] or 0) >= 0.6
 
+    def surface_faults(self):
+        """surfaces.faults of the prefab, worked out once."""
+        if getattr(self, "_faults", None) is None:
+            import surfaces
+            self._faults = surfaces.faults(_WalkView(self))
+        return self._faults
+
     def slab_gap(self, x, y, z):
         """How far below the cell's top a slab laid flat in it stops (a plate on the floor of its cell, a bottom half
         block: a filled shape over the whole footprint, from the floor up to 0.7 at most), or None for anything else."""
@@ -1376,8 +1383,9 @@ def _post_caps(g: _Grid) -> tuple[dict, list]:
 
 
 FLOAT_GAP = 0.3                 # a slab whose top is this far under its cell's top leaves a gap you see
-FLOAT_VANILLA = ("30 of 1,105 POIs have a block or three props like this (8 of the 387 tier 1-3 quest POIs), most of "
-                 "them bird nests, loot piles and mattresses on plate floors and half-block platforms")
+OFF_WALL_VANILLA = "64 of 1,105 POIs have any (30 of the 387 tier 1-3 quest POIs)"
+FLOAT_VANILLA = ("98 of 1,105 POIs have a block, three props on a slab or one hovering prop like this (39 of the 387 "
+                 "tier 1-3 quest POIs), most of them bird nests, loot piles, mattresses, cans and potted plants")
 
 
 def _on_slabs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
@@ -1430,20 +1438,31 @@ def _on_slabs(g: _Grid, view: _WalkView) -> tuple[dict, list]:
             bottom = [c for c in [(x, y, z), *view.children_of.get((x, y, z), ())] if c[1] == y]
             if all(over_gap(*c) is not None for c in bottom):
                 props.append((x, y, z, n))
+    # props against the measured surface, whatever its shape: a lantern over a roof's slope, a till on a half block
+    low = [(*c, n) for c, n, _under, _gap in g.surface_faults()["hovering"]]
+    props = props if len(props) >= 3 else []            # vanilla leaves the odd bag or nest on a plate floor or a half block
+    sure = bool(blocks or props or any(fronts.rests(c[3]) for c in low))
+    props += [c for c in low if c not in props]
     found = blocks + props
     findings = []
-    if len(blocks) >= 1 or len(props) >= 3:             # vanilla leaves the odd prop on a plate floor or a half block
+    if found:
         names = sorted({c[3].split(":")[-1] for c in found})
         what = " and ".join(f"{k} {w}" for k, w in ((len(blocks), "blocks"), (len(props), "props")) if k)
-        findings.append(dict(check="floating-on-slab", severity="warn", cells=[c[:3] for c in found[:20]],
-                             message=f"{what} stand on a plate laid flat or a bottom "
-                                     f"half block ({', '.join(names[:6])}{', ...' if len(names) > 6 else ''}). Each stands "
+        findings.append(dict(check="floating-on-slab", severity="warn" if sure else "info", cells=[c[:3] for c in found[:20]],
+                             message=f"{what} stand on something that doesn't reach the top of its cell: a "
+                                     "plate laid flat, a bottom half block, a roof's slope "
+                                     f"({', '.join(names[:6])}{', ...' if len(names) > 6 else ''}). Each stands "
                                      "on the floor of its own cell, and the slab under it stops short of that, so it "
                                      "hovers over the slab with a gap you can see from the side. Take the slab out under "
-                                     "it, swap it for a full block, or set the piece in the slab's cell (Builder.stamp "
-                                     f"with replace=True puts a part's base there). Vanilla: {FLOAT_VANILLA}.",
+                                     "it, swap it for a full block or a half block turned to the top of its cell, or "
+                                     "set the piece in the slab's cell (Builder.stamp with replace=True puts a part's "
+                                     "base there). furnish.face and back_to refuse a prop there; surfaces.under_gap "
+                                     f"measures one. Vanilla: {FLOAT_VANILLA}.",
                              blocks=names))
-    return {"blocks_on_slabs": len(blocks), "props_on_slabs": len(props)}, findings
+        if not sure:
+            findings[-1]["message"] += (" These are only bags, piles and small things, which vanilla leaves hovering in one "
+                                        "POI in six.")
+    return {"blocks_on_slabs": len(blocks), "props_on_slabs": len(props), "props_hovering": len(low)}, findings
 
 
 def _trigger_records(g: _Grid) -> dict:
@@ -1954,13 +1973,28 @@ def _built_wrong(g: _Grid, view: _WalkView) -> tuple[dict, list]:
         findings.append(dict(check="hanging-on-stairs", severity="warn", cells=stair_hangings[:20],
                              message=f"Wall decorations over steps, at their foot or on their supports ({len(stair_hangings)}). Move them "
                                      "to a plain wall. furnish.hang skips stair supports and furnish.tidy clears them."))
-    if off_wall:
-        findings.append(dict(check="hanging-off-wall", severity="warn",
-                             message=f"{len(off_wall)} of {hangings} pictures, posters, boards, clocks and mirrors have no wall "
-                                     "face flush behind them: across the open front of a built-in bookshelf, half a "
-                                     "block out from the hollow side of a half-thick wall (hang it on the flush side), "
-                                     "or with nothing behind at all. furnish.hang refuses these and furnish.tidy takes them down "
-                                     "(furnish.closes).", cells=off_wall[:20]))
+    # everything else vanilla backs flush onto a wall, against the wall's measured surface
+    short = [(c, n, gap) for c, n, _wall, gap in g.surface_faults()["off_wall"] if c not in off_wall]
+    stats["props_off_wall"] = len(short)
+    if off_wall or short:
+        names = sorted({n.split(":")[-1] for _, n, _ in short})
+        said = []
+        if off_wall:
+            said.append(f"{len(off_wall)} of {hangings} pictures, posters, boards, clocks and mirrors have no wall "
+                        "face flush behind them: across the open front of a built-in bookshelf, half a "
+                        "block out from the hollow side of a half-thick wall, or with nothing behind at all. "
+                        "furnish.hang refuses these and furnish.tidy takes them down (furnish.closes).")
+        if short:
+            said.append(f"{len(short)} other wall pieces hang or stand {min(v for *_, v in short):.2f}-"
+                        f"{max(v for *_, v in short):.2f} blocks off the wall behind them ({', '.join(names[:8])}"
+                        f"{', ...' if len(names) > 8 else ''}): its surface is back in its own cell (the hollow side of a "
+                        "half-thick wall, a centred post, a window's pane).")
+        findings.append(dict(check="hanging-off-wall", severity="warn", blocks=names,
+                             cells=([tuple(c) for c in off_wall] + [c for c, *_ in short])[:20],
+                             message=" ".join(said) + " Put them on the wall's flush side, turn the half blocks round, make "
+                                     "the wall full there, or use the prop's Offset or HalfBlock variant: furnish.back_to takes "
+                                     "one that reaches or refuses, surfaces.back_gap measures. Vanilla: "
+                                     f"{OFF_WALL_VANILLA} of the other pieces."))
     if crowded:
         findings.append(dict(check="hanging-crowded", severity="warn",
                              message=f"{len(crowded)} of {hangings} pictures, posters, boards, clocks and mirrors hang "
@@ -2224,7 +2258,8 @@ def measure(cfg: Config, base: Path) -> dict:
                   layout.cramped_rooms(g, d["rooms"], d.pop("_levels")), layout.doors_and_their_ways(g),
                   layout.on_flat_plates(g),
                   layout.bathrooms_without_floor(g), layout.window_glazing(g),
-                  layout.counters_and_umbrellas(g), layout.exterior_steps(g)):
+                  layout.counters_and_umbrellas(g), layout.exterior_steps(g),
+                  layout.doors_and_panes_in_walls(g), layout.sinks_in_counters(g)):
         k_stats.update(check[0])
         k_find += check[1]
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))
@@ -2289,7 +2324,7 @@ BANDED = ("debris_per_100_floor", "wall_decor_per_100_floor", "loose_loot_per_10
 # The kit files measure() is computed by on top of catalog.SCAN_CODE (paths under sdtdkit/poi). The cached bands are
 # keyed on a hash of both.
 BAND_CODE = ("design.py", "layout.py", "facing.py", "scripts/fronts.py", "scripts/fronts.json", "scripts/furnish.py",
-             "scripts/prefab_builder.py", "scripts/terrain.py")
+             "scripts/prefab_builder.py", "scripts/terrain.py", "scripts/surfaces.py", "scripts/surfaces.npz")
 
 
 @vanilla_only()

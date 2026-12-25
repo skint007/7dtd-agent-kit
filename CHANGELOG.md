@@ -10,6 +10,27 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.19.0 (2026-12-25)
+
+- `poi design` finds what misses a wall, floor or counter that isn't a full block, measured from the game's meshes:
+  - `door-seen-past`: a shut door you can look past, because the half block, plate, log or window beside it is at another
+    depth than its frame.
+  - `window-off-wall`: a pane at one face of a wall that is round or half as thick there.
+  - `sink-misfit`: a sink in a counter without a hole for it, or a round sink in a square hole.
+  - `hanging-off-wall` now covers key racks, wall lamps, conduits, shelves, lockers and crown moulding, not just pictures.
+  - `floating-on-slab` now catches a single lantern, till, toilet or cabinet over a half block, plate or roof slope.
+    Bags, loot piles and other small things warn from three on over slabs (three ammo piles). One or two are an info:
+    vanilla leaves the odd one hovering too.
+- New builder helpers: `furnish.door` and `furnish.window` pick the turn or pane that meets the wall, and `furnish.sink`
+  puts in a counter and sink that fit. `surfaces.faults(b)` lists all of the above in a build script before it saves.
+- **Stricter placers.** `furnish.back_to`, `against_wall`, `face` and `gated_door` raise `ValueError` when the wall behind or
+  the block under a prop stops short of it. They take the prop's HalfBlock or Offset variant when one fits.
+  `double_door` turns to the side that seals, and raises when neither does. Junk and loose loot stay off half blocks. A build script
+  that ran before can stop here, with the fix in the message.
+- New `surfaces` module: where a shape's surface is in its cell, and where a prop, door or window pane sits in its own.
+- Run `7dtd-kit install-skill <agent>` after updating: the furnishing reference covers it. The next `poi design` measures
+  vanilla again, which takes a few minutes.
+
 ## 0.18.2 (2026-12-24)
 
 - Fixed: `poi design` missed a mod's working station when its C# class inherits from a generic class

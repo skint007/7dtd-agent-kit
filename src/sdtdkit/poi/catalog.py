@@ -35,6 +35,7 @@ from .analyze import PrefabError, _code_key, _game, _gamedata, _vanilla_stamp, f
 
 SCRIPTS = Path(__file__).resolve().parent / "scripts"
 SHAPES = SCRIPTS / "shapes.json"
+SURFACES = SCRIPTS / "surfaces.npz"
 
 AIR, PART, FULL, MODEL, TERRAIN, OTHER = range(6)
 # The kit files Scan and the vanilla tables are computed by (paths under sdtdkit/poi). The vanilla cache is keyed on
@@ -986,7 +987,7 @@ def _vanilla(cfg: Config) -> list[Path]:
 
 
 def _shape_geometry(cfg: Config, args: list[str], out: Path):
-    """Run render/shape_geometry.py (UnityPy through uv) and read the JSON it writes to `out`."""
+    """Run render/shape_geometry.py (UnityPy through uv) and read the JSON it writes to `out` (None for its other files)."""
     from . import _env
     uv = cfg.tool("uv") or shutil.which("uv")
     if not uv:
@@ -997,7 +998,7 @@ def _shape_geometry(cfg: Config, args: list[str], out: Path):
                        capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
     if p.returncode != 0 or not out.is_file():
         raise PrefabError("Shape geometry failed: " + (p.stdout + p.stderr).strip()[-600:])
-    return json.loads(out.read_text())
+    return json.loads(out.read_text()) if out.suffix == ".json" else None
 
 
 def _geometry(cfg: Config, legacy: list[str]) -> dict:
@@ -1006,6 +1007,21 @@ def _geometry(cfg: Config, legacy: list[str]) -> dict:
         out, extra = Path(d) / "geo.json", Path(d) / "names.txt"
         extra.write_text("\n".join(legacy), encoding="utf-8")
         return _shape_geometry(cfg, [str(out), str(extra)], out)
+
+
+def build_surfaces(cfg: Config, names: list[str], out: Path = SURFACES) -> None:
+    """Write surfaces.npz: every shape as a solid grid and every prop's size (scripts/surfaces.py reads it). Copied beside
+    the old one and swapped in, so a script reading it meanwhile sees one or the other whole."""
+    with tempfile.TemporaryDirectory(prefix="shape-geo-") as d:
+        new, extra = Path(d) / "surfaces.npz", Path(d) / "names.txt"
+        extra.write_text("\n".join(names), encoding="utf-8")
+        _shape_geometry(cfg, ["--surfaces", str(new), str(extra)], new)
+        beside = out.with_name(f"{out.name}.{os.getpid()}.tmp")
+        try:
+            shutil.copyfile(new, beside)
+            os.replace(beside, out)
+        finally:
+            beside.unlink(missing_ok=True)
 
 
 def mod_geometry(models: list[tuple]) -> dict:
@@ -1359,7 +1375,10 @@ def build(cfg: Config, out: Path = SHAPES, progress=None) -> dict:
     """Measure every shape's geometry from the installed game's meshes and write shapes.json (needs uv), then
     re-measure vanilla's usage."""
     bases = _vanilla(cfg)
-    geo = _geometry(cfg, _legacy_names(cfg, bases))
+    legacy = _legacy_names(cfg, bases)
+    geo = _geometry(cfg, legacy)
+    if out == SHAPES:
+        build_surfaces(cfg, legacy)
     s = survey(cfg, geo, progress)
     data = _tables(s, geo)
     shapes = {}

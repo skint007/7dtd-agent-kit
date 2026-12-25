@@ -190,15 +190,17 @@ leaves the rest hovering, and `stamp` warns and lists those blocks in `floating`
 
 **Built wrong, found by walking** (`poi design` flags each; vanilla tier 3 trips them in about 5 POIs of 106):
 `rail-across-walkway`, `wreck-facing-away`, `debris-on-stairs`, `hanging-over-door`, `loot-volume-wider-than-room`,
-`hanging-beside-opening` (over a third of the hangings), `hanging-off-wall` (a picture across a built-in bookshelf
-or out from the hollow side of a half wall; 18 of 387 vanilla tier 1-3 POIs have one), `prop-on-floor` (a prop vanilla hangs,
+`hanging-beside-opening` (over a third of the hangings), `hanging-off-wall` (a picture, key rack, lamp, shelf or
+moulding out from the hollow side of a half wall, a post or a pane; 47 of 387 vanilla tier 1-3 POIs), `door-seen-past`
+(27 of 1,105), `window-off-wall` (5 of 1,105), `sink-misfit` (1 of 1,105; all three in poi-furnishing.md, "Walls and
+counters that aren't full blocks"), `prop-on-floor` (a prop vanilla hangs,
 set on the floor: a modular closet's garment bag sinks through it; 8 of 387), `quest-loot-at-stash` (4 of 387), `window-frame-cut-short` (a side strip that stops where crown moulding or a
 cupboard holds the next cell up the window; 10 of 387), `window-crowded` (33 of 387), `closet-in-the-open` (a
 modular closet piece without walls round it: a hanger floating in the bedroom; 9 of 387), `hanging-crowded` (a picture right under a cupboard; 29 of 387), `hollow-counter-open`, `missing-corner-cabinet`,
 `umbrella-without-table`, `prop-floating`, `device-facing-away`, `desk-facing-wall`, `lights-unlit`,
 `live-workstation` (in a trader `trader-working-station` and `trader-empty-station`), `exterior-door-no-steps`, `weak-gated-door`, `post-cap-off-centre` (a pole in a corner of a
 post's top or a half-depth bar sticking up; finish posts flush with `pillar100` or a cube; 1 of 387),
-`floating-on-slab` (a block or prop on a plate laid flat or a bottom half block hovers over it; 8 of 387),
+`floating-on-slab` (a block or prop over a plate laid flat, a bottom half block or a slope; 39 of 387. Only an info when it is just bags and piles),
 `sign-letters-off-board` (letters whose board doesn't touch them: a sheet on the far side of its cell; vanilla 2 of 679 letters),
 `hung-off-ceiling` (a ceiling light, pendant, lantern 4 or hanging fern with nothing meeting the top of its cell;
 hang it in the cell right under the ceiling; 2 of 1,105), `ladder-over-stairs` (rungs or a ladder in the space over

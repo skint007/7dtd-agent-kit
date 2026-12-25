@@ -724,11 +724,12 @@ def test_props_on_plate_floor_are_flagged(kit, tmp_path):
     for x in (4, 6, 8):
         b.put(x, 5, 6, "cntAmmoPileSmall", 0)              # three piles a block over the plates
     found = _findings(cfg, b, tmp_path, "piles")["floating-on-slab"]
+    assert found["severity"] == "warn"
     assert sorted(found["cells"]) == [(4, 5, 6), (6, 5, 6), (8, 5, 6)]
     b = _flat_roof(Builder, paint)
     b.put(4, 5, 6, "cntAmmoPileSmall", 0)                  # vanilla leaves the odd one like this
     b.put(6, 5, 6, "cntAmmoPileSmall", 0)
-    assert "floating-on-slab" not in _findings(cfg, b, tmp_path, "two")
+    assert _findings(cfg, b, tmp_path, "two")["floating-on-slab"]["severity"] == "info"
 
 
 def test_door_sill_meeting_yard_terrain_is_blended(kit, tmp_path):

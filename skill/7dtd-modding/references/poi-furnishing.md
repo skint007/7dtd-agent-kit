@@ -46,11 +46,40 @@ fronts come from renders (`RENDERED` in `poi/facing.py`); crushed cars have no c
 | Pictures, posters, bulletin boards, clocks | Back to the wall (`furnish.hang`). Eye height: the cell above the floor cell. Nothing in the cell above, nothing beside, no door within two cells. |
 | Modular closets (`cntModularCloset*`) | In a recess, one cell above the floor. The block is the inside of a reach-in closet (rail, shelf, hanger, garment bag): 395 of 409 vanilla placements have wall or another closet piece on three of four sides, so build wing walls (or a closet with a door) first; out in a room it is a hanger floating on the wall. `furnish.back_to` refuses it with fewer than two. One cell up (346 of 619; on the floor in 9): the garment bag sinks through the floor otherwise. |
 | Anything else vanilla keeps off the floor | `fronts.off_floor(name)` says where it usually is (countertop sinks, `cntgasRange*`, `cntSodaFountain`, `cntCoffeeMaker*`, `cntMicrowave*`, `cntChemPile*`, `cntCashRegister*`, monitors, laptops, `radioHam`, `controlPanelTop*`, wall speakers `loudspeaker`/`speaker`, closets, shelf and armoire tops, range hoods). `furnish.face` / `back_to` refuse the floor for them (`prop-on-floor`). |
-| Solid vs hollow counters | Use `cntCabinetBottom*` / `cntCabinetOldBottom*` for solid counters. `cntCounterHollowCabinet*` / `counterHollowCabinet*` have a rectangular hole in the top for `sinkKitchen`, `counterMountedSink*` or `cntgasRange*` (`hollow-counter-open`). Fill inside corners between perpendicular cabinet runs (`missing-corner-cabinet`). |
+| Solid vs hollow counters | Use `cntCabinetBottom*` / `cntCabinetOldBottom*` for solid counters. `cntCounterHollowCabinet*` / `counterHollowCabinet*` have a rectangular hole in the top for `sinkKitchen` or `cntgasRange*` (round sinks need a round hole) (`hollow-counter-open`). Fill inside corners between perpendicular cabinet runs (`missing-corner-cabinet`). |
 | Standing vs hanging lanterns & floating props | `lanternDecorLight*` and `lanternOld_01` sit on surfaces and float if hung in air; use `lanternOld_02` / `lanternOld_03` on walls and `lanternOld_04` hanging from a ceiling or beam anchored into the roof/walls at both ends. Resting props placed over empty air trigger `prop-floating`; `furnish.face` / `back_to` refuse air below them (`fronts.needs_support`). |
 | Table umbrellas | `umbrellaTableUp*` / `umbrellaTableDown*` sit on a table (`decoTableRound`, `decoPicnicTable` or a table pillar), never on bare ground or air (`umbrella-without-table`). |
 | Lamps switched on | `Builder.put` leaves `Class=Light` blocks at meta 0 (switched off). Call `b.light_on(x, y, z)` on lamps that should be lit (vanilla lights ~36% of a POI's lamps and never leaves all off; `lights-unlit`). Ceiling lights (`recessedLight`): cell under the slab, rotation 2. |
 | Workstations and collectors | Never place live heat-generating player workstations/collectors (`cntApiary`, `cntDewCollector`, `workbench`, `chemistryStation`, `forge`, `cementMixer`, `campfire`) — they attract screamers (`live-workstation`). Use busted/collapsed variants (`cntWorkbenchBustedRandomLootHelper`, `cntCollapsed*`) or custom lootable blocks without `HeatMapStrength`. In a trader (`TraderArea`) players expect to loot them: place `cntWorkbenchBustedRandomLootHelper`, `cntForgeBustedRandomLootHelper`, `cntCementMixerBustedRandomLootHelper` and `cntChemistryStationBustedRandomLootHelper`, as all 5 vanilla traders do. A working one is an error (`trader-working-station`), and `cntCollapsedWorkbenchEmpty` has nothing to search (`trader-empty-station`). |
+
+### Walls and counters that aren't full blocks
+
+A prop, door or pane sits at a fixed depth in its own cell. Next to a half block, a plate, a post or a log the surface is
+somewhere else in the neighbour's cell, and what you put there floats or can be looked past. Don't guess the depth:
+
+- **Ask where the surface is.** `surfaces.surface(b, x, y, z, "north")` gives how far back a cell's face lies (`near`) and
+  how much of it is flush; `surfaces.reach(name, rot)` does it for a shape. `surfaces.prop_box(b.game, name, rot)` gives
+  the box of a prop, a door's leaf and frame included.
+- **On the wall:** use the flush side of a half-thick wall, never the hollow one. `furnish.back_to` / `face` take the
+  prop's HalfBlock or Offset variant when it reaches (elevator panels, conduits) and raise `ValueError` otherwise.
+  `furnish.hang` returns False (`hanging-off-wall`).
+- **On top:** the cell over a bottom half block or a flat plate starts above its surface, so a lamp, till, toilet or cabinet there
+  hovers, also with its back to a full wall.
+  Use a full block, or the half block turned to the top of its cell: `shapes.rot_toward("cubeHalf", "top")`
+  (`floating-on-slab`). A roof slope carries nothing.
+- **Doors:** `furnish.door(b, x, y, z, name, "south")`. Most doors stand at one face of their cell (north at rotation 0),
+  glass and garage doors in the middle. In a half-thick wall only one turn seals, and it picks that one. `seal=True` makes
+  the blocks beside and over the door full. Keep a wall block between a door and a window: a centred pane never meets the
+  door's frame (`door-seen-past`). Trailer doors have no frame and leave a
+  5 cm slit in any wall, which isn't reported.
+- **Windows:** `furnish.window(b, lo, hi, outward)` picks the pane at the wall's depth: centred (`window01`,
+  `windowIndustrial01Full`, `windowCentered`) in logs and thick walls, at the face (`windowStore*`,
+  `windowIndustrial02Full`) on a half wall's or plate's solid side (`window-off-wall`).
+- **Sinks:** `furnish.sink(b, x, y, z, back)` puts in the counter and the sink. `sinkKitchen` needs a square hole
+  (`cntCounterHollowCabinet*`, `:plateCounterSquareHole`, `:counterWallMountSquare`), `counterMountedSinkCommercial` a
+  round one (`cntCabinetGraniteSinkHoleRound`, `:plateCounterHole`, `:counterWallMountRound`), both at one rotation:
+  2,102 of vanilla's 2,103 fit (`sink-misfit`).
+- Call `surfaces.faults(b)` before `b.save`: it lists every one of these faults with its cell.
 
 ### Room layout
 

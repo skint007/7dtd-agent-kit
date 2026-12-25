@@ -19,7 +19,7 @@ Each `_check(g, ...)` takes design._Grid and returns (stats, findings).
 from __future__ import annotations
 
 import re
-from collections import deque
+from collections import Counter, deque
 
 STEP = {"north": (0, 1), "east": (1, 0), "south": (0, -1), "west": (-1, 0)}
 DIRS = tuple(STEP.values())
@@ -1565,6 +1565,61 @@ def counters_and_umbrellas(g) -> tuple[dict, list]:
                                      "decoTableRound, decoPicnicTable or a table pillar). Set each on a table."))
     return dict(hollow_counters_open=len(hollow_open), missing_corner_cabinets=len(missing_corners),
                 umbrellas_without_table=len(bad_umbrellas)), findings
+
+
+def _where_open(gaps):
+    n = Counter(side if side in ("top", "bottom") else "side" for v in gaps for side in v)
+    return ", ".join(f"{k} at the {what}" for what, k in n.most_common())
+
+
+def doors_and_panes_in_walls(g) -> tuple[dict, list]:
+    """Doors you look past with the door shut, and window panes that don't meet their wall: the leaf or the pane stands at
+    another depth in its cell than the wall beside it reaches (surfaces.door_gaps, window_gaps)."""
+    faults = g.surface_faults()
+    doors, panes = faults["doors"], faults["windows"]
+    findings = []
+    if doors:
+        names = sorted({n for _, n, *_ in doors})
+        findings.append(dict(check="door-seen-past", severity="warn", cells=[c for c, *_ in doors[:20]], blocks=names,
+                             message=f"{len(doors)} shut doors can be looked past ({_where_open([d[3] for d in doors])}; "
+                                     f"{', '.join(names[:6])}{', ...' if len(names) > 6 else ''}): the wall beside the door is a "
+                                     "half block, a plate, a window pane or a round log at another depth than the leaf. "
+                                     "Most doors stand at one face of their cell (north at rotation 0), glass and garage "
+                                     "doors in its middle, trailer doors outside its south face. Turn the door half round or "
+                                     "move it a cell so its frame meets the wall, or make the blocks beside and over it "
+                                     "full (never a window right next to a door). furnish.door does this; "
+                                     f"surfaces.door_gaps measures one. Vanilla: {DOORS_VANILLA}."))
+    if panes:
+        names = sorted({n.split(":")[-1] for _, n, *_ in panes})
+        findings.append(dict(check="window-off-wall", severity="warn", cells=[c for c, *_ in panes[:20]], blocks=names,
+                             message=f"{len(panes)} window panes leave a gap to the wall they stand in "
+                                     f"({_where_open([p[3] for p in panes])}; {', '.join(names[:6])}"
+                                     f"{', ...' if len(names) > 6 else ''}): the pane is at one face of a wall that is round "
+                                     "or half as thick there. Use a pane at the wall's depth: centred (window01, "
+                                     "windowIndustrial01Full, windowCentered) in logs and round posts, at the face "
+                                     "(windowStore*, windowIndustrial02Full) turned to a half wall's solid side. "
+                                     f"furnish.window picks it. Vanilla: {PANES_VANILLA}."))
+    return dict(doors_seen_past=len(doors), windows_off_wall=len(panes)), findings
+
+
+DOORS_VANILLA = "27 of 1,105 POIs have one, jail bars, roll-ups, closet and sliding doors aside"
+PANES_VANILLA = "5 of 1,105 POIs have one"
+
+
+def sinks_in_counters(g) -> tuple[dict, list]:
+    """Counter sinks in a counter whose top has no hole for them, or one they don't fill (surfaces.sink_fit)."""
+    bad = g.surface_faults()["sinks"]
+    findings = []
+    if bad:
+        pairs = sorted({f"{n} in {under.split(':')[-1]}" for _, n, under, _ in bad})
+        findings.append(dict(check="sink-misfit", severity="warn", cells=[c for c, *_ in bad[:20]], blocks=pairs,
+                             message=f"{len(bad)} sinks don't fit the counter under them ({', '.join(pairs[:6])}): the top has "
+                                     "no hole for the basin, or black gaps show round it. sinkKitchen goes in a square hole "
+                                     "(cntCounterHollowCabinet*, :plateCounterSquareHole, :counterWallMountSquare), "
+                                     "counterMountedSinkCommercial in a round one (cntCabinetGraniteSinkHoleRound, "
+                                     ":plateCounterHole, :counterWallMountRound), both turned the same way. furnish.sink puts "
+                                     "the pair in. Vanilla: 1 of its 2,103 counter sinks."))
+    return dict(sinks_misfit=len(bad)), findings
 
 
 def _material_hp(g) -> dict[str, int]:
