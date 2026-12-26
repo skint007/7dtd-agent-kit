@@ -444,3 +444,65 @@ def test_blocks_named_in_the_placers_docs_exist(kit):
     game = _wall(kit).game
     named = {n for d in (f.sink, f.window, f.door) for n in re.findall(r"\w+Shapes:\w+", d.__doc__)}
     assert "woodShapes:plateCounterSquareHole" in named and all(game.exists(n) for n in named)
+
+
+def test_door_out_of_a_thin_wall_is_found(kit, tmp_path):
+    cfg, _, _, f = kit
+    import surfaces
+    b = _wall(kit, "woodShapes:cubeHalfCentered")
+    b.clear(7, 1, 7, 7, 2, 7)
+    b.put(7, 1, 7, "oldWoodDoor", 0)
+    assert surfaces.door_proud(b, 7, 1, 7) == 0.25
+    found = _findings(cfg, b, tmp_path, "proud")
+    assert found["door-out-of-wall"]["cells"] == [(7, 1, 7)] and "door-seen-past" not in found
+    for side in ("north", "south"):                                    # furnish.door keeps its frame in the wall
+        b = _wall(kit, HALF, side)
+        at, _ = f.door(b, 7, 1, 7, "oldWoodDoor", "south")
+        assert surfaces.door_proud(b, *at) == 0
+    assert "door-out-of-wall" not in _findings(cfg, b, tmp_path, "in")
+
+
+def test_a_half_block_is_no_table(kit, tmp_path):
+    cfg, _, _, f = kit
+    import shapes
+    import surfaces
+    b = _wall(kit)
+    b.fill(4, 1, 4, 5, 1, 4, HALF, shapes.rot_toward("cubeHalf", "top"))
+    b.put(4, 2, 4, "woodShapes:cube")                                  # what stands on it hangs with it
+    assert _findings(cfg, b, tmp_path, "bare")["hanging-in-air"]["cells"] == [(4, 1, 4)]
+    b.clear(4, 1, 4, 5, 2, 4)
+    b.fill(4, 1, 6, 5, 1, 6, HALF, shapes.rot_toward("cubeHalf", "top"))
+    assert not surfaces.floating(b)                                    # a shelf on the wall behind it
+
+
+@pytest.mark.parametrize("size", [(1, 1), (3, 1), (1, 2), (2, 2), (5, 3)])
+def test_table_stands_on_legs_at_its_corners(kit, tmp_path, size):
+    cfg, _, paint, f = kit
+    import surfaces
+    b = _wall(kit)
+    w, d = size
+    f.table(b, 4, 2, 3 + w, 1 + d, 1, tex=paint(11), top=66)
+    assert not surfaces.floating(b)
+    grid = np.concatenate([np.concatenate([surfaces.solid(b.name(x, 1, z), b.rot(x, 1, z)) for z in range(2, 2 + d)], 2)
+                           for x in range(4, 4 + w)], 0)
+    n = surfaces.N
+    assert grid[:, -1].all()                                           # one unbroken top
+    feet = grid[:, 0]
+    for x in (slice(0, n // 4), slice(-n // 4, None)):
+        for z in (slice(0, n // 4), slice(-n // 4, None)):
+            assert feet[x, z].any(), size
+    if w > 1 and d > 1:                                                # and only there
+        assert not feet[n // 4:-n // 4].any() and not feet[:, n // 4:-n // 4].any()
+    with pytest.raises(ValueError, match="taken by"):
+        f.table(b, 4, 2, 4, 2, 1)
+
+
+def test_level_post_on_a_slope_hangs(kit, tmp_path):
+    cfg = kit[0]
+    import shapes
+    b = _wall(kit)
+    b.put(5, 1, 4, "woodShapes:wedge60Tip", shapes.rot_facing("wedge60Tip", "north"))
+    b.put(5, 2, 4, "woodShapes:cubeQuarterCenter")
+    assert _findings(cfg, b, tmp_path, "slope")["hanging-in-air"]["cells"] == [(5, 2, 4)]
+    b.put(5, 1, 4, "woodShapes:cube")
+    assert "hanging-in-air" not in _findings(cfg, b, tmp_path, "level")

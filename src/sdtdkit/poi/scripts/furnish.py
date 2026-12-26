@@ -435,13 +435,14 @@ def door(b, x, y, z, name, facing, locked=False, seal=False):
             was = {c: b.blocks[c[2], c[1], c[0]] for c in hole}      # measured with the opening cut
             for c in hole:
                 b.blocks[c[2], c[1], c[0]] = 0
-            gaps = surfaces.door_gaps(b, *at, name, rot)
+            gaps, proud = surfaces.door_gaps(b, *at, name, rot), surfaces.door_proud(b, *at, name, rot)
             for c, v in was.items():
                 b.blocks[c[2], c[1], c[0]] = v
-            fits.append((rot, at, hole, gaps))
+            fits.append((rot, at, hole, gaps, proud))
     if not fits:
         raise ValueError(f"{name} at {(x, y, z)}: the opening is taken by something other than wall, or leaves the prefab")
-    rot, at, hole, gaps = next((f for f in fits if not f[3]), fits[0])
+    # sealed first, then the turn whose frame is in the wall rather than sticking out of it
+    rot, at, hole, gaps, _ = min((f for f in fits if not f[3]), key=lambda f: f[4], default=fits[0])
     full = []
     if surfaces.is_loose(name):                            # bars, a chain-link gate: its edges show in any wall
         gaps = {}
@@ -949,6 +950,50 @@ def stall_row(b, x, y, z, back, count):
                 plan.append((a, y + 2, c, "bathroomStallSCTRBeam", rot))
     for placement in plan:
         b.put(*placement)
+
+
+@_whole
+def table(b, x0, z0, x1, z1, y, mat="woodShapes:", tex=0, top=None):
+    """A table over the cells (x0, z0)-(x1, z1) on the floor at y - 1: legs at its corners and a thin top between them, the
+    way vanilla builds one (prepTableCorner, tableDynamic and plates). A bare half block at the top of its cell is not a
+    table: with nothing under it, it hangs in the air. Its cell is taken, so legs can't be added below it either. tex, top:
+    the paint word of the whole table and the paint id of its top. What stands on it goes at y + 1."""
+    x0, x1, z0, z1 = min(x0, x1), max(x0, x1), min(z0, z1), max(z0, z1)
+    long_x, long_z = x1 > x0, z1 > z0
+    for x in range(x0, x1 + 1):
+        for z in range(z0, z1 + 1):
+            if not b.is_air(x, y, z):
+                raise ValueError(f"({x}, {y}, {z}) is taken by {b.name(x, y, z)}")
+            if surfaces.surface(b, x, y - 1, z, "top").far > surfaces.SHORT:
+                raise ValueError(f"The floor under a table has to be level and full: ({x}, {y - 1}, {z}) is {b.name(x, y - 1, z)}")
+    for x in range(x0, x1 + 1):
+        for z in range(z0, z1 + 1):
+            ends = [s for s, here in (("west", long_x and x == x0), ("east", long_x and x == x1),
+                                      ("south", long_z and z == z0), ("north", long_z and z == z1)) if here]
+            if not long_x and not long_z:
+                name, rot = "table", 0
+            elif len(ends) == 2:
+                name, rot = "prepTableCorner", _leg_rot("prepTableCorner", ends)
+            elif ends and not (long_x and long_z):       # the end of a table one block wide: both legs
+                name, rot = "tableDynamic", _leg_rot("tableDynamic", ends)
+            else:
+                name, rot = "plate", shapes.rot_toward("plate", "top")
+            b.put(x, y, z, mat + name, rot, tex if top is None else _top_paint(tex, top, rot))
+
+
+def _top_paint(word, top, rot):
+    """A paint word with paint id `top` on whichever of the block's own faces looks up at this rotation."""
+    up = next(s for s, v in shapes.VEC.items() if tuple(int(q) for q in shapes.ROT[rot] @ np.array(v)) == shapes.VEC["top"])
+    at = 8 * shapes.COVER.index(up)
+    return word & ~(0xFF << at) | (top & 0xFF) << at
+
+
+def _leg_rot(name, sides):
+    """The upright rotation that puts a table piece's legs at these sides of its cell."""
+    def at(rot):
+        feet = np.argwhere(surfaces.depth("woodShapes:" + name, rot, "bottom") <= surfaces.FLUSH).mean(0) / surfaces.N - 0.5
+        return sum(feet[0] * shapes.VEC[s][0] + feet[1] * shapes.VEC[s][2] for s in sides)
+    return max(range(4), key=at)
 
 
 @_whole

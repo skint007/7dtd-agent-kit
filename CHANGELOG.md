@@ -10,6 +10,17 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.20.0 (2026-12-26)
+
+- `poi design` finds two more things that look wrong next to blocks that aren't full:
+  - `hanging-in-air`: a shape that touches nothing just over a floor or a slope. The usual ones are a half block at the top of
+    its cell meant as a table (no legs), and a level post or seat on ramps and wedges.
+  - `door-out-of-wall`: a door at the other side of its cell than the thin wall beside it, so its frame sticks out. You
+    can't see past it, so `door-seen-past` never caught it.
+- New: `furnish.table` builds a table of any size with legs at its corners, the way vanilla does.
+- `furnish.door` takes the turn that keeps the frame inside a thin wall when both turns seal.
+- `surfaces.faults(b)` has two new lists, `proud` and `floating`. The next `poi design` measures vanilla again.
+
 ## 0.19.0 (2026-12-25)
 
 - `poi design` finds what misses a wall, floor or counter that isn't a full block, measured from the game's meshes:
