@@ -1567,6 +1567,24 @@ def counters_and_umbrellas(g) -> tuple[dict, list]:
                 umbrellas_without_table=len(bad_umbrellas)), findings
 
 
+def hanging_shapes(g) -> tuple[dict, list]:
+    """Shapes with air all round them just over a floor (surfaces.floating)."""
+    found = g.surface_faults()["floating"]
+    findings = []
+    for what, text in (("floor", "a slab in the upper half of its cell has nothing under it: a table without legs. Its cell is taken, so legs "
+                                 "can't go below it. Build tables with furnish.table (leg pieces at the corners, plates between)"),
+                       ("slope", "a shape with a level underside stands over a ramp or wedge, which falls away below it. Put a full block in "
+                                 "place of the wedge and build on that, or make the full block itself the seat or post")):
+        hits = [f for f in found if f[2] == what]
+        if hits:
+            names = sorted({n.split(":")[-1] for _, n, *_ in hits})
+            findings.append(dict(check="hanging-in-air", severity="warn", cells=[c for c, *_ in hits[:20]], blocks=names,
+                                 message=f"{len(hits)} shapes hang {min(f[3] for f in hits)} or more blocks over the {what} and touch nothing "
+                                         f"({', '.join(names[:6])}{', ...' if len(names) > 6 else ''}): {text}. Vanilla: 18 of 487 tiered POIs "
+                                         "have one."))
+    return dict(shapes_hanging=len(found)), findings
+
+
 def _where_open(gaps):
     n = Counter(side if side in ("top", "bottom") else "side" for v in gaps for side in v)
     return ", ".join(f"{k} at the {what}" for what, k in n.most_common())
@@ -1589,6 +1607,15 @@ def doors_and_panes_in_walls(g) -> tuple[dict, list]:
                                      "move it a cell so its frame meets the wall, or make the blocks beside and over it "
                                      "full (never a window right next to a door). furnish.door does this; "
                                      f"surfaces.door_gaps measures one. Vanilla: {DOORS_VANILLA}."))
+    if proud := faults["proud"]:
+        names = sorted({n for _, n, *_ in proud})
+        findings.append(dict(check="door-out-of-wall", severity="warn", cells=[c for c, *_ in proud[:20]], blocks=names,
+                             message=f"{len(proud)} doors stand out of the wall beside them ({', '.join(names[:6])}"
+                                     f"{', ...' if len(names) > 6 else ''}): the wall is thinner than a block and the door is at the other side of "
+                                     "its cell, so the frame sticks out or its edge is bare. Turn the door half round, or put the half "
+                                     "wall at the door's side of the cell. No turn fits a centred half wall (cubeHalfCentered): use cubeHalf. "
+                                     "Making only the blocks round the door full leaves a bulge in the wall. surfaces.door_proud "
+                                     "measures one. Vanilla: 25 of 487 tiered POIs have one."))
     if panes:
         names = sorted({n.split(":")[-1] for _, n, *_ in panes})
         findings.append(dict(check="window-off-wall", severity="warn", cells=[c for c, *_ in panes[:20]], blocks=names,

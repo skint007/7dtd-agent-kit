@@ -2259,7 +2259,7 @@ def measure(cfg: Config, base: Path) -> dict:
                   layout.on_flat_plates(g),
                   layout.bathrooms_without_floor(g), layout.window_glazing(g),
                   layout.counters_and_umbrellas(g), layout.exterior_steps(g),
-                  layout.doors_and_panes_in_walls(g), layout.sinks_in_counters(g)):
+                  layout.doors_and_panes_in_walls(g), layout.sinks_in_counters(g), layout.hanging_shapes(g)):
         k_stats.update(check[0])
         k_find += check[1]
     ext = _exterior(g, d.pop("_n"), d.pop("_solid"))

@@ -192,7 +192,7 @@ leaves the rest hovering, and `stamp` warns and lists those blocks in `floating`
 `rail-across-walkway`, `wreck-facing-away`, `debris-on-stairs`, `hanging-over-door`, `loot-volume-wider-than-room`,
 `hanging-beside-opening` (over a third of the hangings), `hanging-off-wall` (a picture, key rack, lamp, shelf or
 moulding out from the hollow side of a half wall, a post or a pane; 47 of 387 vanilla tier 1-3 POIs), `door-seen-past`
-(27 of 1,105), `window-off-wall` (5 of 1,105), `sink-misfit` (1 of 1,105; all three in poi-furnishing.md, "Walls and
+(27 of 1,105), `door-out-of-wall` (25 of 487), `hanging-in-air` (a table without legs, a post over a slope; 18 of 487), `window-off-wall` (5 of 1,105), `sink-misfit` (1 of 1,105; all three in poi-furnishing.md, "Walls and
 counters that aren't full blocks"), `prop-on-floor` (a prop vanilla hangs,
 set on the floor: a modular closet's garment bag sinks through it; 8 of 387), `quest-loot-at-stash` (4 of 387), `window-frame-cut-short` (a side strip that stops where crown moulding or a
 cupboard holds the next cell up the window; 10 of 387), `window-crowded` (33 of 387), `closet-in-the-open` (a

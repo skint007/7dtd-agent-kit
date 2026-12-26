@@ -733,11 +733,115 @@ def _behind_name(b, x, y, z, name, rot):
     return _at(b, x + dx, y, z + dz)[0]
 
 
+# ---- doors out of their wall, shapes that hang in the air --------------------------------------------
+
+def _band(b, x, y, z, rot):
+    """(first, last) depth a wall block takes up in its cell, in blocks along a door's own thickness at the door's rotation
+    (0 at its south face), or None for air, props, panes and broken blocks."""
+    n, r = _at(b, x, y, z)
+    if not _solid_block(b, n) or _is_glass(n) or _ruin([(n,)]):
+        return None
+    if not known(n) or r >= 24:
+        return 0.0, 1.0
+    on = np.nonzero(solid(n, shapes.turn(r, -rot))[:, N // 2].mean(0) > 0.5)[0]
+    return (on[0] / N, (on[-1] + 1) / N) if len(on) else None
+
+
+def door_proud(b, x, y, z, name=None, rot=None):
+    """How far a door's leaf stands out of the thinner wall right beside it, in blocks: 0.0 when at least half of its thickness is
+    within the wall on both sides. Nothing shows through such a door, but its frame sticks out of the wall or its edge is bare."""
+    if name is None:
+        name, rot = b.name(x, y, z), b.rot(x, y, z)
+    if not is_door(b.game, name) or is_loose(name) or rot > 3:
+        return 0.0
+    plan, _, lo = _door_slices(b.game, name)
+    on = np.nonzero(plan.any(0))[0]
+    a, e = max(0.0, (lo[2] + on[0]) / N), min(1.0, (lo[2] + on[-1] + 1) / N)      # the part of the leaf in its own cell
+    if e - a <= 0:
+        return 0.0                                       # a trailer door: outside its cell in any wall
+    dim = b.game.multidim(name) or (1, 2, 1)
+    worst = 0.0
+    for side in (-(dim[0] // 2) - 1, round(dim[0] / 2 + 0.1)):
+        for j in range(min(2, dim[1])):
+            c = shapes.ROT[rot] @ np.array((side, j, 0))
+            band = _band(b, x + int(c[0]), y + int(c[1]), z + int(c[2]), rot)
+            if band and min(e, band[1]) - max(a, band[0]) < (e - a) / 2:
+                worst = max(worst, e - band[1], band[0] - a)
+    return round(float(worst), 2)
+
+
+SLOPES = ("ramp", "wedge", "plateRamp", "plateWedge", "halfRamp")
+_SHARED = {}
+
+
+def _touch(b, p, q, side):
+    """The shapes in two neighbouring cells meet (q lies on `side` of p)."""
+    k = _at(b, *p), _at(b, *q), side
+    if k not in _SHARED:
+        _SHARED[k] = int((face_depth(b, *p, side) + face_depth(b, *q, OPPOSITE[side]) <= SHORT).sum()) >= 8
+    return _SHARED[k]
+
+
+def _held(b, c, most=60):
+    """The cells joined to a shape by faces that touch, or None when something may hold them: the building (more than `most`
+    cells), a prop under them, a block close over them."""
+    todo, seen = [c], {c}
+    while todo:
+        p = todo.pop()
+        for side, v in shapes.VEC.items():
+            q = p[0] + v[0], p[1] + v[1], p[2] + v[2]
+            if q in seen or not b.inb(*q) or not _solid_block(b, _at(b, *q)[0]) or not _touch(b, p, q, side):
+                continue
+            seen.add(q)
+            todo.append(q)
+            if len(seen) > most:
+                return None
+    for x, y, z in seen:                                 # standing on props (a trailer on its wheels), or tucked up under a roof
+        low, high = _at(b, x, y - 1, z)[0], _at(b, x, y + 1, z)[0]
+        if _model(b.game, low) or (x, y + 1, z) not in seen and _solid_block(b, high):
+            return None
+    return seen
+
+
+def floating(b):
+    """Shapes with air all round them that should stand on the floor, as (cells, lowest cell, blocks of air under it, "floor" or
+    "slope"): a half block turned to the top of its cell as a table without legs, or a level post on a sloping floor."""
+    out, seen, flat = [], set(), {}
+    for z, y, x in np.argwhere(b.blocks != 0) if hasattr(b, "blocks") else np.argwhere(b.g.type != 0):
+        c, under = (int(x), int(y), int(z)), (int(x), int(y) - 1, int(z))
+        if c in b.reserved or c in seen or c[1] < 1:
+            continue
+        n, r = b.name(*c), b.rot(*c)
+        floor, turn = _at(b, *under)
+        if (n, r, floor, turn) not in flat:
+            flat[n, r, floor, turn] = _air_under(b, c, under, n, floor)
+        gap, what = flat[n, r, floor, turn]
+        if gap and (cells := _held(b, c)):
+            seen |= cells
+            out.append((sorted(cells), c, gap, what))
+    return out
+
+
+def _air_under(b, c, under, n, floor):
+    if not (_solid_block(b, n) and known(n) and _solid_block(b, floor)) or _is_glass(n) or _ruin([(n,)]):
+        return 0.0, ""
+    up, down = face_depth(b, *under, "top"), face_depth(b, *c, "bottom")
+    if np.isinf(up).any():
+        return 0.0, ""
+    gap = down + up
+    if shapes.key(floor).startswith(SLOPES) and np.ptp(up) > 0.3:
+        least = float(gap.min())
+        return (round(least, 2), "slope") if SHORT < least < 1 and not shapes.key(n).startswith(SLOPES) else (0.0, "")
+    # a thin rail or trim may hang a little off the floor: only a wide, level underside reads as a table top
+    wide = np.isfinite(gap).mean() > 0.6
+    return (round(float(gap.min()), 2), "floor") if wide and gap.min() >= 0.3 else (0.0, "")
+
+
 def faults(b):
-    """Everything in a prefab that misses the surface it belongs on, as {"off_wall", "hovering", "doors", "windows",
-    "sinks"}: lists of (cell, block, what, blocks of air or sides). `poi design` reports the same: run it on a Builder
+    """Everything in a prefab that misses the surface it belongs on, as {"off_wall", "hovering", "doors", "proud",
+    "windows", "sinks", "floating"}: lists of (cell, block, what, blocks of air or sides). `poi design` reports the same: run it on a Builder
     before saving to fix them in the script."""
-    out = {k: [] for k in ("off_wall", "hovering", "doors", "windows", "sinks")}
+    out = {k: [] for k in ("off_wall", "hovering", "doors", "proud", "windows", "sinks", "floating")}
     import fronts
     g = b.game
     names = {}
@@ -760,8 +864,12 @@ def faults(b):
             out["hovering"].append((c, n, _at(b, c[0], c[1] - 1, c[2])[0], round(v.recess, 2)))
         if door and (v := {k: w for k, w in door_gaps(b, *c, n, r).items() if w <= SLIT}):
             out["doors"].append((c, n, "", v))
+        elif door and (v := door_proud(b, *c, n, r)) > SHORT:
+            out["proud"].append((c, n, "", v))
         if glass and (v := window_gaps(b, *c, n, r)):
             out["windows"].append((c, n, "", v))
         if sink and (v := sink_fit(b, *c, n, r)) and (v[2] is None or v[2] > 0.01):
             out["sinks"].append((c, n, v[1], v[2]))
+    for _, c, gap, what in floating(b):
+        out["floating"].append((c, b.name(*c), what, gap))
     return out

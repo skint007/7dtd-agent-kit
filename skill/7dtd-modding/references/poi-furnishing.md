@@ -72,6 +72,12 @@ somewhere else in the neighbour's cell, and what you put there floats or can be 
   the blocks beside and over the door full. Keep a wall block between a door and a window: a centred pane never meets the
   door's frame (`door-seen-past`). Trailer doors have no frame and leave a
   5 cm slit in any wall, which isn't reported.
+  A sealed door can still stick out of a thin wall (`door-out-of-wall`): no turn fits a centred half wall (`cubeHalfCentered`), so
+  build that wall of `cubeHalf` at the door's side. Don't fill only the blocks round the door, that leaves a bulge.
+- **Tables:** `furnish.table(b, x0, z0, x1, z1, y, tex=..., top=...)` puts legs at the corners and thin plates between. A half block at the
+  top of its cell hangs in the air (`hanging-in-air`), and its cell has no room for legs.
+- **Sloping floors:** a wedge or ramp falls away under anything level. Put a full block in place of the wedge and let that be
+  the seat, the plinth or the foot of the post (`hanging-in-air`).
 - **Windows:** `furnish.window(b, lo, hi, outward)` picks the pane at the wall's depth: centred (`window01`,
   `windowIndustrial01Full`, `windowCentered`) in logs and thick walls, at the face (`windowStore*`,
   `windowIndustrial02Full`) on a half wall's or plate's solid side (`window-off-wall`).
