@@ -26,6 +26,17 @@ EDIT_PASSES = {
 }
 
 
+# Held at one version: uv takes the newest otherwise, and 1.26.2 crashes as Python exits (K0lb3/UnityPy#412).
+# Before moving it, run a render and `poi shapes --rebuild` with the new one.
+UNITYPY = "UnityPy==1.25.4"
+
+
+def _unity_python(uv: str) -> list[str]:
+    """The command that runs a bundled script with UnityPy (scripts/render), up to the script's path."""
+    packages = (UNITYPY, "numpy", "pillow", "lz4", "texture2ddecoder")
+    return [uv, "run", "-q", "--no-project", "--python", "3.12", *(a for p in packages for a in ("--with", p)), "python", "-I"]
+
+
 def _env(cfg: Config) -> dict:
     """Environment for a bundled script run as a subprocess: the game folder, the current call's mods, and the folder
     with the config files those mods patch (SDTDKIT_CONFIG; the scripts' gamedata.config_dir reads it)."""
@@ -114,9 +125,7 @@ def render(cfg: Config, src: str, out_png: str, options: list[str] | None = None
     env = _env(cfg)
     opts = options or []
     with tempfile.TemporaryDirectory(prefix="poi-scene-") as scene:
-        a = subprocess.run([uv, "run", "-q", "--no-project", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
-                            "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
-                            str(SCRIPTS / "render" / "build_scene.py"), str(base), scene, *opts],
+        a = subprocess.run([*_unity_python(uv), str(SCRIPTS / "render" / "build_scene.py"), str(base), scene, *opts],
                            capture_output=True, encoding="utf-8", errors="replace", env=env)
         if a.returncode != 0:
             return {"ok": False, "stage": "build_scene", "output": (a.stdout + a.stderr).splitlines()[-25:]}

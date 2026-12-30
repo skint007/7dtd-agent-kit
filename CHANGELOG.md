@@ -10,6 +10,13 @@ mod has its own version (`bridge/AgentBridge/ModInfo.xml` and `bridge/src/Bridge
 bridge changes, so `7dtd-kit status` can tell people to reinstall it. The vanilla caches are keyed on a hash of
 the files that measure them, so a change to the scan needs no counter bump. The next call measures vanilla again.
 
+## 0.20.1 (2026-12-30)
+
+- Fixed: `poi render` failed at `build_scene` since UnityPy 1.26.2 came out on December 29. The kit took the newest
+  UnityPy, and that one crashes as Python closes, after the scene is written. The kit now holds it at 1.25.4, for
+  measuring shapes too (that still worked). If you held UnityPy back yourself (`UV_EXCLUDE_NEWER` or a `uv.toml`), you
+  can undo that. The next `poi design` measures vanilla again.
+
 ## 0.20.0 (2026-12-26)
 
 - `poi design` finds two more things that look wrong next to blocks that aren't full:

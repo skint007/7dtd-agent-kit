@@ -988,13 +988,11 @@ def _vanilla(cfg: Config) -> list[Path]:
 
 def _shape_geometry(cfg: Config, args: list[str], out: Path):
     """Run render/shape_geometry.py (UnityPy through uv) and read the JSON it writes to `out` (None for its other files)."""
-    from . import _env
+    from . import _env, _unity_python
     uv = cfg.tool("uv") or shutil.which("uv")
     if not uv:
         raise PrefabError("Measuring shape geometry needs uv on PATH (or in the kit config tools section).")
-    p = subprocess.run([uv, "run", "-q", "--no-project", "--python", "3.12", "--with", "UnityPy", "--with", "numpy", "--with", "pillow",
-                        "--with", "lz4", "--with", "texture2ddecoder", "python", "-I",
-                        str(SCRIPTS / "render" / "shape_geometry.py"), *args],
+    p = subprocess.run([*_unity_python(uv), str(SCRIPTS / "render" / "shape_geometry.py"), *args],
                        capture_output=True, encoding="utf-8", errors="replace", env=_env(cfg))
     if p.returncode != 0 or not out.is_file():
         raise PrefabError("Shape geometry failed: " + (p.stdout + p.stderr).strip()[-600:])

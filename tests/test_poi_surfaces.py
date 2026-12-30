@@ -372,6 +372,29 @@ def test_a_rebuilt_table_is_read_again(kit, tmp_path, monkeypatch):
     assert surfaces.reach(HALF, 0)["top"] == 0.5
 
 
+def test_unitypy_is_held_at_one_version(tmp_path, monkeypatch):
+    """Both scripts that read the game's bundles name the UnityPy they were tested with; uv takes the newest otherwise."""
+    from types import SimpleNamespace
+    from sdtdkit import poi
+    from sdtdkit.poi import catalog
+    ran = []
+
+    def run(cmd, **_):
+        ran.append(cmd)
+        return SimpleNamespace(returncode=1, stdout="", stderr="")
+    monkeypatch.setattr(poi.subprocess, "run", run)
+    monkeypatch.setattr(poi, "_env", lambda cfg: {})
+    monkeypatch.setattr(poi, "find", lambda cfg, src: tmp_path / src)
+    cfg = SimpleNamespace(tool=lambda name: name)
+    assert poi.render(cfg, "a", str(tmp_path / "a.png"))["stage"] == "build_scene"
+    with pytest.raises(poi.PrefabError):
+        catalog._shape_geometry(cfg, [], tmp_path / "geo.json")
+    assert [Path(c[c.index("-I") + 1]).name for c in ran] == ["build_scene.py", "shape_geometry.py"]
+    for cmd in ran:
+        assert [p for p in cmd if p.startswith("UnityPy")] == [poi.UNITYPY]
+    assert "==" in poi.UNITYPY
+
+
 def _state(b):
     return ([getattr(b, k).copy() for k in ("blocks", "density", "damage", "textures", "water")],
             [dict(getattr(b, k)) for k in ("canvases", "reserved", "children_of", "triggers")])
